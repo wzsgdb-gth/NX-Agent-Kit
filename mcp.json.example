@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "nx_adaptive": {
+      "command": "C:\\path\\to\\nx-mcp\\.venv\\Scripts\\python.exe",
+      "args": [
+        "C:\\path\\to\\nx-mcp\\src\\launch_nx_mcp.py"
+      ],
+      "env": {
+        "NX_MCP_BACKEND": "python"
+      }
+    }
+  }
+}
+

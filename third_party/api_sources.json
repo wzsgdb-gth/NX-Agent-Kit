@@ -1,0 +1,22 @@
+[
+  {
+    "file": "nxopen_mcp/parser.py",
+    "upstream": "https://github.com/mingfeng6684/nxopen-mcp/blob/7a9d7cc0e4f158a545c8e2c4953cf32f05df20d5/src/nxopen_mcp/indexer/parser.py",
+    "sha256": "dd2f6bb937de9b5af333b79f47f73c65f69752f9159b280a712d49bb6c40ab80"
+  },
+  {
+    "file": "nxopen_mcp/LICENSE",
+    "upstream": "https://github.com/mingfeng6684/nxopen-mcp/blob/7a9d7cc0e4f158a545c8e2c4953cf32f05df20d5/LICENSE",
+    "sha256": "7318a4a1abf9d83a64efc88b8d466efea81173ac252b53de2cb0a8b31c323372"
+  },
+  {
+    "file": "nxopen_journal/api_index.py",
+    "upstream": "https://github.com/EVOL233awa/nxopen-journal/blob/34b57f0cc012aa8dd6cb54264e607faecbeaa004/scripts/api_index.py",
+    "sha256": "53d4c82e4f5d767927b86b5a92eb830989705bb1170a9014d1e6093ff8e976e6"
+  },
+  {
+    "file": "nxopen_journal/LICENSE",
+    "upstream": "https://github.com/EVOL233awa/nxopen-journal/blob/34b57f0cc012aa8dd6cb54264e607faecbeaa004/LICENSE",
+    "sha256": "9ce13b2ff8668df94172a3b8d46ab5165373303f9b1cb230c8e1e923296ac8ae"
+  }
+]

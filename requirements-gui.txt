@@ -1,0 +1,2 @@
+# Optional desktop-side dependency. Never install into NX embedded Python.
+pywinauto==0.6.9

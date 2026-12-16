@@ -1,0 +1,6724 @@
+[
+  {
+    "name": "nx_toolbox",
+    "description": "Inspect NX version, API checks and hidden tools. Refresh tools/list after changes.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_toolboxArguments",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_status",
+    "description": "Report bridge, NX version, and active-part status.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "connected": {
+          "title": "Connected",
+          "type": "boolean"
+        },
+        "nx_version": {
+          "title": "Nx Version",
+          "type": "string"
+        },
+        "bridge_protocol": {
+          "title": "Bridge Protocol",
+          "type": "integer"
+        },
+        "active_part": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ObjectRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "connected",
+        "nx_version",
+        "bridge_protocol"
+      ],
+      "title": "StatusResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_part",
+    "description": "Create a part inside the configured workspace.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "units": {
+          "default": "mm",
+          "enum": [
+            "mm",
+            "inch"
+          ],
+          "title": "Units",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "nx_create_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "title": "PartResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_open_part",
+    "description": "Open a part from the configured workspace.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "nx_open_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "part": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "part"
+      ],
+      "title": "PartResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_save_part",
+    "description": "Save the active work part.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_save_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_close_part",
+    "description": "Close the active work part, optionally saving it first.",
+    "inputSchema": {
+      "properties": {
+        "save": {
+          "default": true,
+          "title": "Save",
+          "type": "boolean"
+        }
+      },
+      "title": "nx_close_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_export_step",
+    "description": "Export the active work part as STEP inside the configured workspace.",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "nx_export_stepArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "ExportResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_sketches",
+    "description": "List sketches in the active work part.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_sketchesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_bodies",
+    "description": "List bodies in the active work part.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_bodiesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_features",
+    "description": "List features in the active work part.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_featuresArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_edges",
+    "description": "Inspect every edge of a body: index, curve type, endpoints, midpoint,\n        length, bounding box, direction and adjacent face count. Read-only.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "body_id"
+      ],
+      "title": "nx_list_edgesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_list_edgesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_faces",
+    "description": "Inspect every face of a body: index, tag, face type, centroid, area,\n        normal (planar only) and adjacent edge count. Read-only.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "body_id"
+      ],
+      "title": "nx_list_facesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_list_facesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_sketch",
+    "description": "Create and activate a sketch on a principal datum plane.",
+    "inputSchema": {
+      "properties": {
+        "plane": {
+          "default": "XY",
+          "enum": [
+            "XY",
+            "XZ",
+            "YZ"
+          ],
+          "title": "Plane",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        }
+      },
+      "title": "nx_create_sketchArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_line",
+    "description": "Add a line to an explicit sketch reference.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "start": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "end": {
+          "$ref": "#/$defs/Point2D"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "start",
+        "end"
+      ],
+      "title": "nx_sketch_lineArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_rectangle",
+    "description": "Add a rectangle to an explicit sketch reference.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "corner1": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "corner2": {
+          "$ref": "#/$defs/Point2D"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "corner1",
+        "corner2"
+      ],
+      "title": "nx_sketch_rectangleArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_circle",
+    "description": "Add a circle (center + diameter) to an explicit sketch reference.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Diameter",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "center",
+        "diameter"
+      ],
+      "title": "nx_sketch_circleArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_arc",
+    "description": "Add an arc (center, radius, start/end degrees) to an explicit sketch reference.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "radius": {
+          "exclusiveMinimum": 0,
+          "title": "Radius",
+          "type": "number"
+        },
+        "start_angle": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Start Angle",
+          "type": "number"
+        },
+        "end_angle": {
+          "default": 90.0,
+          "minimum": 0,
+          "title": "End Angle",
+          "type": "number"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "center",
+        "radius"
+      ],
+      "title": "nx_sketch_arcArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_finish_sketch",
+    "description": "Deactivate and finish an explicit sketch reference.",
+    "inputSchema": {
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sketch_id"
+      ],
+      "title": "nx_finish_sketchArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_extrude",
+    "description": "Extrude a sketch into a new body, or subtract it from an existing target body.",
+    "inputSchema": {
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "distance": {
+          "exclusiveMinimum": 0,
+          "title": "Distance",
+          "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        },
+        "start_offset": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Start Offset",
+          "type": "number"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "subtract"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target_body_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target Body Id"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "distance"
+      ],
+      "title": "nx_extrudeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "feature": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "body": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feature",
+        "body"
+      ],
+      "title": "ExtrudeResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_hole",
+    "description": "Create a hole on a target body (circle sketch + boolean subtract).",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Diameter",
+          "type": "number"
+        },
+        "depth": {
+          "exclusiveMinimum": 0,
+          "title": "Depth",
+          "type": "number"
+        },
+        "start_offset": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Start Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "body_id",
+        "center",
+        "diameter",
+        "depth"
+      ],
+      "title": "nx_holeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_counterbore_hole",
+    "description": "Create a coaxial counterbore hole: a smaller deep through hole plus a\n        larger shallow counterbore from the top face. Independent from nx_hole.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "hole_diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Hole Diameter",
+          "type": "number"
+        },
+        "hole_depth": {
+          "exclusiveMinimum": 0,
+          "title": "Hole Depth",
+          "type": "number"
+        },
+        "counterbore_diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Counterbore Diameter",
+          "type": "number"
+        },
+        "counterbore_depth": {
+          "exclusiveMinimum": 0,
+          "title": "Counterbore Depth",
+          "type": "number"
+        },
+        "start_offset": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Start Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "body_id",
+        "center",
+        "hole_diameter",
+        "hole_depth",
+        "counterbore_diameter",
+        "counterbore_depth"
+      ],
+      "title": "nx_counterbore_holeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_countersink_hole",
+    "description": "Create a coaxial countersink (conical) hole: a smaller deep through\n        cylinder plus a conical countersink from the top face. Independent of\n        nx_hole / nx_counterbore_hole.",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "hole_diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Hole Diameter",
+          "type": "number"
+        },
+        "hole_depth": {
+          "exclusiveMinimum": 0,
+          "title": "Hole Depth",
+          "type": "number"
+        },
+        "countersink_diameter": {
+          "exclusiveMinimum": 0,
+          "title": "Countersink Diameter",
+          "type": "number"
+        },
+        "countersink_angle": {
+          "default": 90.0,
+          "exclusiveMaximum": 180,
+          "exclusiveMinimum": 0,
+          "title": "Countersink Angle",
+          "type": "number"
+        },
+        "start_offset": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Start Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "body_id",
+        "center",
+        "hole_diameter",
+        "hole_depth",
+        "countersink_diameter"
+      ],
+      "title": "nx_countersink_holeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_shell",
+    "description": "Shell (hollow) a body: remove one face as an opening and keep a\n        constant wall thickness. First version removes a single face; inward=True\n        keeps the outer dimensions.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "thickness": {
+          "exclusiveMinimum": 0,
+          "title": "Thickness",
+          "type": "number"
+        },
+        "remove_face_index": {
+          "title": "Remove Face Index",
+          "type": "integer"
+        },
+        "inward": {
+          "default": true,
+          "title": "Inward",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "body_id",
+        "thickness",
+        "remove_face_index"
+      ],
+      "title": "nx_shellArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_edge_blend",
+    "description": "Create an edge blend (fillet) on edges of a body; default all edges.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "radius": {
+          "exclusiveMinimum": 0,
+          "title": "Radius",
+          "type": "number"
+        },
+        "edge_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Edge Indices"
+        }
+      },
+      "required": [
+        "body_id",
+        "radius"
+      ],
+      "title": "nx_edge_blendArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_chamfer",
+    "description": "Create a symmetric chamfer on edges of a body; default all edges.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "offset": {
+          "exclusiveMinimum": 0,
+          "title": "Offset",
+          "type": "number"
+        },
+        "edge_indices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Edge Indices"
+        }
+      },
+      "required": [
+        "body_id",
+        "offset"
+      ],
+      "title": "nx_chamferArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_unite",
+    "description": "Boolean-unite one or more tool bodies into the target body.\n\n        The target body keeps its id; the tool bodies are consumed and\n        disappear from ``nx_list_bodies`` after the boolean.\n        ",
+    "inputSchema": {
+      "properties": {
+        "target_body_id": {
+          "title": "Target Body Id",
+          "type": "string"
+        },
+        "tool_body_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tool Body Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "target_body_id",
+        "tool_body_ids"
+      ],
+      "title": "nx_uniteArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_revolve",
+    "description": "Revolve a closed sketch section around an in-sketch 2D axis.\n\n        Creates a new solid only (no unite/subtract). ``axis_start`` and\n        ``axis_end`` are sketch XY coordinates defining the revolution axis;\n        ``angle`` is the sweep angle in degrees (0 < angle <= 360).\n        ",
+    "inputSchema": {
+      "$defs": {
+        "Point2D": {
+          "additionalProperties": false,
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y"
+          ],
+          "title": "Point2D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "sketch_id": {
+          "title": "Sketch Id",
+          "type": "string"
+        },
+        "axis_start": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "axis_end": {
+          "$ref": "#/$defs/Point2D"
+        },
+        "angle": {
+          "default": 360.0,
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "title": "Angle",
+          "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "sketch_id",
+        "axis_start",
+        "axis_end"
+      ],
+      "title": "nx_revolveArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_mirror",
+    "description": "Mirror a body about a datum plane.\n\n        ``plane`` selects the mirror datum plane (XY/XZ/YZ); ``offset`` shifts\n        that plane along its normal by the given mm value (default 0). The\n        mirrored body is created as an independent body and is NOT united with\n        the source; use ``nx_unite`` if merging is required.\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "plane": {
+          "enum": [
+            "XY",
+            "XZ",
+            "YZ"
+          ],
+          "title": "Plane",
+          "type": "string"
+        },
+        "offset": {
+          "default": 0.0,
+          "title": "Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "body_id",
+        "plane"
+      ],
+      "title": "nx_mirrorArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "object": {
+          "$ref": "#/$defs/ObjectRef"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "object"
+      ],
+      "title": "ObjectResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_linear_pattern",
+    "description": "Pattern a body linearly along X/Y/Z.\n\n        ``count`` is the total number of instances including the original\n        (count=4 yields 4 bodies); ``spacing`` is the per-instance delta in mm.\n        The original body is kept and new instances are independent bodies\n        (NOT united); use ``nx_unite`` if merging is required.\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "X",
+            "Y",
+            "Z"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 1000,
+          "minimum": 2,
+          "title": "Count",
+          "type": "integer"
+        },
+        "spacing": {
+          "exclusiveMinimum": 0,
+          "title": "Spacing",
+          "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "body_id",
+        "direction",
+        "count",
+        "spacing"
+      ],
+      "title": "nx_linear_patternArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_circular_pattern",
+    "description": "Pattern a body circularly about an axis through ``center``.\n\n        ``count`` is the total number of instances including the original\n        (count=4 yields 4 bodies); ``angle`` is the total sweep in degrees\n        (360.0 distributes evenly around a full circle). The original body is\n        kept and new instances are independent bodies (NOT united); use\n        ``nx_unite`` if merging is required.\n        ",
+    "inputSchema": {
+      "$defs": {
+        "Point3D": {
+          "description": "A 3D point in model space (mm).",
+          "properties": {
+            "x": {
+              "title": "X",
+              "type": "number"
+            },
+            "y": {
+              "title": "Y",
+              "type": "number"
+            },
+            "z": {
+              "title": "Z",
+              "type": "number"
+            }
+          },
+          "required": [
+            "x",
+            "y",
+            "z"
+          ],
+          "title": "Point3D",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "axis": {
+          "enum": [
+            "X",
+            "Y",
+            "Z"
+          ],
+          "title": "Axis",
+          "type": "string"
+        },
+        "center": {
+          "$ref": "#/$defs/Point3D"
+        },
+        "count": {
+          "maximum": 1000,
+          "minimum": 2,
+          "title": "Count",
+          "type": "integer"
+        },
+        "angle": {
+          "exclusiveMinimum": 0,
+          "maximum": 360,
+          "title": "Angle",
+          "type": "number"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "body_id",
+        "axis",
+        "center",
+        "count",
+        "angle"
+      ],
+      "title": "nx_circular_patternArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "$defs": {
+        "ObjectRef": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "part",
+                "sketch",
+                "curve",
+                "feature",
+                "body"
+              ],
+              "title": "Kind",
+              "type": "string"
+            },
+            "name": {
+              "title": "Name",
+              "type": "string"
+            },
+            "part_id": {
+              "title": "Part Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "name",
+            "part_id"
+          ],
+          "title": "ObjectRef",
+          "type": "object"
+        }
+      },
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "objects": {
+          "items": {
+            "$ref": "#/$defs/ObjectRef"
+          },
+          "title": "Objects",
+          "type": "array"
+        },
+        "message": {
+          "default": "",
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "title": "ObjectListResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_undo",
+    "description": "Undo the last visible NX MCP operation.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_undoArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_fit_view",
+    "description": "Fit the active modeling view.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_fit_viewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_release",
+    "description": "Clear the current task state and return NX to normal interaction.\n\n        With the resident C# Loader backend, the Loader and named pipe remain\n        alive for the entire NX session; nx_release does not unload the plugin\n        or require Alt+F8 to start it again.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_releaseArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_drawing_sheet",
+    "description": "Create a drawing sheet and place a base view of the given model view.\n\n        The part must already contain geometry for the base view to be meaningful.\n        ",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "default": "MCP_SHEET_1",
+          "title": "Name",
+          "type": "string"
+        },
+        "size": {
+          "default": "A4",
+          "enum": [
+            "A0",
+            "A1",
+            "A2",
+            "A3",
+            "A4"
+          ],
+          "title": "Size",
+          "type": "string"
+        },
+        "projection": {
+          "default": "first",
+          "enum": [
+            "first",
+            "third"
+          ],
+          "title": "Projection",
+          "type": "string"
+        },
+        "scale": {
+          "default": 1.0,
+          "title": "Scale",
+          "type": "number"
+        },
+        "model_view": {
+          "default": "Top",
+          "title": "Model View",
+          "type": "string"
+        }
+      },
+      "title": "nx_create_drawing_sheetArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_projected_view",
+    "description": "Project a view from an existing drafting view at sheet position (x, y).\n\n        Leave parent_view_id empty to use the first drafting view on the sheet.\n        ",
+    "inputSchema": {
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        },
+        "parent_view_id": {
+          "default": "",
+          "title": "Parent View Id",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "nx_create_projected_viewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_drawing_sheets",
+    "description": "List the drawing sheets in the active part.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_drawing_sheetsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_drafting_views",
+    "description": "List the drafting views on the current drawing sheet.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_drafting_viewsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_dimensions",
+    "description": "Read back every dimension in the part: measured size and tolerance.\n\n        Returns one entry per dimension, formatted as\n        \"<journal_id>|<name>|size=<value>|tol=<upper>/<lower>|<tolerance_type>\".\n        Use this to verify dimensions you just created, or to READ an existing\n        NX 2D drawing: sizes and tolerances are recovered from the model, so an\n        agent can understand what a drawing specifies without opening the UI.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_dimensionsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_annotations",
+    "description": "Read the non-dimension annotations of a drawing: notes, GD&T, roughness.\n\n        Each entry is prefixed by kind:\n          \"NOTE|<journal_id>|<text>\"            drafting / technical-requirement text\n          \"GDT|<journal_id>|<characteristic>|tol=<value>|datum=<d1>,<d2>,<d3>\"\n          \"ROUGH|<journal_id>\"                  surface finish symbol\n        Use this together with nx_list_dimensions to fully understand an existing\n        NX 2D process drawing.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_annotationsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_radius_dimension",
+    "description": "Create a RADIUS dimension on one edge (fillets, arcs, rounds).\n\n        edge_index is the 0-based index from nx_list_edges on the given body.\n        ",
+    "inputSchema": {
+      "properties": {
+        "view_id": {
+          "default": "",
+          "title": "View Id",
+          "type": "string"
+        },
+        "body_id": {
+          "default": "",
+          "title": "Body Id",
+          "type": "string"
+        },
+        "edge_index": {
+          "default": 0,
+          "title": "Edge Index",
+          "type": "integer"
+        },
+        "pos_x": {
+          "default": 0.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 0.0,
+          "title": "Pos Y",
+          "type": "number"
+        },
+        "dim_name": {
+          "default": "MCP_RADIUS",
+          "title": "Dim Name",
+          "type": "string"
+        }
+      },
+      "title": "nx_create_radius_dimensionArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_delete_annotation",
+    "description": "Delete a note / dimension / GDT / roughness annotation.\n\n        Pass either its journal id or name (e.g. \"LEN_120\", \"HANDLE R-5132\"), or a\n        \"kind:index\" selector: note:0, dim:1, gdt:0, rough:0 (0-based, in the order\n        returned by nx_list_dimensions / nx_list_annotations).\n        Useful for cleaning up test annotations that nx_undo cannot reach.\n        ",
+    "inputSchema": {
+      "properties": {
+        "annotation_id": {
+          "title": "Annotation Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "annotation_id"
+      ],
+      "title": "nx_delete_annotationArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_export_pdf",
+    "description": "Export the current drawing display to a PDF file.\n\n        Pass sheet_name to display that sheet first (the export follows the current\n        display). Use nx_list_drawing_sheets to see available sheet names.\n        ",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "sheet_name": {
+          "default": "",
+          "title": "Sheet Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "nx_export_pdfArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_roughness",
+    "description": "Create a surface finish (roughness) symbol on the current drawing sheet.\n\n        value goes into the symbol's a1 slot - e.g. \"1.6\" for Ra 1.6, \"3.2\" for Ra 3.2.\n        Position is in sheet coordinates (mm).\n        ",
+    "inputSchema": {
+      "properties": {
+        "pos_x": {
+          "default": 20.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 20.0,
+          "title": "Pos Y",
+          "type": "number"
+        },
+        "value": {
+          "default": "1.6",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "title": "nx_create_roughnessArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_title_block",
+    "description": "Place a title block on the current drawing sheet.\n\n        Position is in sheet coordinates (mm); typically bottom-right, e.g.\n        pos_x=340, pos_y=5 for an A3 landscape sheet.\n        ",
+    "inputSchema": {
+      "properties": {
+        "pos_x": {
+          "default": 0.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 0.0,
+          "title": "Pos Y",
+          "type": "number"
+        }
+      },
+      "title": "nx_create_title_blockArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_set_attribute",
+    "description": "Set a string attribute on the part.\n\n        This is how a title block gets its CONTENT: title-block cells usually\n        reference part attributes. Typical names: 名称 / 图号 / 材料 / 设计 /\n        审核 / 比例 / 单位. Value may contain spaces.\n        ",
+    "inputSchema": {
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "value"
+      ],
+      "title": "nx_set_attributeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_list_attributes",
+    "description": "Read back all user attributes set on the part (title-block content).",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_list_attributesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_list_attributesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_measure_distance",
+    "description": "Measure the minimum 3D distance between two edges of a body.\n\n        This is a QUERY: no annotation is created. It returns the numeric distance\n        (mm) plus the two closest points, so an agent can verify geometry instead of\n        guessing. Indices are 0-based from nx_list_edges.\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "default": "",
+          "title": "Body Id",
+          "type": "string"
+        },
+        "edge_index_1": {
+          "default": 0,
+          "title": "Edge Index 1",
+          "type": "integer"
+        },
+        "edge_index_2": {
+          "default": 0,
+          "title": "Edge Index 2",
+          "type": "integer"
+        }
+      },
+      "title": "nx_measure_distanceArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_note",
+    "description": "Add technical-requirement / process text to the current drawing sheet.\n\n        Use \"|\" to start a new line, e.g. \"技术要求|1. 未注倒角 C0.5|2. 调质 28-32HRC\".\n        Position is in sheet coordinates (mm).\n        ",
+    "inputSchema": {
+      "properties": {
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "pos_x": {
+          "default": 20.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 20.0,
+          "title": "Pos Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "nx_create_noteArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_diameter_dimension",
+    "description": "Create a DIAMETER dimension on one edge (essential for shafts).\n\n        A linear dimension between two edges cannot express a diameter; use this\n        for cylindrical/circular features. edge_index is the 0-based index from\n        nx_list_edges on the given body.\n        ",
+    "inputSchema": {
+      "properties": {
+        "view_id": {
+          "default": "",
+          "title": "View Id",
+          "type": "string"
+        },
+        "body_id": {
+          "default": "",
+          "title": "Body Id",
+          "type": "string"
+        },
+        "edge_index": {
+          "default": 0,
+          "title": "Edge Index",
+          "type": "integer"
+        },
+        "pos_x": {
+          "default": 0.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 0.0,
+          "title": "Pos Y",
+          "type": "number"
+        },
+        "upper_tolerance": {
+          "default": 0.1,
+          "title": "Upper Tolerance",
+          "type": "number"
+        },
+        "lower_tolerance": {
+          "default": -0.1,
+          "title": "Lower Tolerance",
+          "type": "number"
+        },
+        "dim_name": {
+          "default": "MCP_DIAMETER",
+          "title": "Dim Name",
+          "type": "string"
+        }
+      },
+      "title": "nx_create_diameter_dimensionArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_update_views",
+    "description": "Force every drafting view on the current sheet to a fresh update.\n\n        Clears the out-of-date (\"clock\") flag shown in the Part Navigator after a\n        drawing or projected view is created or modified.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_update_viewsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_create_dimension",
+    "description": "Create an associative linear dimension with a bilateral tolerance.\n\n        Measures the distance between two model edges (selected by their 0-based\n        index from nx_list_edges on the given body) inside the drafting view.\n        Default tolerance is ±0.1 mm using the BilateralTwoLines style.\n        ",
+    "inputSchema": {
+      "properties": {
+        "view_id": {
+          "default": "",
+          "title": "View Id",
+          "type": "string"
+        },
+        "body_id": {
+          "default": "",
+          "title": "Body Id",
+          "type": "string"
+        },
+        "first_edge_index": {
+          "default": 0,
+          "title": "First Edge Index",
+          "type": "integer"
+        },
+        "second_edge_index": {
+          "default": 0,
+          "title": "Second Edge Index",
+          "type": "integer"
+        },
+        "pos_x": {
+          "default": 0.0,
+          "title": "Pos X",
+          "type": "number"
+        },
+        "pos_y": {
+          "default": 0.0,
+          "title": "Pos Y",
+          "type": "number"
+        },
+        "measurement": {
+          "default": "horizontal",
+          "enum": [
+            "horizontal",
+            "vertical",
+            "parallel"
+          ],
+          "title": "Measurement",
+          "type": "string"
+        },
+        "upper_tolerance": {
+          "default": 0.1,
+          "title": "Upper Tolerance",
+          "type": "number"
+        },
+        "lower_tolerance": {
+          "default": -0.1,
+          "title": "Lower Tolerance",
+          "type": "number"
+        },
+        "dim_name": {
+          "default": "MCP_DIMENSION",
+          "title": "Dim Name",
+          "type": "string"
+        }
+      },
+      "title": "nx_create_dimensionArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "const": "success",
+          "default": "success",
+          "title": "Status",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "title": "OperationResult",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_script_execute",
+    "description": "Execute NX Python synchronously with persistent report and named check assertions.\n\n        Use check(name, actual_boolean, details) and result dict. Provide a unique\n        32-lowercase-hex run_id before calling; same ID/request returns its report,\n        never reexecutes. Completed without assertions is unverified. Assertions\n        are caller-defined, not independent physical validation. Exposes existing\n        GUI script namespace and motion helper dict. No automatic undo, file/part\n        cleanup, hard timeout or restore. Requery object IDs after every run.\n        ",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "run_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Id"
+        },
+        "expected_work_part_tag": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Work Part Tag"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "nx_script_executeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_script_executeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_script_report",
+    "description": "Read an existing script report without executing or retrying it.\n\n        running may mean interrupted, not a live worker. A busy NX main thread\n        may delay this query until the original synchronous script returns.\n        ",
+    "inputSchema": {
+      "properties": {
+        "run_id": {
+          "title": "Run Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id"
+      ],
+      "title": "nx_script_reportArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_script_reportDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_background_submit",
+    "description": "Submit an isolated millimeter block task; returns a task ID immediately.",
+    "inputSchema": {
+      "properties": {
+        "length": {
+          "default": 40,
+          "title": "Length",
+          "type": "number"
+        },
+        "width": {
+          "default": 30,
+          "title": "Width",
+          "type": "number"
+        },
+        "height": {
+          "default": 20,
+          "title": "Height",
+          "type": "number"
+        }
+      },
+      "title": "nx_background_submitArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_background_submitDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_background_status",
+    "description": "Read persistent task state; running is not proof the worker is alive.",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "title": "nx_background_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_background_statusDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_background_result",
+    "description": "Get task state and geometry verification result.",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "title": "Task Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "title": "nx_background_resultArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_background_resultDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_gui_observe",
+    "description": "Read NX Win32 windows and bounded UIA controls; dialog candidates are heuristic.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_gui_observeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_gui_observeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_gui_observe_pywinauto",
+    "description": "Optional read-only Win32/UIA observation in a worker with 30-second timeout.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_gui_observe_pywinautoArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_gui_observe_pywinautoDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_gui_cancel_open_dialog",
+    "description": "Cancel a uniquely validated NX Open dialog once; refuse absent targets. Never retry uncertain results.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_gui_cancel_open_dialogArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_gui_cancel_open_dialogDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_feature_health",
+    "description": "Read NX feature errors/warnings and suppression; not a complete validity check.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_feature_healthArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_feature_healthDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_check_body",
+    "description": "Read millimeter-body mass and bounds; optionally compare volume with absolute mm3 tolerance.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "expected_volume": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Volume"
+        },
+        "tolerance": {
+          "default": 0.001,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "body_id"
+      ],
+      "title": "nx_check_bodyArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_check_bodyDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_select_topology",
+    "description": "Filter faces/edges by bounding-box center and optional edge length, in part units.",
+    "inputSchema": {
+      "properties": {
+        "body_id": {
+          "title": "Body Id",
+          "type": "string"
+        },
+        "kind": {
+          "default": "face",
+          "title": "Kind",
+          "type": "string"
+        },
+        "axis": {
+          "default": "z",
+          "title": "Axis",
+          "type": "string"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Position"
+        },
+        "tolerance": {
+          "default": 0.001,
+          "title": "Tolerance",
+          "type": "number"
+        },
+        "length": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Length"
+        },
+        "surface_kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Surface Kind"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Direction"
+        }
+      },
+      "required": [
+        "body_id"
+      ],
+      "title": "nx_select_topologyArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_select_topologyDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_set_color",
+    "description": "Colour solid bodies (NX palette index 1..216).\n\n        Works on whole bodies, not individual faces: NX's DisplayModification\n        only updates ``body.Color`` when the body itself is passed. The result\n        carries ``color_after`` (read back from the body) so the caller can\n        verify the change instead of trusting the call.\n        ",
+    "inputSchema": {
+      "properties": {
+        "color": {
+          "title": "Color",
+          "type": "integer"
+        },
+        "body_id": {
+          "default": "",
+          "title": "Body Id",
+          "type": "string"
+        },
+        "all_bodies": {
+          "default": true,
+          "title": "All Bodies",
+          "type": "boolean"
+        },
+        "all_faces": {
+          "default": true,
+          "title": "All Faces",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "color"
+      ],
+      "title": "nx_set_colorArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_set_colorDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_setup",
+    "description": "Create a motion simulation for the work part and initialise it.\n\n        Must be called before any other nx_motion_* tool. The work part becomes\n        the simulation part (``motion_N``); model geometry keeps living in the\n        master part and is reached through the simulation's linked component.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_motion_setupArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_setupDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_link",
+    "description": "Add a rigid link (the bodies that move together as one).\n\n        Args:\n            bodies: body ids from nx_list_bodies. Omit to take the next body\n                that is not linked yet.\n            fixed: True marks the link as ground. At least one ground link is\n                required, otherwise the solver reports a mechanism with no\n                grounded joint.\n            all_bodies: link every body of the master part into one link.\n            name: link name. \"ground\" is reserved by NX Motion and rejected.\n        ",
+    "inputSchema": {
+      "properties": {
+        "bodies": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bodies"
+        },
+        "fixed": {
+          "default": false,
+          "title": "Fixed",
+          "type": "boolean"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "all_bodies": {
+          "default": false,
+          "title": "All Bodies",
+          "type": "boolean"
+        }
+      },
+      "title": "nx_motion_linkArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_linkDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_joint",
+    "description": "Connect two links with a joint.\n\n        Args:\n            joint_type: revolute, slider, cylindrical, spherical, screw, fixed,\n                planar, inline, inplane, orientation, parallel, perpendicular,\n                atpoint or constantvelocity.\n            link1, link2: link name or 1-based link index.\n            origin, axis: joint location and direction (default 0,0,0 / 0,0,1).\n        ",
+    "inputSchema": {
+      "properties": {
+        "joint_type": {
+          "default": "revolute",
+          "title": "Joint Type",
+          "type": "string"
+        },
+        "link1": {
+          "default": "1",
+          "title": "Link1",
+          "type": "string"
+        },
+        "link2": {
+          "default": "2",
+          "title": "Link2",
+          "type": "string"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis"
+        }
+      },
+      "title": "nx_motion_jointArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_jointDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_driver",
+    "description": "Drive a joint.\n\n        Args:\n            joint: joint name or 1-based index.\n            value: displacement expression. NX 1872 has no ``time`` variable in\n                the simulation part, so only constants work here; a velocity\n                law has to come from the joint/link initial conditions.\n        ",
+    "inputSchema": {
+      "properties": {
+        "joint": {
+          "default": "1",
+          "title": "Joint",
+          "type": "string"
+        },
+        "value": {
+          "default": "360",
+          "title": "Value",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "title": "nx_motion_driverArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_driverDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_solve",
+    "description": "Create a solution and run it.\n\n        Returns new or changed nonempty result files next to the simulation.\n        solved/result_verified require a fresh .mres; solver_returned alone\n        does not verify results. Numerical accuracy is not checked. This path\n        supports normal runs only; steps must be a positive integer.\n        ",
+    "inputSchema": {
+      "properties": {
+        "steps": {
+          "default": 100,
+          "title": "Steps",
+          "type": "integer"
+        },
+        "solution_type": {
+          "default": "normal",
+          "title": "Solution Type",
+          "type": "string"
+        },
+        "analysis_type": {
+          "default": "dynamic",
+          "title": "Analysis Type",
+          "type": "string"
+        }
+      },
+      "title": "nx_motion_solveArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_solveDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_status",
+    "description": "List the links, joints, drivers and solutions of the current simulation.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_motion_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_statusDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_motion_preflight",
+    "description": "Check structural prerequisites of a grounded driven sorter without solving.\n\n        Does not verify licenses, degrees of freedom or physical correctness.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_motion_preflightArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_motion_preflightDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sorting_cycle_plan",
+    "description": "Plan ideal timing for identical packages and a reciprocating pusher.\n\n        Uses mm and seconds; gap is edge-to-edge. Every package is diverted,\n        full extension targets package centre arrival. No model changes or\n        dynamic simulation; contact/friction/acceleration are not modelled.\n        ",
+    "inputSchema": {
+      "properties": {
+        "belt_speed_mm_s": {
+          "default": 500.0,
+          "title": "Belt Speed Mm S",
+          "type": "number"
+        },
+        "package_length_mm": {
+          "default": 200.0,
+          "title": "Package Length Mm",
+          "type": "number"
+        },
+        "gap_mm": {
+          "default": 300.0,
+          "title": "Gap Mm",
+          "type": "number"
+        },
+        "sensor_distance_mm": {
+          "default": 1000.0,
+          "title": "Sensor Distance Mm",
+          "type": "number"
+        },
+        "stroke_mm": {
+          "default": 150.0,
+          "title": "Stroke Mm",
+          "type": "number"
+        },
+        "extend_speed_mm_s": {
+          "default": 500.0,
+          "title": "Extend Speed Mm S",
+          "type": "number"
+        },
+        "return_speed_mm_s": {
+          "default": 500.0,
+          "title": "Return Speed Mm S",
+          "type": "number"
+        },
+        "latency_s": {
+          "default": 0.05,
+          "title": "Latency S",
+          "type": "number"
+        },
+        "hold_s": {
+          "default": 0.1,
+          "title": "Hold S",
+          "type": "number"
+        },
+        "package_count": {
+          "default": 5,
+          "title": "Package Count",
+          "type": "integer"
+        }
+      },
+      "title": "nx_sorting_cycle_planArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sorting_cycle_planDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_roller_conveyor_plan",
+    "description": "Compute roller/motor RPM and an ideal no-slip package trajectory.\n\n        Uses mm and seconds. Positive rotation about +Y moves the top surface\n        along +X. Ratio is absolute motor RPM / roller RPM. Transmission is\n        direct, chain, open_belt, external_gear_pair or crossed_belt (net sign).\n        Does not animate or solve an NX model, contact, friction or drive torque.\n        ",
+    "inputSchema": {
+      "properties": {
+        "roller_diameter_mm": {
+          "default": 50.0,
+          "title": "Roller Diameter Mm",
+          "type": "number"
+        },
+        "surface_speed_mm_s": {
+          "default": 500.0,
+          "title": "Surface Speed Mm S",
+          "type": "number"
+        },
+        "duration_s": {
+          "default": 2.0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "reduction_ratio": {
+          "default": 10.0,
+          "title": "Reduction Ratio",
+          "type": "number"
+        },
+        "transmission": {
+          "default": "chain",
+          "title": "Transmission",
+          "type": "string"
+        },
+        "sample_count": {
+          "default": 5,
+          "title": "Sample Count",
+          "type": "integer"
+        }
+      },
+      "title": "nx_roller_conveyor_planArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_roller_conveyor_planDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_set_face_color",
+    "description": "Colour individual faces (NX palette index 1..216).\n\n        Complements nx_set_color (whole bodies). face_tags are face tags from\n        nx_list_faces. NX's DisplayModification changes only the face colour\n        here -- body.Color is untouched, which is exactly the point.\n        ",
+    "inputSchema": {
+      "properties": {
+        "color": {
+          "title": "Color",
+          "type": "integer"
+        },
+        "face_tags": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Face Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "color",
+        "face_tags"
+      ],
+      "title": "nx_set_face_colorArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_set_face_colorDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_capabilities",
+    "description": "Inspect declarations and live handlers; registration is not proof of execution.",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_capabilitiesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_capabilitiesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_tree",
+    "description": "List the assembly component tree of the work part.\n\n        Returns a depth-first list of components (name, display name, part\n        path, depth). Works on the work part's ComponentAssembly; a plain part\n        returns zero components.\n        ",
+    "inputSchema": {
+      "properties": {
+        "max_depth": {
+          "default": 8,
+          "title": "Max Depth",
+          "type": "integer"
+        }
+      },
+      "title": "nx_treeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_treeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_datum_plane",
+    "description": "Create a datum plane from a point and a normal.\n\n        Args:\n            origin: plane point (default 0,0,0).\n            normal: plane normal (default 0,0,1).\n        Returns the feature tag and datum entity tags (used by nx_trim /\n        nx_mirror_body).\n        ",
+    "inputSchema": {
+      "properties": {
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "normal": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Normal"
+        }
+      },
+      "title": "nx_datum_planeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_datum_planeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_trim",
+    "description": "Trim a solid body with a datum plane or sheet body.\n\n        Args:\n            body_tag: solid body tag (nx_list_bodies).\n            tool_tag: datum plane or sheet body tag (solid tools are rejected\n                by NX with \"Unable to create tool body\").\n            keep: \"back\" keeps the side the tool normal points away from\n                (normal +Z keeps z-below); \"front\" keeps the other side.\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_tag": {
+          "title": "Body Tag",
+          "type": "integer"
+        },
+        "tool_tag": {
+          "title": "Tool Tag",
+          "type": "integer"
+        },
+        "keep": {
+          "default": "back",
+          "title": "Keep",
+          "type": "string"
+        }
+      },
+      "required": [
+        "body_tag",
+        "tool_tag"
+      ],
+      "title": "nx_trimArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_trimDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_min_distance",
+    "description": "Minimum distance between two objects (bodies, faces, edges).\n\n        Returns distance plus the closest point on each object.\n        ",
+    "inputSchema": {
+      "properties": {
+        "tag1": {
+          "title": "Tag1",
+          "type": "integer"
+        },
+        "tag2": {
+          "title": "Tag2",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tag1",
+        "tag2"
+      ],
+      "title": "nx_min_distanceArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_min_distanceDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_interference",
+    "description": "Check whether two solid bodies interfere.\n\n        Uses NX SimpleInterference solid analysis with temporary geometry undone.\n        Accepts work-part body tags or direct component occurrence body tags.\n        contact_state distinguishes separated, touching and overlapping;\n        interferes is true only for solid overlap. overlap_volume_mm3 is null\n        because volume measurement is not implemented by this analysis route.\n        ",
+    "inputSchema": {
+      "properties": {
+        "tag1": {
+          "title": "Tag1",
+          "type": "integer"
+        },
+        "tag2": {
+          "title": "Tag2",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tag1",
+        "tag2"
+      ],
+      "title": "nx_interferenceArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_interferenceDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_delete_face",
+    "description": "Delete faces (synchronous modelling).\n\n        Args:\n            face_tags: face tags to delete.\n            heal: let NX heal the remaining shell. NX rejects deletions that\n                leave the shell uncloseable -- that error is passed through\n                as-is (e.g. a through-hole face needs a capping plane, not\n                supported here yet).\n        ",
+    "inputSchema": {
+      "properties": {
+        "face_tags": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Face Tags",
+          "type": "array"
+        },
+        "heal": {
+          "default": true,
+          "title": "Heal",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "face_tags"
+      ],
+      "title": "nx_delete_faceArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_delete_faceDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_move_face",
+    "description": "Move faces by translation between two points (synchronous modelling).\n\n        Args:\n            face_tags: face tags to move.\n            from_point, to_point: translation vector given as two points,\n                e.g. (0,0,0) -> (0,0,10) moves the faces up by 10.\n        ",
+    "inputSchema": {
+      "properties": {
+        "face_tags": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Face Tags",
+          "type": "array"
+        },
+        "from_point": {
+          "items": {
+            "type": "number"
+          },
+          "title": "From Point",
+          "type": "array"
+        },
+        "to_point": {
+          "items": {
+            "type": "number"
+          },
+          "title": "To Point",
+          "type": "array"
+        }
+      },
+      "required": [
+        "face_tags",
+        "from_point",
+        "to_point"
+      ],
+      "title": "nx_move_faceArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_move_faceDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_mirror_body",
+    "description": "Mirror a solid body about a datum plane.\n\n        Args:\n            body_tag: solid body tag.\n            plane_tag: existing datum plane / sheet tag; omitted = a new datum\n                plane is created from plane_origin + plane_normal (defaults\n                0,0,0 / 0,0,1).\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_tag": {
+          "title": "Body Tag",
+          "type": "integer"
+        },
+        "plane_tag": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Tag"
+        },
+        "plane_origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Origin"
+        },
+        "plane_normal": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Plane Normal"
+        }
+      },
+      "required": [
+        "body_tag"
+      ],
+      "title": "nx_mirror_bodyArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_mirror_bodyDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_helix",
+    "description": "Create a helix curve (spring / thread sweep guide).\n\n        Generated along +Z at the current WCS origin. NX 1872 quirk:\n        NumberOfTurns is a writable *string* property; float assignment fails.\n        ",
+    "inputSchema": {
+      "properties": {
+        "pitch": {
+          "default": 5.0,
+          "title": "Pitch",
+          "type": "number"
+        },
+        "diameter": {
+          "default": 10.0,
+          "title": "Diameter",
+          "type": "number"
+        },
+        "turns": {
+          "default": 4.0,
+          "title": "Turns",
+          "type": "number"
+        }
+      },
+      "title": "nx_helixArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_helixDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_expressions",
+    "description": "List / create / edit / evaluate part expressions.\n\n        Args:\n            action: \"list\" (names + values), \"create\" (\"name=value\"),\n                \"edit\" (re-assign), \"eval\" (read one value).\n            name, value: expression name and right-hand side.\n        ",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "default": "list",
+          "title": "Action",
+          "type": "string"
+        },
+        "name": {
+          "default": "",
+          "title": "Name",
+          "type": "string"
+        },
+        "value": {
+          "default": "",
+          "title": "Value",
+          "type": "string"
+        }
+      },
+      "title": "nx_expressionsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_expressionsDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_delete_body",
+    "description": "Delete solid bodies (removes their owning features).\n\n        NX 1872 quirk: DeleteBodyBuilder.BodyToDelete returns None in this\n        binding, so deletion goes through the owning feature instead.\n        ",
+    "inputSchema": {
+      "properties": {
+        "body_tags": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Body Tags",
+          "type": "array"
+        }
+      },
+      "required": [
+        "body_tags"
+      ],
+      "title": "nx_delete_bodyArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_delete_bodyDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_gui_script",
+    "description": "Run arbitrary NXOpen Python code in the live NX session (escape hatch).\n\n        The code executes with a prepared namespace:\n          NXOpen, UF (module), session, part (work part or None), ufs (UFSession),\n          Point3d/Vector3d as p3/v3, bodies() -> list of Body,\n          find_body(tag_or_id) -> Body, screenshot(path) -> PNG via UF.Disp.\n        Anything the code prints is captured in \"stdout\"; values stored into the\n        dict variable ``result`` come back in \"result\"; a raised exception is\n        returned as ok=false with the traceback (it never kills the session).\n\n        Use this for capabilities not covered by dedicated tools: view control,\n        GUI screenshots, animation playback, drafting calls, one-off NXOpen\n        APIs. Runs on the NX main thread -- keep it free of blocking waits.\n        ",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "nx_gui_scriptArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_gui_scriptDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_new",
+    "description": "Create a new sketch on the work-part XY plane at the origin and activate it.\n\n        Sketch coordinates passed to the add_* tools are sketch-local (x, y); the\n        sketch is always attached to the work part XY plane. To sketch on another\n        plane, create the sketch in NX and pass its name as ``sketch=`` instead.\n        ",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_sketch_newArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_newDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_add_line",
+    "description": "Add a line to the sketch and return its curve tag.\n\n        Returns ``curve_tag``; pass it to nx_sketch_add_constraint /\n        nx_sketch_add_dimension as ``ref1`` / ``ref2`` or inside refs.\n        ",
+    "inputSchema": {
+      "properties": {
+        "x1": {
+          "title": "X1",
+          "type": "number"
+        },
+        "y1": {
+          "title": "Y1",
+          "type": "number"
+        },
+        "x2": {
+          "title": "X2",
+          "type": "number"
+        },
+        "y2": {
+          "title": "Y2",
+          "type": "number"
+        },
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "required": [
+        "x1",
+        "y1",
+        "x2",
+        "y2"
+      ],
+      "title": "nx_sketch_add_lineArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_add_lineDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_add_arc",
+    "description": "Add an arc going counter-clockwise from start_deg to end_deg.\n\n        Angles are degrees in the sketch plane; a 0-degree sweep is rejected\n        (use nx_sketch_add_circle for a full circle).\n        ",
+    "inputSchema": {
+      "properties": {
+        "cx": {
+          "title": "Cx",
+          "type": "number"
+        },
+        "cy": {
+          "title": "Cy",
+          "type": "number"
+        },
+        "radius": {
+          "title": "Radius",
+          "type": "number"
+        },
+        "start_deg": {
+          "default": 0.0,
+          "title": "Start Deg",
+          "type": "number"
+        },
+        "end_deg": {
+          "default": 180.0,
+          "title": "End Deg",
+          "type": "number"
+        },
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "required": [
+        "cx",
+        "cy",
+        "radius"
+      ],
+      "title": "nx_sketch_add_arcArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_add_arcDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_add_circle",
+    "description": "Add a full circle as two 180-degree arcs; returns both curve tags.",
+    "inputSchema": {
+      "properties": {
+        "cx": {
+          "title": "Cx",
+          "type": "number"
+        },
+        "cy": {
+          "title": "Cy",
+          "type": "number"
+        },
+        "radius": {
+          "title": "Radius",
+          "type": "number"
+        },
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "required": [
+        "cx",
+        "cy",
+        "radius"
+      ],
+      "title": "nx_sketch_add_circleArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_add_circleDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_add_constraint",
+    "description": "Add a geometric constraint; returns the new degrees of freedom.\n\n        refs are a curve tag (int) or ``{\"tag\": int, \"point\": \"start|end|mid|center\"}``.\n        kind: horizontal, vertical, fixed, constant_length (one ref);\n        parallel, perpendicular, concentric, equal_radius, equal_length,\n        collinear, coincident, midpoint, point_on_curve, tangent (two refs).\n        constraint_tags are compared with dof: a constraint that does not reduce\n        dof is either redundant or already implied by inference.\n        ",
+    "inputSchema": {
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref1": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            }
+          ],
+          "title": "Ref1"
+        },
+        "ref2": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref2"
+        },
+        "help_point": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Help Point"
+        },
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "required": [
+        "kind",
+        "ref1"
+      ],
+      "title": "nx_sketch_add_constraintArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_add_constraintDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_add_dimension",
+    "description": "Add a driving dimension and set its value (fully parametric).\n\n        kind: horizontal, vertical, parallel, angle, minor_angle, major_angle,\n        radius, diameter, perimeter. A single linear ref measures start->end of\n        that curve. Dimension expressions are named p0, p1, ... and share the\n        part expression table, so they can be re-driven later.\n        ",
+    "inputSchema": {
+      "properties": {
+        "kind": {
+          "title": "Kind",
+          "type": "string"
+        },
+        "ref1": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            }
+          ],
+          "title": "Ref1"
+        },
+        "ref2": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref2"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "required": [
+        "kind",
+        "ref1"
+      ],
+      "title": "nx_sketch_add_dimensionArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_add_dimensionDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_status",
+    "description": "List sketch curves, drawing dimensions and the remaining degrees of freedom.\n\n        dof == 0 means the sketch is fully constrained. Dimensions with\n        ``driving=false`` are reference dimensions and cannot drive geometry.\n        ",
+    "inputSchema": {
+      "properties": {
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "title": "nx_sketch_statusArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_statusDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_solve",
+    "description": "Update the model and report the sketch's degrees of freedom.",
+    "inputSchema": {
+      "properties": {
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "title": "nx_sketch_solveArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_solveDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sketch_close",
+    "description": "Leave sketch edit mode (SketchOnly update, so it returns immediately).",
+    "inputSchema": {
+      "properties": {
+        "sketch": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sketch"
+        }
+      },
+      "title": "nx_sketch_closeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sketch_closeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_batch",
+    "description": "在一次往返内顺序执行多条底层指令（引擎 op + params），复杂零件/装配的默认提速方式。op 取值见 nx_capabilities 的 engine_ops。",
+    "inputSchema": {
+      "properties": {
+        "ops": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Ops",
+          "type": "array"
+        },
+        "stop_on_error": {
+          "default": true,
+          "title": "Stop On Error",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ops"
+      ],
+      "title": "nx_batchArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_batchDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_boolean",
+    "description": "对两个已有实体做并/差/交。刀具必须与目标有正体积重叠，仅面接触会报 outside。",
+    "inputSchema": {
+      "properties": {
+        "target": {
+          "title": "Target",
+          "type": "string"
+        },
+        "tool": {
+          "title": "Tool",
+          "type": "string"
+        },
+        "operation": {
+          "enum": [
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        }
+      },
+      "required": [
+        "target",
+        "tool",
+        "operation"
+      ],
+      "title": "nx_booleanArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_booleanDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_box",
+    "description": "长方体。origin 默认是最小角点（沿 +X+Y+Z 延伸），center=true 时 origin 视为几何中心。",
+    "inputSchema": {
+      "properties": {
+        "l": {
+          "title": "L",
+          "type": "number"
+        },
+        "w": {
+          "title": "W",
+          "type": "number"
+        },
+        "h": {
+          "title": "H",
+          "type": "number"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "center": {
+          "default": false,
+          "title": "Center",
+          "type": "boolean"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "l",
+        "w",
+        "h"
+      ],
+      "title": "nx_boxArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_boxDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_chamfer",
+    "description": "对指定边做等距倒角。（旧工具箱实现，与 nx_chamfer 并存）",
+    "inputSchema": {
+      "properties": {
+        "edges": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "offset": {
+          "title": "Offset",
+          "type": "number"
+        }
+      },
+      "required": [
+        "edges",
+        "offset"
+      ],
+      "title": "nx_legacy_chamferArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_chamferDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_cone",
+    "description": "圆锥台。d1 为大端直径（在 origin 侧），沿 dir 方向收缩到 d2。",
+    "inputSchema": {
+      "properties": {
+        "d1": {
+          "title": "D1",
+          "type": "number"
+        },
+        "d2": {
+          "title": "D2",
+          "type": "number"
+        },
+        "h": {
+          "title": "H",
+          "type": "number"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "d1",
+        "d2",
+        "h"
+      ],
+      "title": "nx_coneArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_coneDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_cylinder",
+    "description": "圆柱。默认沿 +Z，可用 dir 指定任意轴向，origin 为底面中心。operation 非 create 时需给 target 直接与已有实体布尔。",
+    "inputSchema": {
+      "properties": {
+        "d": {
+          "title": "D",
+          "type": "number"
+        },
+        "h": {
+          "title": "H",
+          "type": "number"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "d",
+        "h"
+      ],
+      "title": "nx_cylinderArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_cylinderDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_edges",
+    "description": "列出实体边（tag / 长度 / 端点），按长度降序。给圆角倒角选边用；不传 body 则列全部实体。",
+    "inputSchema": {
+      "properties": {
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "limit": {
+          "default": 60,
+          "title": "Limit",
+          "type": "integer"
+        }
+      },
+      "title": "nx_edgesArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_edgesDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_exec",
+    "description": "直接在 NX 进程中执行 Python（预绑定 part/session/NXOpen/UF/npt/nvec/find_body/result）。仅运行已审阅的代码。执行路径没有静态安全扫描，也不会自动回滚修改。",
+    "inputSchema": {
+      "properties": {
+        "code": {
+          "title": "Code",
+          "type": "string"
+        },
+        "timeout_seconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout Seconds"
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "title": "nx_execArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_execDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_export",
+    "description": "把当前零件导出为 STEP AP214 或 STL（二进制）。导出前零件必须先存盘。STL 适合下游查看/打印，STEP 适合交换。",
+    "inputSchema": {
+      "properties": {
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "format": {
+          "default": "step",
+          "enum": [
+            "step",
+            "stl"
+          ],
+          "title": "Format",
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "title": "nx_exportArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_exportDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_extrude",
+    "description": "把闭合轮廓（点列，自动闭合）沿 dir 拉伸 distance 生成实体。symmetric=true 时向两侧各拉伸一半。这是复杂零件的主力指令。（旧工具箱实现，与 nx_extrude 并存）",
+    "inputSchema": {
+      "properties": {
+        "points": {
+          "items": {},
+          "title": "Points",
+          "type": "array"
+        },
+        "distance": {
+          "title": "Distance",
+          "type": "number"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        },
+        "symmetric": {
+          "default": false,
+          "title": "Symmetric",
+          "type": "boolean"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "points",
+        "distance"
+      ],
+      "title": "nx_legacy_extrudeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_extrudeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_fillet",
+    "description": "对指定边做等半径圆角。先 nx_edges 取边 tag。",
+    "inputSchema": {
+      "properties": {
+        "edges": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Edges",
+          "type": "array"
+        },
+        "r": {
+          "title": "R",
+          "type": "number"
+        }
+      },
+      "required": [
+        "edges",
+        "r"
+      ],
+      "title": "nx_filletArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_filletDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_hole",
+    "description": "打孔：通孔 / 盲孔 / 沉头孔 / 埋头孔。origin 为孔口中心，dir 指向材料内部；默认直接减到目标实体（省略 target 即上一个实体）。（旧工具箱实现，与 nx_hole 并存）",
+    "inputSchema": {
+      "properties": {
+        "d": {
+          "title": "D",
+          "type": "number"
+        },
+        "depth": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Depth"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        },
+        "type": {
+          "anyOf": [
+            {
+              "enum": [
+                "through",
+                "blind",
+                "counterbore",
+                "countersink"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Type"
+        },
+        "cb_d": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cb D"
+        },
+        "cb_depth": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cb Depth"
+        },
+        "cs_d": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cs D"
+        },
+        "cs_angle": {
+          "default": 90,
+          "title": "Cs Angle",
+          "type": "number"
+        },
+        "through_length": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Through Length"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "d"
+      ],
+      "title": "nx_legacy_holeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_holeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_import",
+    "description": "导入外部模型：STEP（.stp/.step）、IGES（.igs/.iges）、Parasolid（.x_t/.x_b）、NX 零件（.prt）。打开后成为会话里的当前零件，几何直接显示在 NX 窗口。可用 save_to 另存为 .prt 落到模型库。",
+    "inputSchema": {
+      "properties": {
+        "path": {
+          "title": "Path",
+          "type": "string"
+        },
+        "save_to": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Save To"
+        },
+        "overwrite": {
+          "default": false,
+          "title": "Overwrite",
+          "type": "boolean"
+        },
+        "fit": {
+          "default": true,
+          "title": "Fit",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "nx_importArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_importDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_inspect",
+    "description": "检视当前零件：路径、单位、实体清单、特征树（类型/tag/名称）。",
+    "inputSchema": {
+      "properties": {},
+      "title": "nx_inspectArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_inspectDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_loft",
+    "description": "放样（通过曲线）：由 2 个以上截面生成自由曲面/实体，支持变截面、偏心、扭转，是做双曲率曲面（瓶体、叶片、过渡面）的主力指令。截面类型：circle（r）、ellipse（rx/ry/rot）、polygon（points，任意闭合轮廓）。",
+    "inputSchema": {
+      "properties": {
+        "profiles": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Profiles",
+          "type": "array"
+        },
+        "body": {
+          "default": "solid",
+          "enum": [
+            "solid",
+            "sheet"
+          ],
+          "title": "Body",
+          "type": "string"
+        },
+        "arc_segments": {
+          "default": 4,
+          "title": "Arc Segments",
+          "type": "integer"
+        },
+        "ellipse_segments": {
+          "default": 8,
+          "title": "Ellipse Segments",
+          "type": "integer"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "profiles"
+      ],
+      "title": "nx_loftArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_loftDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_measure",
+    "description": "测量实体：体积 mm³、表面积 mm²、质量 kg（按钢密度）、面数/边数。多个实体时额外给合计。",
+    "inputSchema": {
+      "properties": {
+        "tags": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tags"
+        }
+      },
+      "title": "nx_measureArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_measureDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_new_part",
+    "description": "在常驻会话里新建一个毫米零件（尚未存盘）。建模流程的起点。",
+    "inputSchema": {
+      "properties": {
+        "label": {
+          "default": "nx_mcp_v2",
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "title": "nx_new_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_new_partDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_open_part",
+    "description": "打开工作区内已有的 .prt 作为当前工作零件，可继续在其上建模。（旧工具箱实现，与 nx_open_part 并存）",
+    "inputSchema": {
+      "properties": {
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "title": "nx_legacy_open_partArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_open_partDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_params",
+    "description": "读一个已有特征的当前参数（不是整个零件）。圆柱给 d/h，圆锥给 d1/d2/h，球给 d，方块给 l/w/h，外加 Origin/Direction。改之前先读，避免猜错特征。特征 tag 由 nx_inspect 提供。",
+    "inputSchema": {
+      "properties": {
+        "feature": {
+          "title": "Feature",
+          "type": "string"
+        }
+      },
+      "required": [
+        "feature"
+      ],
+      "title": "nx_paramsArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_paramsDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_pattern",
+    "description": "圆周 / 线性阵列。不复制实体，而是按角度或位移把同一个基本体重复生成并并入目标——孔、凸台、肋、槽的批量做法。shape 用基本体描述，如 {kind:'cyl',d:8,h:60,origin:[40,0,-10]}。",
+    "inputSchema": {
+      "properties": {
+        "count": {
+          "title": "Count",
+          "type": "integer"
+        },
+        "shape": {
+          "additionalProperties": true,
+          "title": "Shape",
+          "type": "object"
+        },
+        "type": {
+          "default": "circular",
+          "enum": [
+            "circular",
+            "linear"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        },
+        "center": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Center"
+        },
+        "axis": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis"
+        },
+        "angle": {
+          "default": 360,
+          "title": "Angle",
+          "type": "number"
+        },
+        "start_angle": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Angle"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Step"
+        }
+      },
+      "required": [
+        "count",
+        "shape"
+      ],
+      "title": "nx_patternArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_patternDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_revolve",
+    "description": "把闭合轮廓绕任意轴旋转生成回转体（默认 360°）。轴/带轮/法兰类零件用它比布尔拼装快得多。（旧工具箱实现，与 nx_revolve 并存）",
+    "inputSchema": {
+      "properties": {
+        "points": {
+          "items": {},
+          "title": "Points",
+          "type": "array"
+        },
+        "axis_point": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Point"
+        },
+        "axis_dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Dir"
+        },
+        "angle": {
+          "default": 360,
+          "title": "Angle",
+          "type": "number"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "points"
+      ],
+      "title": "nx_legacy_revolveArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_revolveDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_save",
+    "description": "把当前零件保存到工作区。默认拒绝覆盖同名文件；覆盖需显式 overwrite=true。",
+    "inputSchema": {
+      "properties": {
+        "filename": {
+          "title": "Filename",
+          "type": "string"
+        },
+        "overwrite": {
+          "default": false,
+          "title": "Overwrite",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "filename"
+      ],
+      "title": "nx_saveArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_saveDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_set_param",
+    "description": "改已有特征的参数并自动更新整个模型（下游布尔、倒圆一起重算），是'聊天改模型'的主力：不用推倒重建。先用 nx_inspect 拿特征 tag，nx_params 看现值，再改。支持圆柱 d/h、圆锥 d1/d2/h、球 d、方块 l/w/h；圆柱/圆锥还可改 origin+dir（必须同时给）。",
+    "inputSchema": {
+      "properties": {
+        "feature": {
+          "title": "Feature",
+          "type": "string"
+        },
+        "values": {
+          "additionalProperties": true,
+          "title": "Values",
+          "type": "object"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        }
+      },
+      "required": [
+        "feature",
+        "values"
+      ],
+      "title": "nx_set_paramArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_set_paramDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_shaft",
+    "description": "阶梯轴：按分段直径+长度一次旋转成型（单个回转特征，不是多段圆柱堆叠）。轴沿 +X，起点在原点。",
+    "inputSchema": {
+      "properties": {
+        "segments": {
+          "items": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "title": "Segments",
+          "type": "array"
+        },
+        "axis_point": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Axis Point"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "segments"
+      ],
+      "title": "nx_shaftArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_shaftDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_shell",
+    "description": "抽壳：把实体掏成等壁厚壳体（外壳/箱体件的主力指令）。不传 remove 则整体闭合中空；remove 可传方向词 top/bottom/left/right/front/back。（旧工具箱实现，与 nx_shell 并存）",
+    "inputSchema": {
+      "properties": {
+        "thickness": {
+          "title": "Thickness",
+          "type": "number"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "remove": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remove"
+        },
+        "tolerance": {
+          "default": 0.01,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness"
+      ],
+      "title": "nx_legacy_shellArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_shellDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_sphere",
+    "description": "球体。",
+    "inputSchema": {
+      "properties": {
+        "d": {
+          "title": "D",
+          "type": "number"
+        },
+        "center": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Center"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "d"
+      ],
+      "title": "nx_sphereArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_sphereDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_thicken",
+    "description": "片体加厚成实体：把放样/曲面片体按给定厚度加厚。不传 body 时对唯一的片体操作。",
+    "inputSchema": {
+      "properties": {
+        "thickness": {
+          "title": "Thickness",
+          "type": "number"
+        },
+        "body": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Body"
+        },
+        "faces": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Faces"
+        },
+        "reverse": {
+          "default": false,
+          "title": "Reverse",
+          "type": "boolean"
+        },
+        "tolerance": {
+          "default": 0.01,
+          "title": "Tolerance",
+          "type": "number"
+        }
+      },
+      "required": [
+        "thickness"
+      ],
+      "title": "nx_thickenArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_thickenDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_tube",
+    "description": "空心圆柱（外径 od、内径 id、高 h），内孔自动贯穿 2mm 避免零壁厚报错。",
+    "inputSchema": {
+      "properties": {
+        "od": {
+          "title": "Od",
+          "type": "number"
+        },
+        "id": {
+          "title": "Id",
+          "type": "number"
+        },
+        "h": {
+          "title": "H",
+          "type": "number"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Origin"
+        },
+        "dir": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dir"
+        },
+        "operation": {
+          "default": "create",
+          "enum": [
+            "create",
+            "unite",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Operation",
+          "type": "string"
+        },
+        "target": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Target"
+        }
+      },
+      "required": [
+        "od",
+        "id",
+        "h"
+      ],
+      "title": "nx_tubeArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_tubeDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_legacy_undo",
+    "description": "撤销当前零件最近 count 次由本工具完成的建模操作。（旧工具箱实现，与 nx_undo 并存）",
+    "inputSchema": {
+      "properties": {
+        "count": {
+          "default": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "title": "nx_legacy_undoArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_legacy_undoDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_view",
+    "description": "调整用户眼前 NX 的画面（不改模型）：action=orient 切标准视角（iso/front/top/bottom/left/right/back），action=fit 让模型充满视口，action=zoom 按比例缩放。建模过程中或交付前调用，保证客户在屏幕上看到的模型完整、居中、角度漂亮。需要实时桥在位。",
+    "inputSchema": {
+      "properties": {
+        "action": {
+          "default": "orient",
+          "enum": [
+            "orient",
+            "fit",
+            "zoom"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "orient": {
+          "anyOf": [
+            {
+              "enum": [
+                "iso",
+                "front",
+                "top",
+                "bottom",
+                "left",
+                "right",
+                "back"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Orient"
+        },
+        "fit": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fit"
+        },
+        "fraction": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fraction"
+        },
+        "scale": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scale"
+        }
+      },
+      "title": "nx_viewArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_viewDictOutput",
+      "type": "object"
+    }
+  },
+  {
+    "name": "nx_vpulley",
+    "description": "一步生成 B 型普通 V 带轮整只零件：真实梯形槽（斜壁）、轮毂、可选减重孔、轴孔、键槽。外径自动 = 基准直径 + 7。",
+    "inputSchema": {
+      "properties": {
+        "pitch_d": {
+          "default": 140,
+          "title": "Pitch D",
+          "type": "number"
+        },
+        "bore": {
+          "default": 42,
+          "title": "Bore",
+          "type": "number"
+        },
+        "grooves": {
+          "default": 7,
+          "title": "Grooves",
+          "type": "integer"
+        },
+        "angle": {
+          "default": 34,
+          "title": "Angle",
+          "type": "number"
+        },
+        "hub_d": {
+          "default": 90,
+          "title": "Hub D",
+          "type": "number"
+        },
+        "hub_w": {
+          "default": 0,
+          "title": "Hub W",
+          "type": "number"
+        },
+        "key_w": {
+          "default": 12,
+          "title": "Key W",
+          "type": "number"
+        },
+        "key_h": {
+          "default": 4.3,
+          "title": "Key H",
+          "type": "number"
+        },
+        "light_holes": {
+          "default": 0,
+          "title": "Light Holes",
+          "type": "integer"
+        },
+        "light_d": {
+          "default": 60,
+          "title": "Light D",
+          "type": "number"
+        },
+        "light_r": {
+          "default": 0,
+          "title": "Light R",
+          "type": "number"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Filename"
+        }
+      },
+      "title": "nx_vpulleyArguments",
+      "type": "object"
+    },
+    "outputSchema": {
+      "additionalProperties": true,
+      "title": "nx_vpulleyDictOutput",
+      "type": "object"
+    }
+  }
+]
