@@ -1,5 +1,9 @@
 # NX-Agent-Kit
 
+[English](README.en.md) · [贡献适配成果](CONTRIBUTING.md) · [Journal 学习指南](docs/LEARNING.md)
+
+> **v0.2 开发分支 · 未测试**　用 `agent.py doctor` 查看环境，`learn` 分析 Python Journal，`history` 查询本机记录，`export-adapter` 导出候选。录制不会自动执行。新功能请下载当前分支，下面的 main 链接指向已有公开版。
+
 **用自然语言操作 Siemens NX（UG），让自己的 AI Agent 查本机 API、建模、保存，再用 NX 量一遍。**
 
 Windows · 开发预览版 0.1.0-alpha · NXOpen · MCP · Python Journal
@@ -127,3 +131,4 @@ flowchart TD
 ## 许可与来源
 
 完整项目沿用[原基线](BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。仓库初始化时的 [MIT 文本](LICENSE)仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件请查阅[第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 和开发文档由用户自行提供。
+
