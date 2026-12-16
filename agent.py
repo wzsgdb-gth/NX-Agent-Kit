@@ -121,6 +121,9 @@ async def inspect_local(dest, catalog):
 
 
 def main():
+    if sys.argv[1:2] and sys.argv[1] in {"doctor","learn","history","run-journal","export-adapter"}:
+        from src.local_learning import main as manage
+        return manage()
     if sys.argv[1:2] == ["api"]:
         raise SystemExit(subprocess.call([sys.executable, "-B", str(ROOT / "src/api_lookup.py"), *sys.argv[2:]]))
     parser = argparse.ArgumentParser()
@@ -155,5 +158,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 

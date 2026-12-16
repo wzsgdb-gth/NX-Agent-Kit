@@ -1,10 +1,12 @@
 # NX-Agent-Kit
 
+[English](README.en.md) · [贡献适配成果](CONTRIBUTING.md) · [Journal 学习指南](docs/LEARNING.md)
+
 **用自然语言操作 Siemens NX（UG），让自己的 AI Agent 查本机 API、建模、保存，再用 NX 量一遍。**
 
-Windows · 开发预览版 0.1.0-alpha · NXOpen · MCP · Python Journal
+Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python Journal
 
-[快速开始](#快速开始) · [能做什么](#能做什么) · [设计亮点](#设计亮点) · [技术路线](#技术路线) · [工具目录](docs/tools.json)
+[机械读图与标准件](#机械读图与标准件) · [快速开始](#快速开始) · [能做什么](#能做什么) · [设计亮点](#设计亮点) · [技术路线](#技术路线) · [工具目录](docs/tools.json)
 
 > 帮我创建一个 100 × 60 × 20 mm 的长方体，保存为 PRT，并告诉我实际体积。
 
@@ -43,6 +45,31 @@ Windows · 开发预览版 0.1.0-alpha · NXOpen · MCP · Python Journal
 | 后台任务 | `nx_background_submit`、`nx_background_status`、`nx_background_result` |
 
 部分声明缺少处理器或依赖，工程图和运动相关条目尤其需要单独核实。脚本与批处理入口默认受限。工具可见只代表可以尝试调用，最终以 NX 的实际结果为准。
+
+## 机械读图与标准件
+
+普通建模只需 NX-Agent-Kit。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
+
+| 任务 | 开源项目或技能 | 怎么用 |
+|---|---|---|
+| 机械设计复核 | [Codex Mechanical Engineering Skills](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills) · MIT | 检查载荷路径、装配空间、可制造性及遗漏的设计条件。只取适用的工程步骤。 |
+| 审核工程图 | [Engineering Drawing Checker](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills/blob/main/skills/engineering-drawing-checker/SKILL.md) · MIT | 对照各视图检查尺寸链、基准、公差和矛盾标注，输出待确认清单。 |
+| 识别扫描图纸 | [eDOCr2](https://github.com/asorkins/edocr2) · MIT | 在本机隔离环境提取图纸文字和尺寸候选，回看原图确认小数点、直径符号和上下偏差。模型权重另核许可。 |
+| 从二维图规划建模 | [AutoCAD Skills](https://github.com/beiming183-cloud/AutoCAD-skills) · MIT | 借鉴图层、视图、零件和装配的处理步骤。执行时重新检索 NXOpen，不能直接调用 AutoCAD 接口。 |
+| 国内机械制图 | [Mechanical Drafting GB/T](https://github.com/beiming183-cloud/AutoCAD-skills/blob/main/skills/mechanical-drafting-gbt/SKILL.md) · MIT | 辅助检查图幅、线型、投影、标注和表达习惯。按图纸指定的标准编号及版次复核。 |
+| 孔轴配合 | [ISO 286 Fits](https://github.com/chenzefeng09/iso-286-fits) · MIT | 根据公称尺寸和配合代号查支持范围内的极限偏差。仅覆盖部分基孔制组合，超范围不外推。 |
+| 螺栓、螺母等标准件 | [cq_warehouse](https://github.com/gumyr/cq_warehouse) · Apache-2.0 | 参考紧固件规格和参数关系，用 NXOpen 重建几何。CadQuery 对象不能直接当成 NX 对象。 |
+
+**可以这样交代 Agent**
+
+> 根据我提供的法兰图纸创建新的毫米制 PRT。先识别外径、厚度、中心孔、节圆和孔数，用审图 Skill 核对各视图。列出每个关键尺寸的出处，遇到矛盾或看不清的公差先问我。保存后重开，检查孔数、孔径、节圆和实体体积，附上实测值及未确认项。
+
+参阅 [Agent 选用规则](docs/EXTERNAL-SKILLS.md)。标准相关输出应注明版本和适用范围。第三方整理数据不能代替正式标准或工程签审。
+
+## 本地经验复用
+
+用 `agent.py doctor` 查看本地环境，`learn` 静态分析 Python Journal，`history` 查询历史，`export-adapter` 导出候选。录制不会自动执行。新增的 `dev_api_detail`、`dev_api_related` 辅助查声明，`dev_api_examples`、`dev_api_errors` 查询本机任务摘要。历史成功记录仍需独立复核。详见 [Journal 学习指南](docs/LEARNING.md)。
+
 
 ## 设计亮点
 
@@ -127,3 +154,5 @@ flowchart TD
 ## 许可与来源
 
 完整项目沿用[原基线](BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。仓库初始化时的 [MIT 文本](LICENSE)仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件请查阅[第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 和开发文档由用户自行提供。
+
+

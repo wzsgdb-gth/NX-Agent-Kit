@@ -51,3 +51,5 @@ $python = $c.mcpServers.nx_runtime.command
 
 多版本共存时显式指定 --nx 安装根目录并核对运行会话。若需要 C++ 类名才加 --headers。结果是 .NET 签名和 C++ 类名线索，严禁将其直接当作 Python 签名或实测证据。用真实 Python 绑定验证参数，单独复查单位、几何、撤销和错误路径。查不到时保持未知。不要把本地索引、Siemens 文档或商业零件提交或上传。详见 docs/api-reuse.md。
 
+录制学习、历史复用和候选导出先读 docs/LEARNING.md 与 .agents/skills/nx-journal/SKILL.md。轴、法兰、底板及多视角核验读 .agents/skills/nx-mechanical/SKILL.md。
+机械读图、标准、公差和紧固件按需参考 docs/EXTERNAL-SKILLS.md。优先完成自然语言建模任务，不默认安装第三方组件。

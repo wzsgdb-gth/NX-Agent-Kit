@@ -34,6 +34,31 @@ async def dev_api_search(installation_id: str, query: str, limit: int=12) -> dic
     """Search .NET declarations and C++ class names. No Python binding guarantee."""
     return search(database(installation_id),query,limit)
 
+@server.tool()
+async def dev_api_examples(query: str = "") -> dict:
+    """Local report metadata only. Recheck geometry before reuse."""
+    from local_learning import history
+    return {"examples":[r for r in history(query) if r["status"]=="reported_success"]}
+
+@server.tool()
+async def dev_api_errors(query: str = "") -> dict:
+    """Find unfinished and failed attempts in this installation."""
+    from local_learning import history
+    return {"attempts":history(query,errors=True)}
+
+@server.tool()
+async def dev_api_detail(installation_id: str, qualified_name: str) -> dict:
+    """Return exact documentation matches and overloads."""
+    result=search(database(installation_id),qualified_name,100)
+    result["matches"]=[x for x in result["matches"] if x["full_name"].casefold()==qualified_name.casefold()]
+    return result
+
+@server.tool()
+async def dev_api_related(installation_id: str, qualified_name: str) -> dict:
+    """Find documentation candidates sharing a class or namespace prefix."""
+    return search(database(installation_id),qualified_name.rpartition(".")[0] or qualified_name,20)
+
 if __name__ == "__main__":
     import asyncio
     asyncio.run(server.run_stdio_async())
+
