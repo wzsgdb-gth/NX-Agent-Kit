@@ -1,12 +1,17 @@
 # NX-Agent-Kit
 
-[English](README.en.md) · [贡献适配成果](CONTRIBUTING.md) · [Journal 学习指南](docs/LEARNING.md)
+[English](README.en.md) · [视频同款提示词](examples/PROMPTS.md) · [贡献适配成果](CONTRIBUTING.md) · [Journal 学习指南](docs/LEARNING.md)
+
+![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?style=flat-square)
+![Siemens NX](https://img.shields.io/badge/CAD-Siemens%20NX%20%2F%20UG-009999?style=flat-square)
+![MCP](https://img.shields.io/badge/Protocol-Local%20MCP-6E56CF?style=flat-square)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
 **用自然语言操作 Siemens NX（UG），让自己的 AI Agent 查本机 API、建模、保存，再用 NX 量一遍。**
 
 Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python Journal
 
-[机械读图与标准件](#机械读图与标准件) · [快速开始](#快速开始) · [能做什么](#能做什么) · [设计亮点](#设计亮点) · [技术路线](#技术路线) · [工具目录](docs/tools.json)
+[快速开始](#快速开始) · [能做什么](#能做什么) · [设计亮点](#设计亮点) · [技术路线](#技术路线) · [机械读图与标准件](#机械读图与标准件) · [工具目录](docs/tools.json)
 
 > 帮我创建一个 100 × 60 × 20 mm 的长方体，保存为 PRT，并告诉我实际体积。
 
@@ -20,6 +25,46 @@ Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python
 | 文件复核 | 重开 PRT 后尺寸、体积、面数和边数一致 |
 
 这次结果来自 MVP-001.1 的专用测试会话。当前公开预览版包含更广的工具目录和适配流程，尚未逐项复测。其他 NX 版本需要在目标机器上验证。
+
+---
+
+## 快速开始
+
+### 第一步 · 准备环境
+
+- **Windows x64**，已安装并获得许可的 **Siemens NX（UG）**。
+- **外部 64 位 CPython 3.10+**（优先 3.12）。安装器会自动检测本机 Python 并创建独立虚拟环境，不要替换 NX 内置 Python。
+- 具备终端、文件编辑和本地 MCP 能力的编程 Agent（支持 **Codex / Claude Code / Cursor** 等）。
+- API 检索需要本机 NXOpen XML，HXX 可补充 C++ 类名；后台出件需要 `NXBIN/run_journal.exe`。
+
+### 第二步 · 让 Agent 一键配置项目
+
+[下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip) 解压到可写目录（建议使用短路径、避免同步盘），用编程 Agent 打开包含 `setup.ps1` 的项目根目录，直接发送：
+
+> 请阅读 AGENTS.md 和 .agents/skills/nx-local/SKILL.md，帮我连接本机 Siemens NX。检测 NX 版本和 Python，安装项目依赖，保留已有设置并配置 nx_api 和 nx_runtime。发现多个 NX 版本时让我选择。初始化索引，搜索 CreateExtrudeBuilder，报告实际命中、可用工具和仍需我操作的步骤。
+
+也可以直接在项目根目录运行 PowerShell 安装与自检脚本：
+
+```powershell
+# 自动检测本机 Python 与各盘符下的 Siemens NX，国内直连超时时自动尝试清华镜像
+.\setup.ps1
+
+# 也可手动指定 NX 目录或镜像源
+# .\setup.ps1 -NX "E:\Program Files\Siemens\NX1872" -PipIndexUrl "https://pypi.tuna.tsinghua.edu.cn/simple"
+
+# 一键环境与配置自检
+.\doctor.ps1
+```
+
+按 [安装指南](docs/SETUP.md) 将 `.local/` 下生成的配置合并到当前客户端并重载。首次使用实时桥时，在专用 NX 窗口按 **Alt+F8**，播放 `agent.py status` 指向的 Journal。只做独立后台任务时可以跳过这一步。
+
+### 第三步 · 做出第一个可核验模型
+
+> 用独立测试目录创建 100 × 60 × 20 mm 的长方体，保存为新的 PRT。重开检查实体数、尺寸和体积，把实测值与理论值分开列出，给我文件路径。未完成的检查请明确说明。
+
+更多开箱即用的视频同款提示词（四孔底板、CSV 批量出件、报错自修）见 [examples/PROMPTS.md](examples/PROMPTS.md)。
+
+---
 
 ## 能做什么
 
@@ -45,31 +90,6 @@ Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python
 | 后台任务 | `nx_background_submit`、`nx_background_status`、`nx_background_result` |
 
 部分声明缺少处理器或依赖，工程图和运动相关条目尤其需要单独核实。脚本与批处理入口默认受限。工具可见只代表可以尝试调用，最终以 NX 的实际结果为准。
-
-## 机械读图与标准件
-
-普通建模只需 NX-Agent-Kit。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
-
-| 任务 | 开源项目或技能 | 怎么用 |
-|---|---|---|
-| 机械设计复核 | [Codex Mechanical Engineering Skills](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills) · MIT | 检查载荷路径、装配空间、可制造性及遗漏的设计条件。只取适用的工程步骤。 |
-| 审核工程图 | [Engineering Drawing Checker](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills/blob/main/skills/engineering-drawing-checker/SKILL.md) · MIT | 对照各视图检查尺寸链、基准、公差和矛盾标注，输出待确认清单。 |
-| 识别扫描图纸 | [eDOCr2](https://github.com/asorkins/edocr2) · MIT | 在本机隔离环境提取图纸文字和尺寸候选，回看原图确认小数点、直径符号和上下偏差。模型权重另核许可。 |
-| 从二维图规划建模 | [AutoCAD Skills](https://github.com/beiming183-cloud/AutoCAD-skills) · MIT | 借鉴图层、视图、零件和装配的处理步骤。执行时重新检索 NXOpen，不能直接调用 AutoCAD 接口。 |
-| 国内机械制图 | [Mechanical Drafting GB/T](https://github.com/beiming183-cloud/AutoCAD-skills/blob/main/skills/mechanical-drafting-gbt/SKILL.md) · MIT | 辅助检查图幅、线型、投影、标注和表达习惯。按图纸指定的标准编号及版次复核。 |
-| 孔轴配合 | [ISO 286 Fits](https://github.com/chenzefeng09/iso-286-fits) · MIT | 根据公称尺寸和配合代号查支持范围内的极限偏差。仅覆盖部分基孔制组合，超范围不外推。 |
-| 螺栓、螺母等标准件 | [cq_warehouse](https://github.com/gumyr/cq_warehouse) · Apache-2.0 | 参考紧固件规格和参数关系，用 NXOpen 重建几何。CadQuery 对象不能直接当成 NX 对象。 |
-
-**可以这样交代 Agent**
-
-> 根据我提供的法兰图纸创建新的毫米制 PRT。先识别外径、厚度、中心孔、节圆和孔数，用审图 Skill 核对各视图。列出每个关键尺寸的出处，遇到矛盾或看不清的公差先问我。保存后重开，检查孔数、孔径、节圆和实体体积，附上实测值及未确认项。
-
-参阅 [Agent 选用规则](docs/EXTERNAL-SKILLS.md)。标准相关输出应注明版本和适用范围。第三方整理数据不能代替正式标准或工程签审。
-
-## 本地经验复用
-
-用 `agent.py doctor` 查看本地环境，`learn` 静态分析 Python Journal，`history` 查询历史，`export-adapter` 导出候选。录制不会自动执行。新增的 `dev_api_detail`、`dev_api_related` 辅助查声明，`dev_api_examples`、`dev_api_errors` 查询本机任务摘要。历史成功记录仍需独立复核。详见 [Journal 学习指南](docs/LEARNING.md)。
-
 
 ## 设计亮点
 
@@ -114,7 +134,7 @@ flowchart TD
 
 | 层次 | 代码入口 | 作用 |
 |---|---|---|
-| 安装与发现 | [setup.ps1](setup.ps1) · [configure.py](configure.py) | 发现本机环境，生成客户端配置 |
+| 安装与自检 | [setup.ps1](setup.ps1) · [doctor.ps1](doctor.ps1) · [configure.py](configure.py) | 发现本机环境，生成客户端配置并一键自检 |
 | API 检索 | [api_service.py](src/api_service.py) · [api_lookup.py](src/api_lookup.py) | 提供 `dev_environment`、`dev_api_index`、`dev_api_search` |
 | 交互执行 | [setimer_host.py](src/nx_bootstrap/setimer_host.py) | 将本机 MCP 请求送入已打开的 NX 会话 |
 | 后台执行 | [background_tasks.py](src/background_tasks.py) | 提交固定块任务，持久化状态与结果 |
@@ -124,26 +144,29 @@ flowchart TD
 
 让 Agent 依次执行 `init`、`catalog`、`probe`，检查缺失的 API 和处理器。只修改本地适配副本，用 `verify` 做离线检查，再用专用测试件核实实际效果。通过后用 `activate` 选择副本，重载 MCP 和对应 Journal。用 `rollback` 可以恢复基础代码，无法撤销已发生的零件修改。
 
-## 快速开始
+## 本地经验复用
 
-### 第一步 · 准备环境
+用 `.\doctor.ps1` 或 `agent.py doctor` 查看本地环境，`learn` 静态分析 Python Journal，`history` 查询历史，`export-adapter` 导出候选。录制不会自动执行。新增的 `dev_api_detail`、`dev_api_related` 辅助查声明，`dev_api_examples`、`dev_api_errors` 查询本机任务摘要。历史成功记录仍需独立复核。详见 [Journal 学习指南](docs/LEARNING.md)。
 
-- Windows x64，已安装并获得许可的 Siemens NX。
-- 外部 64 位 CPython 3.10 以上的 Python 3 版本，优先 3.12。安装器会尝试本机候选环境并检查依赖。不要替换 NX 内置 Python。
-- 具备终端、文件编辑和本地 MCP 能力的编程 Agent。提供 Codex、Claude Code 和 Cursor 配置示例，各客户端兼容性需本机确认。
-- API 检索需要本机 NXOpen XML，HXX 可补充 C++ 类名。后台执行需要 `NXBIN/run_journal.exe`。
+## 机械读图与标准件
 
-### 第二步 · 让 Agent 配置项目
+普通建模只需 NX-Agent-Kit。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
 
-[下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip)，解压到可写目录，用 Agent 打开包含 `setup.ps1` 的项目根目录。复制这段话：
+| 任务 | 开源项目或技能 | 怎么用 |
+|---|---|---|
+| 机械设计复核 | [Codex Mechanical Engineering Skills](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills) · MIT | 检查载荷路径、装配空间、可制造性及遗漏的设计条件。只取适用的工程步骤。 |
+| 审核工程图 | [Engineering Drawing Checker](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills/blob/main/skills/engineering-drawing-checker/SKILL.md) · MIT | 对照各视图检查尺寸链、基准、公差和矛盾标注，输出待确认清单。 |
+| 识别扫描图纸 | [eDOCr2](https://github.com/asorkins/edocr2) · MIT | 在本机隔离环境提取图纸文字和尺寸候选，回看原图确认小数点、直径符号和上下偏差。模型权重另核许可。 |
+| 从二维图规划建模 | [AutoCAD Skills](https://github.com/beiming183-cloud/AutoCAD-skills) · MIT | 借鉴图层、视图、零件和装配的处理步骤。执行时重新检索 NXOpen，不能直接调用 AutoCAD 接口。 |
+| 国内机械制图 | [Mechanical Drafting GB/T](https://github.com/beiming183-cloud/AutoCAD-skills/blob/main/skills/mechanical-drafting-gbt/SKILL.md) · MIT | 辅助检查图幅、线型、投影、标注和表达习惯。按图纸指定的标准编号及版次复核。 |
+| 孔轴配合 | [ISO 286 Fits](https://github.com/chenzefeng09/iso-286-fits) · MIT | 根据公称尺寸和配合代号查支持范围内的极限偏差。仅覆盖部分基孔制组合，超范围不外推。 |
+| 螺栓、螺母等标准件 | [cq_warehouse](https://github.com/gumyr/cq_warehouse) · Apache-2.0 | 参考紧固件规格和参数关系，用 NXOpen 重建几何。CadQuery 对象不能直接当成 NX 对象。 |
 
-> 请阅读 AGENTS.md 和 .agents/skills/nx-local/SKILL.md，帮我连接本机 Siemens NX。检测 NX 版本和 Python，安装项目依赖，保留已有设置并配置 nx_api 和 nx_runtime。发现多个 NX 版本时让我选择。初始化索引，搜索 CreateExtrudeBuilder，报告实际命中、可用工具和仍需我操作的步骤。
+**可以这样交代 Agent**
 
-也可以在项目根目录用 PowerShell 运行 `.\setup.ps1`。安装器会生成配置文件，按[安装指南](docs/SETUP.md)合并到当前客户端并重载。首次使用实时桥时，在专用 NX 窗口按 **Alt+F8**，播放 `agent.py status` 指向的 Journal。只做独立后台任务时可以跳过这一步。
+> 根据我提供的法兰图纸创建新的毫米制 PRT。先识别外径、厚度、中心孔、节圆和孔数，用审图 Skill 核对各视图。列出每个关键尺寸的出处，遇到矛盾或看不清的公差先问我。保存后重开，检查孔数、孔径、节圆和实体体积，附上实测值及未确认项。
 
-### 第三步 · 从一个可核验的小零件开始
-
-> 用独立测试目录创建 100 × 60 × 20 mm 的长方体，保存为新的 PRT。重开检查实体数、尺寸和体积，把实测值与理论值分开列出，给我文件路径。未完成的检查请明确说明。
+参阅 [Agent 选用规则](docs/EXTERNAL-SKILLS.md)。标准相关输出应注明版本和适用范围。第三方整理数据不能代替正式标准或工程签审。
 
 ## 使用边界与更多资料
 
@@ -154,5 +177,3 @@ flowchart TD
 ## 许可与来源
 
 完整项目沿用[原基线](BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。仓库初始化时的 [MIT 文本](LICENSE)仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件请查阅[第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 和开发文档由用户自行提供。
-
-

@@ -1,14 +1,41 @@
 {
   "mcpServers": {
-    "nx_adaptive": {
-      "command": "C:\\path\\to\\nx-mcp\\.venv\\Scripts\\python.exe",
+    "nx_api": {
+      "command": "C:\\path\\to\\NX-Agent-Kit\\.local\\venvs\\py312\\Scripts\\python.exe",
       "args": [
-        "C:\\path\\to\\nx-mcp\\src\\launch_nx_mcp.py"
+        "-B",
+        "C:\\path\\to\\NX-Agent-Kit\\src\\api_service.py"
       ],
       "env": {
-        "NX_MCP_BACKEND": "python"
+        "UGII_BASE_DIR": "C:\\Program Files\\Siemens\\NX1872",
+        "NXAK_ROOT": "C:\\Program Files\\Siemens\\NX1872",
+        "NXAK_BUILD": "1872.0.0.0",
+        "NXAK_INSTALLATION_ID": "nx-example-1872",
+        "NXAK_KNOWLEDGE_HOME": "C:\\path\\to\\NX-Agent-Kit\\.local\\nx-example-lite\\index",
+        "NX_MCP_WORKSPACE": "C:\\path\\to\\NX-Agent-Kit\\.local\\nx-example-lite\\jobs",
+        "NX_MCP_ENABLE_SCRIPT_EXECUTION": "0",
+        "NX_MCP_BACKEND": "python",
+        "PYTHONUTF8": "1"
+      }
+    },
+    "nx_runtime": {
+      "command": "C:\\path\\to\\NX-Agent-Kit\\.local\\venvs\\py312\\Scripts\\python.exe",
+      "args": [
+        "-B",
+        "C:\\path\\to\\NX-Agent-Kit\\agent.py",
+        "serve"
+      ],
+      "env": {
+        "UGII_BASE_DIR": "C:\\Program Files\\Siemens\\NX1872",
+        "NXAK_ROOT": "C:\\Program Files\\Siemens\\NX1872",
+        "NXAK_BUILD": "1872.0.0.0",
+        "NXAK_INSTALLATION_ID": "nx-example-1872",
+        "NXAK_KNOWLEDGE_HOME": "C:\\path\\to\\NX-Agent-Kit\\.local\\nx-example-lite\\index",
+        "NX_MCP_WORKSPACE": "C:\\path\\to\\NX-Agent-Kit\\.local\\nx-example-lite\\jobs",
+        "NX_MCP_ENABLE_SCRIPT_EXECUTION": "0",
+        "NX_MCP_BACKEND": "python",
+        "PYTHONUTF8": "1"
       }
     }
   }
 }
-
