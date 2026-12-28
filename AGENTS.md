@@ -53,3 +53,10 @@ $python = $c.mcpServers.nx_runtime.command
 
 录制学习、历史复用和候选导出先读 docs/LEARNING.md 与 .agents/skills/nx-journal/SKILL.md。轴、法兰、底板及多视角核验读 .agents/skills/nx-mechanical/SKILL.md。
 机械读图、标准、公差和紧固件按需参考 docs/EXTERNAL-SKILLS.md。优先完成自然语言建模任务，不默认安装第三方组件。
+
+
+## 后台任务环境适配
+
+- 每次切换电脑或 NX 安装后重新探测，核对 dev_environment 的根目录、Build 和 Runner。多版本时按用户选择配置。不要复制其他电脑的安装路径、版本号、生成配置或许可证信息。
+- MCP 客户端可能省略进程环境。后台 Journal 只在运行时补齐本机已有的许可服务设置和临时目录。不要把许可地址、许可文件、完整环境或原始系统日志写进提示词、配置、报告或仓库。
+- 启动失败时检查本地 nx.log，区分初始化、临时目录、API 和几何验证错误。只报告错误类别及必要错误码。若本机没有可用授权，交由用户或管理员处理。兼容性以该安装实测为准。

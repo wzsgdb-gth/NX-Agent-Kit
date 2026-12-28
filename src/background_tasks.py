@@ -3,13 +3,19 @@ import argparse
 import json
 import math
 import os
-from pathlib import Path
 import subprocess
 import sys
 import uuid
+from pathlib import Path
+
+if __package__:
+    from .journal_env import journal_environment
+else:
+    from journal_env import journal_environment
 
 ROOT = Path(__file__).resolve().parents[1]
 TASKS = Path(os.environ.get('NX_MCP_WORKSPACE') or ROOT / 'workspace') / 'background_tasks'
+TASKS = TASKS.resolve()
 
 
 def journal_runner():
@@ -95,9 +101,12 @@ with open(out, 'w') as f: json.dump(result, f)
         (path / 'journal.py').write_text(script, encoding='utf-8')
         with (path / 'nx.log').open('wb') as log:
             run = subprocess.run([str(journal_runner()), str(path/'journal.py')],
-                                 stdout=log, stderr=log,
+                                 cwd=path, env=journal_environment(path), stdout=log, stderr=log,
                                  creationflags=subprocess.CREATE_NO_WINDOW)
         state['exit_code'] = run.returncode
+        if not (path/'result.json').is_file():
+            raise RuntimeError('NX did not produce a result. Check nx.log locally, the selected '
+                               'NX installation, license availability and temporary folder access.')
         result = json.loads((path/'result.json').read_text())
         expected = state['dimensions']
         box = result.get('bbox', [])

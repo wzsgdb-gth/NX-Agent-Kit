@@ -12,6 +12,11 @@ import uuid
 import zipfile
 from pathlib import Path
 
+if __package__:
+    from .journal_env import journal_environment
+else:
+    from journal_env import journal_environment
+
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL = ROOT / ".local"
 
@@ -109,7 +114,7 @@ def run(name, approval):
     try:
         with (job/"journal.log").open("xb") as log:
             result=subprocess.run([str(runner),str(job/"journal.py")],cwd=job,stdout=log,
-                                  stderr=subprocess.STDOUT,timeout=600)
+                                  env=journal_environment(job), stderr=subprocess.STDOUT,timeout=600)
         record["exit_code"]=result.returncode
         record["status"]="error" if result.returncode else "unverified"
         if not result.returncode and (job/"result.json").is_file():
