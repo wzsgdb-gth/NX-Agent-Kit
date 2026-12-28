@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安装与排错指南
+    url: https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/AGENT-SETUP.md
+    about: 首次配置、双服务自检与常见环境问题排查
+  - name: 已验证版本与实测记录
+    url: https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/RELEASE.md
+    about: 查看当前已验证与待验证的能力清单
