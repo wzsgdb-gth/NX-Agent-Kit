@@ -1,0 +1,11 @@
+﻿NX-Agent-Kit 轻量安装版 | Windows 64 位
+
+1. 先确认 UG 可以正常启动。将整个 ZIP 解压到可长期保留的本地目录，例如 D:\NXKit。
+2. 双击「01-双击安装.cmd」。先检查本机环境，再复用已有的兼容 Python，缺少时通过 WinGet 安装当前用户版 Python 3.12。首次安装依赖需要网络。无需 Visual Studio。
+3. 两项 PASS 表示本地服务能启动。在自动打开的目录中找到 workbuddy.json，按客户端的自定义 MCP 入口添加 nx_api 和 nx_runtime，保留原有配置并重载客户端。客户端接入尚待实测。
+4. 只操作当前测试窗口时，按 docs\SETUP.md 第 3 节同步环境，从该终端启动 UG。按 Alt+F8 加载 agent.py status 指示的桥接 Journal，默认是 src\nx_bootstrap\setimer_host.py。请 Agent 调用 nx_status 核对窗口。
+
+多版本 UG 请按提示输入包含 NXBIN 的安装目录。只有不兼容的 Python 时不会自动重复安装。
+若缺少 WinGet，请按 docs\AGENT-SETUP.md 从 Python 官网安装 64 位 Python 3.12 后重试。
+若下载中断，恢复网络后重新双击。若系统阻止脚本，先检查来源与脚本，确认可信后可在 ZIP 属性中解除锁定再重新解压。遵守单位的脚本策略。
+不要删除或移动安装目录，否则需要重新生成客户端配置。安装器不会改动 UG、许可证或现有客户端设置。
