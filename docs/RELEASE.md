@@ -1,4 +1,30 @@
-# 2026-12-16 开发预览
+# 开发预览与验证记录
+
+## 当前主线 · 2026-12-28
+
+| 改动 | 已验证 | 仍需验证 |
+|---|---|---|
+| [Agent 安装流程](https://github.com/wzsgdb-gth/NX-Agent-Kit/pull/2) | Windows x64、已有 Python 3.12 的独立虚拟环境，检查依赖、生成配置、双服务握手与工具发现。官网 Python 安装包通过摘要及签名校验。 | 无 Python 的全新 Windows 端到端安装。WorkBuddy 导入与真实客户端调用。 |
+| [后台运行环境修复](https://github.com/wzsgdb-gth/NX-Agent-Kit/pull/3) | NX 1872 上通过 MCP 后台创建 100 × 60 × 20 mm 和 120 × 70 × 12 mm 长方体，保存、重开后各有 1 个实体，包围盒尺寸一致。10 项自动化测试通过。 | 其他 NX 版本、复杂特征、实时桥及各客户端的组合。 |
+
+### 复核方法
+
+按[安装指南](AGENT-SETUP.md)完成后，在仓库根目录使用配置中的 `nx_runtime.command` 作为 `$python`。`$file` 指向刚生成并审阅的双服务 JSON。
+
+~~~powershell
+& $python -m unittest discover -s tests
+& $python tests/check_services.py $file
+~~~
+
+这些检查不要求启动 UG。验证后台建模请继续执行[长方体任务](RUNTIME.md)，检查 `geometry_verified`、`reopened_verified` 和实际 PRT。验证当前窗口须另外加载桥并核对工作部件。
+
+### 历史交互案例
+
+早期 MVP-001.1 专用 NX 1872 会话通过草图和拉伸生成 100 × 60 × 20 mm 长方体，实测体积 120,000 mm³、表面积 18,400 mm²、6 个面和 12 条边。该记录只代表当次交互测试。当前内置后台示例没有执行质量属性测量。
+
+---
+
+## 历史记录 · 2026-12-16 开发预览
 
 本版基于 UG 用户提供的 NX-Agent-Kit-API-preview.zip。保留原 LICENSE、第三方声明、实时桥、后台任务、工具注册与实现、适配管理和测试。新增安装配置、API 服务薄封装、项目技能和使用指南。原始 README 存为 PREVIEW.md。双服务安装以当前 README、SETUP 和 RUNTIME 为准。
 

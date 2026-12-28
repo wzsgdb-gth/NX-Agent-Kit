@@ -8,6 +8,15 @@
 - nx_runtime → agent.py serve → 当前副本 src/launch_nx_mcp.py → AdaptiveServer。nx_toolbox 查看隐藏原因，重新请求 tools/list 更新可见工具。外部 Python 运行 MCP，NX 自带解释器运行 NXOpen。
 - 通用适配先查文档，再用目标版本的只读 Journal 核实 Python 类型、参数和重载。无法观察的签名标为未知。版本差异放入 .local/variants，新副本验证后再激活。命令见根目录 AGENTS.md。
 
+## 验证层次
+
+| 现象 | 下一步 |
+|---|---|
+| 双服务自检通过，客户端看不到工具 | 检查客户端是否加载了本次生成的两项配置并重载。 |
+| `nx_status` 报 `NX_BRIDGE_UNAVAILABLE` | 检查实时桥和工作区。只创建独立新件时可直接测试后台任务。 |
+| Runner 初始化失败或无结果文件 | 在本机检查任务目录的 `nx.log`、授权状态与临时目录写入权限。不要上传原始日志、许可地址或环境变量。 |
+| 请求中断，结果未知 | 按原任务编号查询状态并检查文件。确认没有重复建模风险后再决定下一步。 |
+
 ## 后台新建和批量
 
 无需现有 GUI 或 TCP 桥。检查所选 NXBIN/run_journal.exe 和本机许可。固定块示例依次调用以下工具。

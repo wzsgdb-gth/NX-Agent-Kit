@@ -2,7 +2,11 @@
 
 ## 1 发现与安装
 
-在仓库根用 PowerShell 运行。建议使用短路径，避免同步盘。先审阅安装脚本与依赖。
+使用 Agent 自动配置时请从[专用指南](AGENT-SETUP.md)开始。以下为手动流程。在仓库根目录审阅脚本与依赖后，先执行 `.\setup.ps1 -CheckOnly`。
+
+- `READY` 表示找到兼容的解释器，可执行下面的安装命令。
+- `NOT_FOUND` 时先核对自定义路径。确认缺失且允许下载时，改用 `.\setup.ps1 -InstallPython`，它会继续完成配置。
+- `INCOMPATIBLE` 时检查已有版本和 venv，或传入 `-PythonExe`。
 
 ~~~powershell
 .\setup.ps1
@@ -39,7 +43,8 @@
 
 ~~~powershell
 $configDir = '.local\<生成的目录名>'
-$c = Get-Content "$configDir\cursor.json" -Raw -Encoding UTF8 | ConvertFrom-Json
+# 以下以 WorkBuddy 为例，Cursor 或 Claude Code 可换用对应 JSON。
+$c = Get-Content "$configDir\workbuddy.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $python = $c.mcpServers.nx_runtime.command
 $c.mcpServers.nx_runtime.env.psobject.Properties | ForEach-Object { Set-Item "Env:$($_.Name)" $_.Value }
 

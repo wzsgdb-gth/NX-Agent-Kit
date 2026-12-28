@@ -5,7 +5,7 @@ description: 用户要求连接 Siemens NX、配置 MCP、初始化 NXOpen API�
 
 ## 1 发现与配置
 
-从仓库根读取 docs/SETUP.md。先用 PowerShell 运行 .\setup.ps1。检查 UGII_BASE_DIR、注册表和常见路径，用户指定目录用 -NX。多版本列出目录、版本、Build 并等用户选择。核实 NXBIN 下 ugraf.exe、run_journal.exe、Managed XML 和 UGOPEN/NXOpen HXX。DLL 文件名只是线索，运行只读 Journal 记录 sys.version 和 NXOpen 导入结果，未运行标未知。按所选安装生成配置并合并，必要时请求客户端重载。首次建库由 dev_api_index 完成。调用 dev_environment 核对 selected_id、根和 Build，再执行 dev_api_index 与一次实际搜索。只报告成功的环节。
+先读 docs/AGENT-SETUP.md 和 docs/SETUP.md。审阅脚本后先运行 .\setup.ps1 -CheckOnly，再按检测结果配置双服务。检查 UGII_BASE_DIR、注册表和常见路径，用户指定目录用 -NX。多版本列出目录、版本、Build 并等用户选择。核实 NXBIN 下 ugraf.exe、run_journal.exe、Managed XML 和 UGOPEN/NXOpen HXX。DLL 文件名只是线索，运行只读 Journal 记录 sys.version 和 NXOpen 导入结果，未运行标未知。按所选安装生成配置并合并，必要时请求客户端重载。需要检索接口时，首次建库由 dev_api_index 完成。调用 dev_environment 核对 selected_id、根和 Build，再执行 dev_api_index 与一次实际搜索。只报告成功的环节。
 
 ## 2 检索与适配
 
@@ -22,4 +22,3 @@ description: 用户要求连接 Siemens NX、配置 MCP、初始化 NXOpen API�
 ## 5 交付
 
 返回 PRT、可选 STEP、执行路径、安装 Build、操作摘要、几何实测与偏差、日志位置、失败和未执行项。区分文档、反射、实际调用与重开验证。不得以脚本生成或进程退出码代替完成。
-

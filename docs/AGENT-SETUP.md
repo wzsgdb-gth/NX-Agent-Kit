@@ -5,7 +5,7 @@
 ## 1. 取得项目并定位 UG
 
 - 已打开项目就使用当前目录，保留本地修改。否则从[官方仓库 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip) 下载并解压到新的、当前用户可写的目录。不要在临时目录安装，移动目录后需重新生成配置。
-- 读取 AGENTS.md、.agents/skills/nx-local/SKILL.md 和 docs/SETUP.md，审阅 setup.ps1、configure.py、requirements.txt。按 setup.ps1 的路径规则查找 NXBIN 下的 ugraf.exe。多版本时列出路径和版本供选择。未找到时先询问安装目录。UG 本体和许可证由用户提供，不自动安装或调整。
+- 读取 AGENTS.md、.agents/skills/nx-local/SKILL.md 和 docs/SETUP.md，审阅 setup.ps1、python-web.ps1、configure.py、requirements.txt。按 setup.ps1 的路径规则查找 NXBIN 下的 ugraf.exe。多版本时列出路径和版本供选择。未找到时先询问安装目录。UG 本体和许可证由用户提供，不自动安装或调整。
 
 ## 2. 缺少外部 Python 时自动补装
 
@@ -49,8 +49,13 @@ WorkBuddy 使用本次生成的 workbuddy.json 作为标准 stdio 配置参考�
 
 只修改已明确识别且获得授权的配置。修改前备份，保留其他服务和字段，完全相同则跳过，同名不同配置时先让用户选择。若只能手动添加，给出生成文件的完整路径并引导用户操作，不猜测配置文件位置。重载后在客户端实际调用 dev_environment，核对 NX 路径和 Build，检查是否能列出 nx_status。
 
-## 5. 验证当前 UG 窗口
+## 5. 按用户任务选择验证方式
+
+只配置环境时，先报告已完成的检查。尚未授权建模时不要主动创建文件。
+
+- **后台新件**。按[运行指南](RUNTIME.md)提交独立任务并等待终态。此路径不要求连接当前窗口。把文件路径、实体数、重开结果和未完成检查分别列出。
+- **当前工作部件**。使用下方实时桥流程。不能用后台任务成功代替当前窗口连接成功。
 
 按 [运行指南](RUNTIME.md) 和 [环境同步步骤](SETUP.md) 核对工作区。首次连接时引导用户在专用 NX 会话中按 Alt+F8 播放 agent.py status 指示的桥接 Journal。不要重复加载或强退现有窗口。调用 nx_status 和 nx_toolbox，核对会话、工作部件或空白状态，不修改模型。
 
-最后分别报告 Python 与依赖、双服务自检、客户端工具加载、UG 实时连接四项结果。每项注明通过、失败或待验证，并给出依据。配置文件生成后仍须完成客户端和 UG 验证。
+最后分别报告 Python 与依赖、双服务自检、客户端工具加载、UG 实时连接四项结果。每项注明通过、失败或待验证，并给出依据。仅在用户需要当前窗口时验证实时桥。后台任务单独报告结果，未请求的项目注明未执行。

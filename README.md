@@ -1,41 +1,49 @@
 # NX-Agent-Kit
 
-[English](README.en.md) · [贡献适配成果](CONTRIBUTING.md) · [Journal 学习指南](docs/LEARNING.md)
+[English](README.en.md) · [快速开始](#快速开始) · [能做什么](#能做什么) · [技术路线](#技术路线) · [实测记录](docs/RELEASE.md) · [贡献适配成果](CONTRIBUTING.md)
 
-**用自然语言操作 Siemens NX（UG），让自己的 AI Agent 查本机 API、建模、保存，再用 NX 量一遍。**
+**让你的 AI Agent 在本机操作 Siemens NX（UG）。** 用自然语言描述零件，Agent 根据本机安装的 NX 版本检索接口、执行建模任务，再把保存的 PRT 交给 NX 重开检查。
 
-Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python Journal
+适用于 Windows x64，需要已安装并获得许可的 UG，以及能运行本机命令、使用 MCP 的 Agent。项目采用 Python，无需自行编译插件。当前为开发预览，已在 NX 1872 上验证后台长方体示例。
 
-### Windows 轻量安装
+## 快速开始
 
-将 ZIP 完整解压到固定的本地目录，双击 **01-双击安装.cmd**。想先查看本机的 Python 和 UG 版本，可双击 **02-仅检查环境.cmd**，不会下载或安装软件。两个服务都显示 PASS 后，按 [使用说明](00-使用说明.txt) 添加客户端配置并连接 UG。
+### 1. 把这段话发给 Agent
 
-### 一句话配置环境（Windows）
+~~~text
+请帮我配置 https://github.com/wzsgdb-gth/NX-Agent-Kit 。
+优先用已打开的仓库，否则下载 main 到新的固定目录。
+先阅读 AGENTS.md 和 docs/AGENT-SETUP.md，审阅安装脚本并检查本机环境。
+有兼容的 Python 就复用，确认缺失时允许从官方来源为当前用户安装。
+允许安装项目依赖、备份并合并 nx_api 和 nx_runtime，保留其他服务。
+如有多个 UG 版本请让我选择。不要修改 UG 或许可证。
+请分别报告环境、双服务自检、客户端调用和当前 UG 窗口连接状态。
+~~~
 
-把下面这段发给能访问网络和本机终端的 Agent，例如 WorkBuddy。请先确保 UG 已安装且能正常启动。
+首次安装需要网络。安装器生成配置，Agent 按客户端权限合并。支持生成 WorkBuddy、Codex、Claude Code 和 Cursor 的配置文件，**WorkBuddy 客户端导入仍待实测**。无法自动导入时，请按[客户端接入步骤](docs/AGENT-SETUP.md)操作。
 
-> 帮我安装 https://github.com/wzsgdb-gth/NX-Agent-Kit 。优先使用已打开的项目，否则从该仓库下载 main 分支到新的本地目录。项目到本地后先审阅脚本，运行 .\setup.ps1 -CheckOnly 检查本机。复用已有 Python，只有确认缺失时才下载。按 docs/AGENT-SETUP.md 继续。允许你从官方来源为当前用户补装缺失的 Python、联网安装项目依赖、备份并合并本项目的 MCP 配置。不要覆盖已有服务或修改 UG 和许可证。最后分别报告安装、双服务自检、客户端加载和 UG 实时连接结果。
+<details>
+<summary>手动安装或只检查本机环境</summary>
 
-[查看安装步骤和故障处理](docs/AGENT-SETUP.md) · [手动安装](docs/SETUP.md)
+[下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip)，完整解压到固定的可写目录。双击 `02-仅检查环境.cmd` 只检查 Python 和 UG，双击 `01-双击安装.cmd` 安装并自检。遇到错误请查看[中文排查说明](00-使用说明.txt)或[手动安装指南](docs/SETUP.md)。
 
-![UG NX 1872 中的法兰套筒三维模型与零件特征树](docs/showcase/nx-workpiece.png)
+</details>
 
-*建模参考 · UG NX 1872 实机截图。左侧为建模特征树，右侧为带阶梯内孔和法兰孔阵列的套筒。*
+### 2. 验证第一次建模
 
-[机械读图与标准件](#机械读图与标准件) · [快速开始](#快速开始) · [能做什么](#能做什么) · [设计亮点](#设计亮点) · [技术路线](#技术路线) · [工具目录](docs/tools.json)
+先用一个能复核尺寸的独立新件测试。后台执行需要本机 `run_journal.exe`，无需打开 UG 窗口。
 
-> 帮我创建一个 100 × 60 × 20 mm 的长方体，保存为 PRT，并告诉我实际体积。
+> 请用 nx_background_submit 新建 100 × 60 × 20 mm 的长方体，等待任务完成。给我 PRT 路径、重开后的实体数和包围盒。如果中断，先检查任务状态与产物，不要重复创建。
 
-在此前的 **NX1872 交互式验证**中，Codex 自主创建毫米零件，在 XY 平面绘制矩形，拉伸 20 mm，调用 NX 测量实体并保存。随后，独立 MCP 客户端关闭并重开了这个文件，再次检查几何。
+预期得到 **1 个实体**，重开后的包围盒尺寸为 **100 × 60 × 20 mm**。后台示例没有测量体积。两个服务显示 PASS 只说明能启动并列出工具，实际建模还需要 NX 成功执行任务。
 
-| 检查项 | NX 实测结果 |
-|---|---|
-| 实体与尺寸 | 1 个实体，100 × 60 × 20 mm |
-| 体积与表面积 | 120,000 mm³，18,400 mm² |
-| 拓扑 | 6 个面，12 条边 |
-| 文件复核 | 重开 PRT 后尺寸、体积、面数和边数一致 |
+### 3. 需要操作当前窗口时再加载实时桥
 
-这次结果来自 MVP-001.1 的专用测试会话。当前公开预览版包含更广的工具目录和适配流程，尚未逐项复测。其他 NX 版本需要在目标机器上验证。
+如果要读取或修改正在编辑的零件，先按[运行指南](docs/RUNTIME.md)同步环境，在专用 UG 窗口按 **Alt+F8** 播放 `agent.py status` 指向的 Journal。让 Agent 调用 `nx_status` 核对工作部件，再执行修改。后台任务看不到未保存的改动。
+
+![UG NX 1872 中的法兰套筒与建模特征树](docs/showcase/nx-workpiece.png)
+
+*UG 实机建模参考图。法兰套筒展示了阶梯内孔和孔阵列，首次验证使用上面的长方体。*
 
 ## 能做什么
 
@@ -64,7 +72,7 @@ Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python
 
 ## 机械读图与标准件
 
-普通建模只需 NX-Agent-Kit。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
+基础建模流程无需下表中的外部项目。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
 
 | 任务 | 开源项目或技能 | 怎么用 |
 |---|---|---|
@@ -109,57 +117,26 @@ Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python
 
 ```mermaid
 flowchart TD
-    U["用户用自然语言提出需求"] --> A["本机 Agent · 读取项目 Skill"]
-    A --> E["检测 NX 安装、Build、Python 和 Runner"]
-    E --> K["nx_api · 查询本机 SQLite 索引"]
-    D["NXOpen XML 和 HXX"] --> K
-    K --> R{"任务需要当前会话吗？"}
-    R -->|需要| M["nx_runtime · 动态 MCP 工具箱"]
-    M --> T["本机 TCP → SetTimer 回调"]
-    R -->|独立新件或批量| B["后台块任务或 Agent 生成 Journal"]
+    A["本机 Agent"] --> P["检查 Python、NX 安装与 Build"]
+    P --> C["生成并加载两个 MCP 服务"]
+    C --> K["nx_api · 探测环境与检索本机接口"]
+    C --> R["nx_runtime · 列出可用工具"]
+    K --> D["Agent 选择执行路径"]
+    R --> D
+    D -->|独立新件| B["后台任务或独立 Journal"]
+    D -->|当前工作部件| G["已加载的 Python 实时桥"]
     B --> J["run_journal.exe"]
-    T --> N["NXOpen 执行"]
-    J --> N
-    N --> V["测量几何、保存并重开检查"]
-    V -->|符合要求| O["PRT、可选 STEP、测量结果与日志"]
-    V -->|存在版本差异| F["检查日志和副作用，在独立副本适配"]
+    J --> N["NXOpen"]
+    G --> N
+    N --> V["按任务检查实体、尺寸与文件"]
+    V -->|验证通过| O["交付结果与实测记录"]
+    V -->|接口差异| F["在本机副本修改并复测"]
     F --> K
 ```
 
-**两个本地 MCP 服务**分别负责查资料和执行工具。外部 Python 运行服务，NX 自带的解释器执行 NXOpen 代码。复杂后台任务还可由 Agent 通过终端直接调用 Runner。
+外部 Python 运行 MCP 服务，NX 内置解释器执行建模代码。`nx_api` 负责查接口，`nx_runtime` 负责调用工具。固定后台任务由 `nx_runtime` 提交，复杂任务也可以由 Agent 审阅 Journal 后直接调用 Runner。已有任务无需先建完整 API 索引。
 
-| 层次 | 代码入口 | 作用 |
-|---|---|---|
-| 安装与发现 | [setup.ps1](setup.ps1) · [configure.py](configure.py) | 发现本机环境，生成客户端配置 |
-| API 检索 | [api_service.py](src/api_service.py) · [api_lookup.py](src/api_lookup.py) | 提供 `dev_environment`、`dev_api_index`、`dev_api_search` |
-| 交互执行 | [setimer_host.py](src/nx_bootstrap/setimer_host.py) | 将本机 MCP 请求送入已打开的 NX 会话 |
-| 后台执行 | [background_tasks.py](src/background_tasks.py) | 提交固定块任务，持久化状态与结果 |
-| 本机适配 | [agent.py](agent.py) · [AGENTS.md](AGENTS.md) | 创建副本、探测能力、检查修改、切换和回退 |
-
-### 遇到版本差异怎么办
-
-让 Agent 依次执行 `init`、`catalog`、`probe`，检查缺失的 API 和处理器。只修改本地适配副本，用 `verify` 做离线检查，再用专用测试件核实实际效果。通过后用 `activate` 选择副本，重载 MCP 和对应 Journal。用 `rollback` 可以恢复基础代码，无法撤销已发生的零件修改。
-
-## 快速开始
-
-### 第一步 · 准备环境
-
-- Windows x64，已安装并获得许可的 Siemens NX。
-- 外部 64 位 CPython 3.10 以上的 Python 3 版本，优先 3.12。安装器会尝试本机候选环境并检查依赖。不要替换 NX 内置 Python。
-- 具备终端、文件编辑和本地 MCP 能力的编程 Agent。提供 Codex、Claude Code 和 Cursor 配置示例，各客户端兼容性需本机确认。
-- API 检索需要本机 NXOpen XML，HXX 可补充 C++ 类名。后台执行需要 `NXBIN/run_journal.exe`。
-
-### 第二步 · 让 Agent 配置项目
-
-[下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip)，解压到可写目录，用 Agent 打开包含 `setup.ps1` 的项目根目录。复制这段话：
-
-> 请阅读 AGENTS.md 和 .agents/skills/nx-local/SKILL.md，帮我连接本机 Siemens NX。检测 NX 版本和 Python，安装项目依赖，保留已有设置并配置 nx_api 和 nx_runtime。发现多个 NX 版本时让我选择。初始化索引，搜索 CreateExtrudeBuilder，报告实际命中、可用工具和仍需我操作的步骤。
-
-也可以在项目根目录用 PowerShell 运行 `.\setup.ps1`。安装器会生成配置文件，按[安装指南](docs/SETUP.md)合并到当前客户端并重载。首次使用实时桥时，在专用 NX 窗口按 **Alt+F8**，播放 `agent.py status` 指向的 Journal。只做独立后台任务时可以跳过这一步。
-
-### 第三步 · 从一个可核验的小零件开始
-
-> 用独立测试目录创建 100 × 60 × 20 mm 的长方体，保存为新的 PRT。重开检查实体数、尺寸和体积，把实测值与理论值分开列出，给我文件路径。未完成的检查请明确说明。
+遇到版本差异时，Agent 在独立副本里探测、修改、测试，验证通过后再切换。回退代码不会撤销对零件的修改。[查看架构与代码入口](docs/architecture.md) · [本机适配步骤](AGENTS.md) · [工具目录](docs/tools.json)
 
 ## 使用边界与更多资料
 
@@ -170,5 +147,3 @@ flowchart TD
 ## 许可与来源
 
 完整项目沿用[原基线](BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。仓库初始化时的 [MIT 文本](LICENSE)仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件请查阅[第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 和开发文档由用户自行提供。
-
-
