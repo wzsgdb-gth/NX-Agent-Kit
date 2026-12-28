@@ -6,6 +6,7 @@
 
 An open-source, pure-Python + local MCP framework for Siemens NX automation: describe mechanical parts in natural language, and your Agent inspects your local NX environment, queries matching NXOpen APIs, executes modeling, and reopens the saved `.prt` to verify geometry.
 
+[![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#quick-start)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#architecture)
 [![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#architecture)
@@ -54,7 +55,7 @@ Ask me to choose if multiple NX installations are found. Leave NX and licensing 
 Report each check separately: environment, dual-server self-check, client tool call, and live NX bridge status.
 ~~~
 
-The installer generates standard stdio configs for **WorkBuddy, Codex, Claude Code, and Cursor** (WorkBuddy client import still needs end-to-end validation; see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)).
+The installer generates standard stdio configs for **WorkBuddy, Codex, Claude Code, and Cursor** (restart WorkBuddy after merging `mcp.json` to load newly added servers; see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)).
 
 ### 2. Verify headless modeling (no NX window required)
 
@@ -110,7 +111,7 @@ This project is in **developer preview** and tracks verified vs. pending items t
 | Headless modeling + PRT reopen verification | ✅ Verified | Verified on **NX 1872** (block creation, save, reopen, body count & bounding box) |
 | Isolated variant adaptation & rollback | ✅ Implemented | `agent.py init / verify / activate / rollback` with simulated regression tests |
 | 126 tool declarations | 🟡 Partially tested | Dynamically probed per session via `nx_toolbox` |
-| WorkBuddy end-to-end import | ⏳ Pending | Config generation implemented; full client test pending |
+| WorkBuddy setup & modeling | 🟡 Mostly verified | Verified merging `workbuddy.json` into `~/.workbuddy/mcp.json`, dual-server check, and NX 1872 headless block reopen; full WorkBuddy restart required to load native MCP tools |
 | Clean Windows install (no Python) | ⏳ Pending | WinGet & python.org fallback flow awaiting clean-machine test |
 | Additional NX versions | ⏳ Testing welcome | Contributions & compatibility reports welcome via [CONTRIBUTING.md](CONTRIBUTING.md) |
 

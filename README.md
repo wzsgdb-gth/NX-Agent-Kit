@@ -6,6 +6,7 @@
 
 一个基于 Python 与本地 MCP 的开源机械设计 Agent 框架：用自然语言提出零件需求，Agent 自动检测本机环境、检索对应版本的 NXOpen 接口、执行建模并重开验证。
 
+[![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#快速开始)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#技术路线)
 [![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#技术路线)
@@ -57,7 +58,7 @@
 请分别报告环境、双服务自检、客户端调用和当前 UG 窗口连接状态。
 ~~~
 
-首次安装需要联网。安装器支持生成 **WorkBuddy、Codex、Claude Code、Cursor** 的标准 stdio 配置，Agent 按客户端权限自动备份并合并（**WorkBuddy 客户端导入尚待实测**，无法自动导入时见 [客户端接入步骤](docs/AGENT-SETUP.md)）。
+首次安装需要联网。安装器支持生成 **WorkBuddy、Codex、Claude Code、Cursor** 的标准 stdio 配置，Agent 按客户端权限自动备份并合并（**WorkBuddy 修改 `mcp.json` 后需完全重启客户端加载新服务**，详情见 [客户端接入步骤](docs/AGENT-SETUP.md)）。
 
 <details>
 <summary>不想让 Agent 自动安装？点此查看手动双击安装或只检环境</summary>
@@ -152,7 +153,7 @@ flowchart TD
 | 后台真实建模 + PRT 重开验证 | ✅ 已验证 | 已在 **NX 1872** 实测生成长方体，重开核验实体数与包围盒一致 |
 | Agent 独立副本适配与回退机制 | ✅ 已实现 | `init / verify / activate / rollback` 及模拟回归通过 |
 | 126 项工具声明 | 🟡 部分实测 | 已收录完整目录，实际可用性由 `nx_toolbox` 按当前会话动态探测 |
-| WorkBuddy 端到端接入 | ⏳ 待实测 | 已自动生成配置，待从零完整导入并实机验证 |
+| WorkBuddy 端到端部署与建模 | 🟡 基本验证 | 已验证 `workbuddy.json` 合并至 `~/.workbuddy/mcp.json`、双服务自检及 NX 1872 后台建模重开验证；修改配置后需重启 WorkBuddy 加载原生 MCP 会话 |
 | 无 Python 全新 Windows 部署 | ⏳ 待实测 | WinGet 与官网备用安装流程待干净系统端到端验证 |
 | 更多 NX 版本兼容性 | ⏳ 欢迎共测 | 期待 NX 12 / 1926 / 2007 / 2206 / 2306 等版本用户提交 [兼容反馈](CONTRIBUTING.md) |
 
