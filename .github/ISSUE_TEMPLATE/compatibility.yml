@@ -1,0 +1,81 @@
+name: NX 版本兼容性反馈 / Compatibility Report
+description: 提交你的 NX 版本实测结果、成功案例或适配阻塞问题
+title: "[NX Build] "
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢参与 **NX-Agent-Kit** 多版本共测！
+        请勿在反馈中粘贴客户模型、许可证服务器地址、令牌或完整环境变量。
+
+  - type: input
+    id: nx_version
+    attributes:
+      label: Siemens NX (UG) 版本与完整 Build
+      description: 例如 NX 1872 (1899.xxxx) / NX 2206 / NX 2306
+      placeholder: "NX 1872"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: 使用的 AI Agent / MCP 客户端
+      options:
+        - WorkBuddy
+        - Codex
+        - Claude Code
+        - Cursor
+        - 其他 MCP 客户端
+        - 仅命令行脚本（setup.ps1 / agent.py）
+    validations:
+      required: true
+
+  - type: dropdown
+    id: path
+    attributes:
+      label: 测试的执行路径
+      options:
+        - 首次环境部署 (setup.ps1 / 双服务自检)
+        - 后台独立建模 (nx_background_submit / run_journal.exe)
+        - 当前 UG 窗口实时桥 (setimer_host.py / Alt+F8)
+        - 本机 API 检索与副本适配 (nx_api / agent.py)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: 测试结果
+      options:
+        - ✅ 全部通过（欢迎附上实测尺寸）
+        - 🟡 部分通过（部分工具或步骤需本机适配）
+        - ❌ 阻塞失败
+    validations:
+      required: true
+
+  - type: input
+    id: env
+    attributes:
+      label: Windows 与 Python 环境
+      description: 外部 Python 版本（例如 3.12.10 x64）与 NX 内置 Python 版本（如有）
+      placeholder: "Windows 11 x64 / 外部 Python 3.12.10 / NX 内置 Python 3.7"
+    validations:
+      required: false
+
+  - type: textarea
+    id: details
+    attributes:
+      label: 复现步骤、实测结果或错误摘要
+      description: 写明最小输入、预期与实测几何（实体数/包围盒）或脱敏后的错误码。
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 提交前脱敏确认
+      options:
+        - label: 我已确认移除客户零件、许可证地址、个人令牌及原始完整日志。
+          required: true

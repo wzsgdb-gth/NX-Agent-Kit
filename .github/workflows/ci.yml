@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-and-docs:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Verify local Markdown links
+        shell: pwsh
+        run: |
+          @'
+          import pathlib, re
+
+          root = pathlib.Path('.')
+          errors = []
+          checked = 0
+          for md in sorted(root.rglob('*.md')):
+              if any(part.startswith('.') and part not in {'.github', '.agents'} for part in md.parts):
+                  continue
+              text = md.read_text(encoding='utf-8', errors='replace')
+              for m in re.finditer(r'\[[^\]]+\]\(([^)]+)\)', text):
+                  target = m.group(1).strip()
+                  if not target or target.startswith(('http://', 'https://', 'mailto:', '#')):
+                      continue
+                  path_part = target.split('#')[0]
+                  if not path_part:
+                      continue
+                  checked += 1
+                  resolved = (md.parent / path_part).resolve()
+                  if not resolved.exists():
+                      errors.append(f'{md}: missing target {target}')
+              for m in re.finditer(r'src="([^"]+)"', text):
+                  target = m.group(1).strip()
+                  if not target or target.startswith(('http://', 'https://')):
+                      continue
+                  checked += 1
+                  resolved = (md.parent / target).resolve()
+                  if not resolved.exists():
+                      errors.append(f'{md}: missing image {target}')
+
+          print(f'Checked {checked} local Markdown links/images.')
+          if errors:
+              for e in errors:
+                  print('ERROR:', e)
+              raise SystemExit(1)
+          print('ALL LINKS OK')
+          '@ | python -
