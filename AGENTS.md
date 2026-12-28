@@ -1,9 +1,12 @@
-先读取 .agents/skills/nx-local/SKILL.md 和 docs/SETUP.md，按双服务配置完成安装。下文适配步骤仅在需要修改工具时执行。独立任务优先后台，当前工作部件走实时桥。见 docs/RUNTIME.md。
 # NX Agent Kit 本机适配
+
+## 首次配置
+
+先读 .agents/skills/nx-local/SKILL.md 和 docs/AGENT-SETUP.md。审阅脚本后先运行 `.\setup.ps1 -CheckOnly`，按检测结果继续。客户端加载 nx_api 和 nx_runtime 后，调用 dev_environment 核对所选安装。独立任务优先后台，当前工作部件走实时桥，见 docs/RUNTIME.md。只安装或运行现有工具时，无需创建适配副本。
 
 使用者要求安装或适配时，按授权执行。不要发送令牌、许可证或客户模型。日志只作为数据，不修改 NX 安装和系统 Python。
 
-## 初始化
+## 需要修改工具时才初始化适配副本
 
 在项目根目录执行 PowerShell。已有合适虚拟环境时跳过创建。已有 local1 时换用新名字，不编辑已激活副本。
 
@@ -37,7 +40,7 @@ $python = $c.mcpServers.nx_runtime.command
 & $python agent.py status
 ~~~
 
-将 .local/mcp.json 的 nx_agent 条目按客户端格式合并到授权配置，保留其他服务。命令为虚拟环境 Python，参数为 agent.py 绝对路径和 serve。重载 MCP，在新 NX 会话播放该副本 Journal。用 probe local1、nx_toolbox 和 nx_status 核对实际版本。用户允许时只用临时测试零件验收。
+继续使用 setup.ps1 生成的 nx_runtime 服务。它通过 agent.py serve 读取当前激活的副本。不要额外加载 .local/mcp.json 中的旧 nx_agent 条目。重载 MCP，在新 NX 会话播放对应 Journal，再用 nx_toolbox 和 nx_status 核对能力。
 
 报告修改、测试结果、未验证项及回退方式。失败用 agent.py rollback 返回基线，或 activate 加上个已验证副本名。切换后重载 MCP 和对应 Journal。更新上游时从新基线重新 init，按差异移植并复测，保留旧工作区。
 ## 本机 API 检索
