@@ -6,6 +6,10 @@
 
 Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python Journal
 
+### Windows 轻量安装
+
+将 ZIP 完整解压到固定的本地目录，双击 **01-双击安装.cmd**。想先查看本机的 Python 和 UG 版本，可双击 **02-仅检查环境.cmd**，不会下载或安装软件。两个服务都显示 PASS 后，按 [使用说明](00-使用说明.txt) 添加客户端配置并连接 UG。
+
 ### 一句话配置环境（Windows）
 
 把下面这段发给能访问网络和本机终端的 Agent，例如 WorkBuddy。请先确保 UG 已安装且能正常启动。

@@ -23,7 +23,7 @@
 
 该命令再次检查本机。仅缺失时通过 [WinGet](https://learn.microsoft.com/windows/package-manager/winget/install) 从 winget 源安装当前用户版 Python.Python.3.12 x64。遇到协议由用户确认。成功后自动复查并继续安装，直接使用输出目录进行第 3 步的自检，无需再跑安装脚本。
 
-若 WinGet 不可用，改从 [Python 官网](https://www.python.org/downloads/windows/) 获取兼容的正式版 Windows x64 安装器。用 Get-AuthenticodeSignature 确认签名有效且签名者为 Python Software Foundation 后，按当前用户安装，保留其他版本。签名异常时停止。安装后重新定位 python.exe，不依赖旧终端 PATH。网络、依赖冲突和许可证错误应单独报告，不要反复安装 Python 或关闭证书校验。
+若找不到 WinGet 命令，安装器会下载 [Python 3.12.10 x64](https://www.python.org/downloads/release/python-31210/)，校验 SHA-256 和 Python Software Foundation 签名后安装。WinGet 已运行但失败或用户取消时停止，不自动重试。用户可从 [Python 官网](https://www.python.org/downloads/windows/) 手动安装后重新检查。已有兼容的 Python 时两种下载都会跳过。
 
 ## 3. 安装项目并自检
 

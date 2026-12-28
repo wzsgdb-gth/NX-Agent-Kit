@@ -1,4 +1,4 @@
-param([string]$NX,[string]$PythonExe,[switch]$Lite,[switch]$SkipIndex,[switch]$Refresh,[switch]$CheckOnly,[switch]$InstallPython)
+﻿param([string]$NX,[string]$PythonExe,[switch]$Lite,[switch]$SkipIndex,[switch]$Refresh,[switch]$CheckOnly,[switch]$InstallPython)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 # Only use trusted local CPython installations, never the embedded NX interpreter.
@@ -47,22 +47,31 @@ if(!$NX){
  $paths+=Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object {$_.DisplayName -match 'NX' -and $_.Publisher -match 'Siemens'} | Select-Object -ExpandProperty InstallLocation -ErrorAction SilentlyContinue
  $paths+=Get-ChildItem 'C:\Program Files\Siemens\NX*','D:\Program Files\Siemens\NX*' -Directory -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
  $found=@($paths|Where-Object {$_ -and (Test-Path -LiteralPath "$_\NXBIN\ugraf.exe")}|ForEach-Object {(Get-Item -LiteralPath $_).FullName.TrimEnd('\')}|Select-Object -Unique)
- if($found.Count -ne 1){$found;throw 'Choose installation with -NX <directory>'}
+ if($found.Count -ne 1){$found;throw '[E201] 未找到唯一的 UG 安装目录，请选择需要连接的版本。'}
  $NX=$found[0]
 }
 
+$NX=$NX.Trim().Trim('"').TrimEnd('\')
+if((Split-Path -Leaf $NX) -eq 'NXBIN'){$NX=Split-Path -Parent $NX}
+if(!$NX -or !(Test-Path -LiteralPath "$NX\NXBIN\ugraf.exe" -PathType Leaf -ErrorAction SilentlyContinue)){
+    throw '[E201] 目录中没有 NXBIN\ugraf.exe。请检查 UG 是否已安装，并重新选择目录。'
+}
 $NX=(Get-Item -LiteralPath $NX).FullName
 $version=(Get-Item -LiteralPath "$NX\NXBIN\ugraf.exe").VersionInfo
 $build="$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart).$($version.FilePrivatePart)"
 
 Write-Host "NX=$NX Build=$build"
+if($state -eq 'INCOMPATIBLE'){throw '[E104] 已有 Python 无法使用。请检查 64 位 CPython 3.10+ 和 venv，或用 -PythonExe 指定解释器。'}
 if($CheckOnly){return}
-if($state -eq 'INCOMPATIBLE'){throw 'Existing Python failed validation. Check 64-bit CPython 3.10+ and venv or specify -PythonExe.'}
 if($state -eq 'NOT_FOUND'){
-    if(!$InstallPython -or $PythonExe){throw 'Python not found. Specify -PythonExe or allow -InstallPython.'}
-    if(!(Get-Command winget.exe -ErrorAction SilentlyContinue)){throw 'WinGet unavailable. See docs/AGENT-SETUP.md.'}
-    & winget.exe install --id Python.Python.3.12 --exact --source winget --scope user --architecture x64
-    if($LASTEXITCODE){throw "Python installation failed: $LASTEXITCODE"}
+    if(!$InstallPython -or $PythonExe){throw '[E100] 未找到 Python，请指定 -PythonExe 或启用 -InstallPython。'}
+    if(Get-Command winget.exe -ErrorAction SilentlyContinue){
+        & winget.exe install --id Python.Python.3.12 --exact --source winget --scope user --architecture x64
+        if($LASTEXITCODE){throw "[E105] WinGet 返回 $LASTEXITCODE。请确认安装未被取消，检查网络或参阅使用说明手动安装。"}
+    }else{
+        . "$PSScriptRoot\python-web.ps1"
+        Install-NxPythonFromWeb
+    }
     # Re-scan once without permission to download again.
     $null=$PSBoundParameters.Remove('InstallPython')
     & $PSCommandPath @PSBoundParameters
@@ -98,8 +107,8 @@ foreach($choice in ($choices|Sort-Object Rank)){
     if($choice.Minor -ne 12){$Lite=$true;Write-Warning 'Using Lite API lookup. Full knowledge contract needs 3.12.'}
     break
 }
-if(!$python -and $dependencyFailure){throw 'Python found. Dependency installation failed. Check the pip error above, network, package index and Python compatibility. Retry setup.ps1.'}
-if(!$python){throw 'No usable external x64 Python 3.10+ environment. Check pip and venv, or pass -PythonExe.'}
+if(!$python -and $dependencyFailure){throw '[E301] 依赖安装失败。请检查网络、软件源及当前 Python 版本是否有对应的预编译包。'}
+if(!$python){throw '[E302] 无法创建或验证隔离环境，请检查目录写入权限、pip 和 venv。'}
 Write-Host "Selected $python"
 
 $full=(Test-Path 'knowledge/integration.py') -and !$Lite
