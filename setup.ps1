@@ -25,6 +25,7 @@ $choices=foreach($exe in ($paths|Select-Object -Unique)){
     }catch{continue}
 }
 $python=$null
+$dependencyFailure=$false
 foreach($choice in ($choices|Sort-Object Rank)){
     $dir="$PSScriptRoot\.local\venvs\py3$($choice.Minor)"
     $candidate="$dir\Scripts\python.exe"
@@ -34,14 +35,15 @@ foreach($choice in ($choices|Sort-Object Rank)){
     }
     & $candidate -I -c "import sys;sys.exit(sys.version_info[:2]!=(3,$($choice.Minor)))"
     if($LASTEXITCODE){continue}
-    & $candidate -m pip install -r requirements.txt
-    if($LASTEXITCODE){continue}
+    & $candidate -m pip install --timeout 60 --disable-pip-version-check -r requirements.txt
+    if($LASTEXITCODE){$dependencyFailure=$true;continue}
     & $candidate -B -c "import mcp.server.mcpserver,pydantic"
     if($LASTEXITCODE){continue}
     $python=$candidate
     if($choice.Minor -ne 12){$Lite=$true;Write-Warning 'Using Lite API lookup. Full knowledge contract needs 3.12.'}
     break
 }
+if(!$python -and $dependencyFailure){throw 'Python found. Dependency installation failed. Check the pip error above, network, package index and Python compatibility. Retry setup.ps1.'}
 if(!$python){throw 'No usable external x64 Python 3.10+ environment. Check pip and venv, or pass -PythonExe.'}
 Write-Host "Selected $python"
 
@@ -67,5 +69,11 @@ if($full){
  if(!$NX){$NX='__discover__'}
  $build='auto'
 }
-& $python -B configure.py $NX $build @options
+$previousEncoding = $env:PYTHONIOENCODING
+try {
+    $env:PYTHONIOENCODING = [Console]::OutputEncoding.WebName
+    & $python -B configure.py $NX $build @options
+} finally {
+    $env:PYTHONIOENCODING = $previousEncoding
+}
 if($LASTEXITCODE){throw 'Configuration failed'}
