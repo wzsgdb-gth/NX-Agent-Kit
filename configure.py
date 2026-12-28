@@ -46,6 +46,6 @@ for name,args in [('nx_api',['-B',str(root/('knowledge/integration.py' if full e
     toml+=f'[mcp_servers.{name}]\ncommand = {q(sys.executable)}\nargs = {q(args)}\nstartup_timeout_sec = 60\ntool_timeout_sec = 240\n[mcp_servers.{name}.env]\n'
     toml+=''.join(f'{k} = {q(v)}\n' for k,v in env.items())
 (home/'codex.toml').write_text(toml,'utf8')
-for client in ('cursor','claude'):
+for client in ('cursor','claude','workbuddy'):
     (home/(client+'.json')).write_text(json.dumps(dict(mcpServers=servers),ensure_ascii=False,indent=2),'utf8')
 print(home)

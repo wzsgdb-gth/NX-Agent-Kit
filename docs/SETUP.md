@@ -26,6 +26,7 @@
 
 |客户端|生成内容|建议项目位置|
 |---|---|---|
+|WorkBuddy|workbuddy.json 的 mcpServers|按客户端实际支持的自定义 MCP 入口导入，待实机验证|
 |Codex|codex.toml 两段及 env 子表|.codex/config.toml|
 |Claude Code|claude.json 的 mcpServers|.mcp.json|
 |Cursor|cursor.json 的 mcpServers|.cursor/mcp.json|
