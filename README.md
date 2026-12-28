@@ -119,10 +119,20 @@
 ```mermaid
 flowchart TD
     A["用户自然语言需求"] --> B["本机 AI Agent (WorkBuddy / Codex / Claude / Cursor)"]
-    B --> C["检测本机 Python 与 UG 安装环境"]
+
+    subgraph SK["Skill 专业指导层 · 大脑（工程规范与作业指导）"]
+        S1["nx-local · 环境配置、路由与重开核验规范"]
+        S2["nx-mechanical · 轴 / 法兰 / 底板建模与几何检查规范"]
+        S3["nx-journal · 录制学习与本地经验复用"]
+        S4["可选外部 Skills · 机械读图 / 国标制图 / ISO 公差 / 标准件"]
+    end
+
+    SK -.->|提供机械工程规范与决策依据| B
+
+    B --> C["检测本机 Python 与 UG 环境 (setup.ps1 / agent.py doctor)"]
     C --> D["自动配置隔离环境与双 MCP 服务"]
-    D --> E["nx_api · 探测环境与检索本机 NXOpen 接口"]
-    D --> F["nx_runtime · 动态工具发现与建模调度"]
+    D --> E["nx_api · 眼睛（探测环境与检索本机 NXOpen 接口）"]
+    D --> F["nx_runtime · 手（动态工具发现与建模调度）"]
     E --> G["Agent 自主分析与路径决策"]
     F --> G
     G -->|独立新件 / 批量出件| H["后台独立建模 (run_journal.exe)"]
@@ -135,7 +145,8 @@ flowchart TD
     M --> G
 ```
 
-- **外部 Python** 运行两个轻量 MCP 服务（`nx_api` 查接口、`nx_runtime` 调工具）；**NX 内置 Python** 执行实际建模代码。
+- **Skill 专业指导层（大脑）**：内置 [nx-local](.agents/skills/nx-local/SKILL.md)、[nx-mechanical](.agents/skills/nx-mechanical/SKILL.md)、[nx-journal](.agents/skills/nx-journal/SKILL.md) 三个项目 Skill，并可按需挂载外部机械读图/国标制图/ISO 公差/标准件 Skill，指导 Agent 按工程规范建模、防坑与验收。
+- **双 MCP 服务（眼睛 + 手）**：外部 Python 运行 `nx_api`（查本机接口）和 `nx_runtime`（调建模工具）；**NX 内置 Python** 执行实际几何代码。
 - **版本适配留在本地**：遇到某版本接口差异时，Agent 通过 `agent.py init / verify / activate / rollback` 在 `.local/variants/` 独立副本中修改并验证，不污染主线，也不改动 UG 安装目录。
 - 详见 [架构与代码入口](docs/architecture.md) · [本机适配规范](AGENTS.md) · [两种建模路径](docs/RUNTIME.md)。
 

@@ -77,10 +77,20 @@ To inspect or edit an open, unsaved work part:
 ```mermaid
 flowchart TD
     A["Natural Language Request"] --> B["Local AI Agent (WorkBuddy / Codex / Claude / Cursor)"]
-    B --> C["Detect Local Python & NX Installation"]
+
+    subgraph SK["Skill Guidance Layer · Engineering Playbooks"]
+        S1["nx-local · Setup, Routing & Reopen Verification"]
+        S2["nx-mechanical · Shaft / Flange / Baseplate Modeling & QA"]
+        S3["nx-journal · Recording Analysis & Local Reuse"]
+        S4["Optional External Skills · Drawing Review / GB/T / ISO 286 / Fasteners"]
+    end
+
+    SK -.->|Engineering rules & QA checklists| B
+
+    B --> C["Detect Local Python & NX Installation (setup.ps1 / agent.py doctor)"]
     C --> D["Configure Isolated Env & Dual MCP Servers"]
-    D --> E["nx_api · Env Probe & Local NXOpen API Lookup"]
-    D --> F["nx_runtime · Dynamic Tool Discovery & Execution"]
+    D --> E["nx_api · Eyes (Env Probe & Local NXOpen API Lookup)"]
+    D --> F["nx_runtime · Hands (Dynamic Tool Discovery & Execution)"]
     E --> G["Agent Planning & Local Adaptation"]
     F --> G
     G -->|New / Batch Parts| H["Background Journal Runner (run_journal.exe)"]
@@ -93,7 +103,8 @@ flowchart TD
     M --> G
 ```
 
-- **External Python** hosts two MCP servers (`nx_api` for local API lookup, `nx_runtime` for modeling tools); **NX's embedded Python** runs the geometry code.
+- **Skill Guidance Layer**: Built-in project skills ([nx-local](.agents/skills/nx-local/SKILL.md), [nx-mechanical](.agents/skills/nx-mechanical/SKILL.md), [nx-journal](.agents/skills/nx-journal/SKILL.md)) plus optional mechanical engineering skills guide planning, geometry checks, and safe local adaptation.
+- **Dual MCP Servers**: External Python hosts `nx_api` (local API lookup) and `nx_runtime` (modeling tools); **NX's embedded Python** executes the actual geometry code.
 - **126 tool declarations** are cataloged in [docs/tools.json](docs/tools.json) and dynamically filtered per session via `nx_toolbox`.
 - See [docs/architecture.md](docs/architecture.md), [AGENTS.md](AGENTS.md), [docs/LEARNING.md](docs/LEARNING.md), and [docs/EXTERNAL-SKILLS.md](docs/EXTERNAL-SKILLS.md).
 
