@@ -61,10 +61,14 @@ $version=(Get-Item -LiteralPath "$NX\NXBIN\ugraf.exe").VersionInfo
 $build="$($version.FileMajorPart).$($version.FileMinorPart).$($version.FileBuildPart).$($version.FilePrivatePart)"
 
 Write-Host "NX=$NX Build=$build"
-if($state -eq 'INCOMPATIBLE'){throw '[E104] 已有 Python 无法使用。请检查 64 位 CPython 3.10+ 和 venv，或用 -PythonExe 指定解释器。'}
 if($CheckOnly){return}
-if($state -eq 'NOT_FOUND'){
-    if(!$InstallPython -or $PythonExe){throw '[E100] 未找到 Python，请指定 -PythonExe 或启用 -InstallPython。'}
+if($state -in 'NOT_FOUND','INCOMPATIBLE'){
+    if(!$InstallPython -or $PythonExe){
+        if($state -eq 'INCOMPATIBLE'){
+            throw '[E104] 已有 Python 版本或架构不兼容（需 64 位 CPython 3.10+ 且含 venv）。可用 -PythonExe 指定其他解释器，或加 -InstallPython 为当前用户并行补装 Python 3.12（不改动原有 Python）。'
+        }
+        throw '[E100] 未找到 Python，请指定 -PythonExe 或启用 -InstallPython。'
+    }
     if(Get-Command winget.exe -ErrorAction SilentlyContinue){
         & winget.exe install --id Python.Python.3.12 --exact --source winget --scope user --architecture x64
         if($LASTEXITCODE){throw "[E105] WinGet 返回 $LASTEXITCODE。请确认安装未被取消，检查网络或参阅使用说明手动安装。"}
