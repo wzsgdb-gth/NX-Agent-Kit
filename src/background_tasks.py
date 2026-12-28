@@ -43,6 +43,32 @@ def write(path, value):
     temp.replace(path)
 
 
+CREATE_BREAKAWAY_FROM_JOB = getattr(subprocess, 'CREATE_BREAKAWAY_FROM_JOB', 0x01000000)
+CREATE_NEW_PROCESS_GROUP = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+DETACHED_PROCESS = getattr(subprocess, 'DETACHED_PROCESS', 0x00000008)
+CREATE_NO_WINDOW = getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000)
+
+
+def _spawn_detached_worker(cmd, log_file):
+    """Start worker detached from parent MCP session lifecycle."""
+    common = dict(stdin=subprocess.DEVNULL, stdout=log_file, stderr=log_file, close_fds=True)
+    if os.name == 'nt':
+        base_flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        try:
+            process = subprocess.Popen(
+                cmd, creationflags=base_flags | CREATE_BREAKAWAY_FROM_JOB, **common
+            )
+            return process, True
+        except OSError as exc:
+            # Parent Job Object may forbid breakaway (ERROR_ACCESS_DENIED = 5).
+            if getattr(exc, 'winerror', None) not in (5, 87):
+                raise
+            process = subprocess.Popen(cmd, creationflags=base_flags, **common)
+            return process, False
+    process = subprocess.Popen(cmd, start_new_session=True, **common)
+    return process, True
+
+
 def submit(length=40, width=30, height=20):
     dims = [float(n) for n in (length, width, height)]
     if not all(math.isfinite(n) and 0 < n <= 10000 for n in dims):
@@ -51,12 +77,12 @@ def submit(length=40, width=30, height=20):
     task_id = uuid.uuid4().hex
     path = TASKS / task_id
     path.mkdir(parents=True)
-    write(path / 'state.json', dict(task_id=task_id, status='queued', dimensions=dims))
+    write(path / 'state.json', dict(task_id=task_id, status='queued', dimensions=dims, detached=True))
+    cmd = [sys.executable, str(Path(__file__).resolve()), 'worker', task_id]
     with (path / 'worker.log').open('wb') as log:
-        process = subprocess.Popen([sys.executable, str(Path(__file__).resolve()),
-                                    'worker', task_id], stdout=log, stderr=log,
-                                   creationflags=subprocess.CREATE_NO_WINDOW)
-    return dict(task_id=task_id, status='queued', worker_pid=process.pid)
+        process, breakaway = _spawn_detached_worker(cmd, log)
+    return dict(task_id=task_id, status='queued', worker_pid=process.pid,
+                detached=True, job_breakaway=breakaway)
 
 
 def worker(task_id):
@@ -100,9 +126,11 @@ with open(out, 'w') as f: json.dump(result, f)
        *(str(n) for n in state['dimensions']))
         (path / 'journal.py').write_text(script, encoding='utf-8')
         with (path / 'nx.log').open('wb') as log:
-            run = subprocess.run([str(journal_runner()), str(path/'journal.py')],
-                                 cwd=path, env=journal_environment(path), stdout=log, stderr=log,
-                                 creationflags=subprocess.CREATE_NO_WINDOW)
+            run_kwargs = dict(cwd=path, env=journal_environment(path),
+                              stdin=subprocess.DEVNULL, stdout=log, stderr=log)
+            if os.name == 'nt':
+                run_kwargs['creationflags'] = CREATE_NO_WINDOW
+            run = subprocess.run([str(journal_runner()), str(path/'journal.py')], **run_kwargs)
         state['exit_code'] = run.returncode
         if not (path/'result.json').is_file():
             raise RuntimeError('NX did not produce a result. Check nx.log locally, the selected '
