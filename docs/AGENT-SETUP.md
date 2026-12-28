@@ -9,14 +9,19 @@
 
 ## 2. 缺少外部 Python 时自动补装
 
-检查 PATH、py -0p 和当前用户的 Programs/Python 目录。复用可运行 venv 的外部 64 位 CPython 3.10+，优先 3.12。排除 NX 自带解释器和 WindowsApps 占位程序。只有确实缺失且已获安装授权时执行以下操作。
+项目到本地、完成脚本审阅后，第一步运行 `.\setup.ps1 -CheckOnly`。此步骤只检测 Python 和 NX，不下载、不创建环境。多版本 NX 需传入 -NX。按以下结果处理。
 
-先用 [WinGet](https://learn.microsoft.com/windows/package-manager/winget/install) 查看包，核对发布者为 Python Software Foundation、下载地址属于 www.python.org 或 python.org，再按当前用户范围安装。遇到协议由用户确认。
+| 检测结果 | 下一步 |
+|---|---|
+| PYTHON=READY | 复用已有外部 64 位 CPython 3.10+，优先 3.12。直接进入第 3 步。 |
+| PYTHON=INCOMPATIBLE | 找到了解释器但验证失败。检查位数、版本、venv 或指定 -PythonExe，不自动重复下载。 |
+| PYTHON=NOT_FOUND | 检查是否有用户指定的自定义安装路径。确认没有 Python 且已获安装授权后，执行下方命令。 |
 
 ~~~powershell
-winget show --id Python.Python.3.12 --exact --source winget
-winget install --id Python.Python.3.12 --exact --source winget --scope user --architecture x64
+.\setup.ps1 -InstallPython
 ~~~
+
+该命令再次检查本机。仅缺失时通过 [WinGet](https://learn.microsoft.com/windows/package-manager/winget/install) 从 winget 源安装当前用户版 Python.Python.3.12 x64。遇到协议由用户确认。成功后自动复查并继续安装，直接使用输出目录进行第 3 步的自检，无需再跑安装脚本。
 
 若 WinGet 不可用，改从 [Python 官网](https://www.python.org/downloads/windows/) 获取兼容的正式版 Windows x64 安装器。用 Get-AuthenticodeSignature 确认签名有效且签名者为 Python Software Foundation 后，按当前用户安装，保留其他版本。签名异常时停止。安装后重新定位 python.exe，不依赖旧终端 PATH。网络、依赖冲突和许可证错误应单独报告，不要反复安装 Python 或关闭证书校验。
 

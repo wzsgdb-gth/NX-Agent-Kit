@@ -10,7 +10,7 @@ Windows · v0.2 开发预览 · 新增功能未测试 · NXOpen · MCP · Python
 
 把下面这段发给能访问网络和本机终端的 Agent，例如 WorkBuddy。请先确保 UG 已安装且能正常启动。
 
-> 帮我安装 https://github.com/wzsgdb-gth/NX-Agent-Kit 。优先使用已打开的项目，否则从该仓库下载 main 分支到新的本地目录。先审阅安装脚本，按 docs/AGENT-SETUP.md 执行。允许你从官方来源为当前用户补装缺失的 Python、联网安装项目依赖、备份并合并本项目的 MCP 配置。不要覆盖已有服务或修改 UG 和许可证。最后分别报告安装、双服务自检、客户端加载和 UG 实时连接结果。
+> 帮我安装 https://github.com/wzsgdb-gth/NX-Agent-Kit 。优先使用已打开的项目，否则从该仓库下载 main 分支到新的本地目录。项目到本地后先审阅脚本，运行 .\setup.ps1 -CheckOnly 检查本机。复用已有 Python，只有确认缺失时才下载。按 docs/AGENT-SETUP.md 继续。允许你从官方来源为当前用户补装缺失的 Python、联网安装项目依赖、备份并合并本项目的 MCP 配置。不要覆盖已有服务或修改 UG 和许可证。最后分别报告安装、双服务自检、客户端加载和 UG 实时连接结果。
 
 [查看安装步骤和故障处理](docs/AGENT-SETUP.md) · [手动安装](docs/SETUP.md)
 
