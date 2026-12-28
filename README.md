@@ -1,14 +1,51 @@
+<div align="center">
+
 # NX-Agent-Kit
 
-[English](README.en.md) · [快速开始](#快速开始) · [能做什么](#能做什么) · [技术路线](#技术路线) · [实测记录](docs/RELEASE.md) · [贡献适配成果](CONTRIBUTING.md)
+**让 AI Agent 自主学习并适配你电脑上的 Siemens NX（UG）**
 
-**让你的 AI Agent 在本机操作 Siemens NX（UG）。** 用自然语言描述零件，Agent 根据本机安装的 NX 版本检索接口、执行建模任务，再把保存的 PRT 交给 NX 重开检查。
+一个基于 Python 与本地 MCP 的开源机械设计 Agent 框架：用自然语言提出零件需求，Agent 自动检测本机环境、检索对应版本的 NXOpen 接口、执行建模并重开验证。
 
-适用于 Windows x64，需要已安装并获得许可的 UG，以及能运行本机命令、使用 MCP 的 Agent。项目采用 Python，无需自行编译插件。当前为开发预览，已在 NX 1872 上验证后台长方体示例。
+[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#快速开始)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#技术路线)
+[![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#技术路线)
+[![Verified NX 1872](https://img.shields.io/badge/Verified-NX%201872-009999)](docs/RELEASE.md)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
+
+[English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [实测状态](#当前实测状态) · [贡献适配](CONTRIBUTING.md)
+
+</div>
+
+<p align="center">
+  <img src="docs/showcase/nx-workpiece.png" alt="UG NX 1872 中的法兰套筒与建模特征树" width="92%">
+</p>
+<p align="center">
+  <em>UG NX 1872 实机建模展示：带阶梯内孔与周向孔阵列的法兰套筒及完整特征树（首次快速验证请使用下方长方体示例）。</em>
+</p>
+
+---
+
+## 为什么是 NX-Agent-Kit
+
+传统的 UG 二次开发插件往往绑定固定版本、需要 C++/C# 编译环境，换一台电脑或换一个 NX 版本就难以运行。**NX-Agent-Kit 采用纯 Python + 本机自适配架构，无需编译插件**，让用户把“版本差异适配”交给本机 AI Agent 完成：
+
+### 核心优势
+
+| 优势 | 说明 |
+|---|---|
+| **自主部署** | 一句话交给 Agent，自动检测本机 Python 与 UG 安装路径，按需补装依赖并生成 MCP 配置。 |
+| **本机适配** | 直接检索你电脑上所装 UG 版本的 NXOpen 文档与接口，不靠猜测版本号写死调用。 |
+| **自主修复** | 遇到不同版本的 Builder 或参数差异时，允许 Agent 在独立副本中修改代码、跑测试验证并随时回退。 |
+| **双路径建模** | 独立新件与批量出件走后台 `run_journal.exe`（无需开窗口）；编辑当前打开的零件走 Python 实时桥。 |
+| **结果验证** | 不只看命令是否返回成功，而是把保存的 `.prt` 交给 NX 重新打开，实测实体数、包围盒与几何状态。 |
+
+> 适用于 **Windows x64**，需要本机已安装并获得许可的 Siemens NX（UG），以及支持本机命令和 MCP 的 AI Agent（如 WorkBuddy、Codex、Claude Code、Cursor）。
+
+---
 
 ## 快速开始
 
-### 1. 把这段话发给 Agent
+### 1. 把这段话直接发给你的 Agent
 
 ~~~text
 请帮我配置 https://github.com/wzsgdb-gth/NX-Agent-Kit 。
@@ -20,130 +57,138 @@
 请分别报告环境、双服务自检、客户端调用和当前 UG 窗口连接状态。
 ~~~
 
-首次安装需要网络。安装器生成配置，Agent 按客户端权限合并。支持生成 WorkBuddy、Codex、Claude Code 和 Cursor 的配置文件，**WorkBuddy 客户端导入仍待实测**。无法自动导入时，请按[客户端接入步骤](docs/AGENT-SETUP.md)操作。
+首次安装需要联网。安装器支持生成 **WorkBuddy、Codex、Claude Code、Cursor** 的标准 stdio 配置，Agent 按客户端权限自动备份并合并（**WorkBuddy 客户端导入尚待实测**，无法自动导入时见 [客户端接入步骤](docs/AGENT-SETUP.md)）。
 
 <details>
-<summary>手动安装或只检查本机环境</summary>
+<summary>不想让 Agent 自动安装？点此查看手动双击安装或只检环境</summary>
 
-[下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip)，完整解压到固定的可写目录。双击 `02-仅检查环境.cmd` 只检查 Python 和 UG，双击 `01-双击安装.cmd` 安装并自检。遇到错误请查看[中文排查说明](00-使用说明.txt)或[手动安装指南](docs/SETUP.md)。
+1. [下载 main 分支 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/archive/refs/heads/main.zip)，完整解压到固定的可写目录。
+2. 双击 `02-仅检查环境.cmd`：只读检查本机 Python 和 UG，不下载、不改动环境。
+3. 双击 `01-双击安装.cmd`：自动配置隔离依赖、生成配置并执行双服务自检。
+4. 遇到问题请查看 [中文排查说明](00-使用说明.txt) 或 [手动安装指南](docs/SETUP.md)。
 
 </details>
 
-### 2. 验证第一次建模
+### 2. 验证第一次后台建模（无需打开 UG 窗口）
 
-先用一个能复核尺寸的独立新件测试。后台执行需要本机 `run_journal.exe`，无需打开 UG 窗口。
+先用一个能直接核对尺寸的独立新件确认链路跑通：
 
-> 请用 nx_background_submit 新建 100 × 60 × 20 mm 的长方体，等待任务完成。给我 PRT 路径、重开后的实体数和包围盒。如果中断，先检查任务状态与产物，不要重复创建。
+> 请用 `nx_background_submit` 新建 100 × 60 × 20 mm 的长方体，等待任务完成。给我 PRT 路径、重开后的实体数和包围盒。如果中断，先检查任务状态与产物，不要重复创建。
 
-预期得到 **1 个实体**，重开后的包围盒尺寸为 **100 × 60 × 20 mm**。后台示例没有测量体积。两个服务显示 PASS 只说明能启动并列出工具，实际建模还需要 NX 成功执行任务。
+预期输出：**1 个实体**，重开后包围盒为 **100 × 60 × 20 mm**。
 
-### 3. 需要操作当前窗口时再加载实时桥
+### 3. 需要操作当前 UG 窗口时，再加载实时桥
 
-如果要读取或修改正在编辑的零件，先按[运行指南](docs/RUNTIME.md)同步环境，在专用 UG 窗口按 **Alt+F8** 播放 `agent.py status` 指向的 Journal。让 Agent 调用 `nx_status` 核对工作部件，再执行修改。后台任务看不到未保存的改动。
+如果要检查或修改正在编辑、尚未保存的零件：
+1. 按 [运行指南](docs/RUNTIME.md) 同步工作区环境；
+2. 在专用 UG 窗口按 **Alt+F8**，运行 `agent.py status` 指向的 `setimer_host.py`；
+3. 让 Agent 调用 `nx_status` 和 `nx_toolbox` 核对当前工作部件与可用工具，再执行修改。
 
-![UG NX 1872 中的法兰套筒与建模特征树](docs/showcase/nx-workpiece.png)
-
-*UG 实机建模参考图。法兰套筒展示了阶梯内孔和孔阵列，首次验证使用上面的长方体。*
+---
 
 ## 能做什么
 
-| 任务 | 可以直接发给 Agent 的需求 | 执行方式与边界 |
+| 场景 | 可以直接发给 Agent 的需求 | 执行方式与边界 |
 |---|---|---|
-| 检查当前模型 | 列出当前工作部件的实体、尺寸和体积，先不要改动。 | 实时桥读取当前会话，按可用工具测量 |
-| 独立创建零件 | 后台创建一块 150 × 80 × 12 mm 的毛坯，保存后重开检查。 | 已有参数化长方体任务，无需提前打开 NX 窗口 |
-| 特征建模 | 在测试底板上做四个通孔，孔径 8 mm，孔心距相邻两边各 12 mm。 | 先确认底板和定位面，再检查孔、阵列或布尔工具。缺失步骤需本机适配 |
-| 批量出件 | 读取 CSV 中的长、宽、高，每行生成一个独立 PRT，列出失败行。 | Agent 编排独立 Journal 任务，逐件记录结果 |
-| 导出交付 | 保存新副本，导出 STEP，确认文件写完后给我路径。 | 检查保存状态和导出文件，不能仅凭命令返回判断成功 |
-| 扩展工具 | 查本机倒角 API，找出当前工具不可用的原因，在新副本中修复并验证。 | Agent 检索文档、编辑副本、运行检查，保留回退路径 |
+| **检查当前模型** | 列出当前工作部件的实体、尺寸和体积，先不要改动。 | 实时桥读取当前会话，按可用工具测量 |
+| **独立创建零件** | 后台创建一块 150 × 80 × 12 mm 的毛坯，保存后重开检查。 | 后台 Journal 任务，无需提前打开 UG 窗口 |
+| **特征建模** | 在测试底板上做四个通孔，孔径 8 mm，孔心距相邻两边各 12 mm。 | 先确认定位面与可用特征工具，缺失接口由本机副本适配 |
+| **批量出件** | 读取 CSV 中的长、宽、高，每行生成一个独立 PRT，列出失败行。 | Agent 编排独立后台任务，逐件保存并记录验证结果 |
+| **导出交付** | 保存新副本并导出 STEP，确认文件写完后给我路径。 | 校验保存状态与导出产物，不只依赖命令返回 |
+| **自主扩展工具** | 查本机倒角 API，找出当前工具不可用的原因，在独立副本中修复并验证。 | `nx_api` 检索文档 → 副本修改 → 自动化复测，支持一键回退 |
 
-### 工具箱覆盖哪些操作
+### 工具箱覆盖范围
 
-[工具目录](docs/tools.json)收录 **126 项声明**。运行时使用 `nx_toolbox` 查看当前会话的可见工具和隐藏原因。连接桥、打开零件或切换副本后，刷新客户端工具列表。
+[工具目录](docs/tools.json) 已收录 **126 项工具声明**。运行时调用 `nx_toolbox` 会按当前 UG 会话和工作部件动态筛选可用工具，并说明隐藏原因：
 
 | 类别 | 代表工具 |
 |---|---|
-| 连接与文件 | `nx_status`、`nx_create_part`、`nx_open_part`、`nx_save_part`、`nx_export_step` |
+| 连接与文件 | `nx_status`、`nx_toolbox`、`nx_create_part`、`nx_open_part`、`nx_save_part`、`nx_export_step` |
 | 草图与特征 | `nx_create_sketch`、`nx_sketch_rectangle`、`nx_extrude`、`nx_revolve`、`nx_hole` |
 | 编辑与复用 | `nx_chamfer`、`nx_edge_blend`、`nx_boolean`、`nx_linear_pattern`、`nx_mirror_body` |
 | 几何检查 | `nx_list_bodies`、`nx_list_faces`、`nx_check_body`、`nx_measure_distance` |
 | 后台任务 | `nx_background_submit`、`nx_background_status`、`nx_background_result` |
 
-部分声明缺少处理器或依赖，工程图和运动相关条目尤其需要单独核实。脚本与批处理入口默认受限。工具可见只代表可以尝试调用，最终以 NX 的实际结果为准。
+> 脚本与批处理入口默认关闭；工程图与运动仿真条目需结合本机模块许可单独验证。
 
-## 机械读图与标准件
-
-基础建模流程无需下表中的外部项目。遇到图纸、配合或标准件问题时，让自己的 Agent 按下表选择资源。**这些是外部项目链接，未随仓库安装，也未验证与 NX 的互操作性。** Skill 可供 Agent 阅读，OCR 和参数库需要单独配置。
-
-| 任务 | 开源项目或技能 | 怎么用 |
-|---|---|---|
-| 机械设计复核 | [Codex Mechanical Engineering Skills](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills) · MIT | 检查载荷路径、装配空间、可制造性及遗漏的设计条件。只取适用的工程步骤。 |
-| 审核工程图 | [Engineering Drawing Checker](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills/blob/main/skills/engineering-drawing-checker/SKILL.md) · MIT | 对照各视图检查尺寸链、基准、公差和矛盾标注，输出待确认清单。 |
-| 识别扫描图纸 | [eDOCr2](https://github.com/asorkins/edocr2) · MIT | 在本机隔离环境提取图纸文字和尺寸候选，回看原图确认小数点、直径符号和上下偏差。模型权重另核许可。 |
-| 从二维图规划建模 | [AutoCAD Skills](https://github.com/beiming183-cloud/AutoCAD-skills) · MIT | 借鉴图层、视图、零件和装配的处理步骤。执行时重新检索 NXOpen，不能直接调用 AutoCAD 接口。 |
-| 国内机械制图 | [Mechanical Drafting GB/T](https://github.com/beiming183-cloud/AutoCAD-skills/blob/main/skills/mechanical-drafting-gbt/SKILL.md) · MIT | 辅助检查图幅、线型、投影、标注和表达习惯。按图纸指定的标准编号及版次复核。 |
-| 孔轴配合 | [ISO 286 Fits](https://github.com/chenzefeng09/iso-286-fits) · MIT | 根据公称尺寸和配合代号查支持范围内的极限偏差。仅覆盖部分基孔制组合，超范围不外推。 |
-| 螺栓、螺母等标准件 | [cq_warehouse](https://github.com/gumyr/cq_warehouse) · Apache-2.0 | 参考紧固件规格和参数关系，用 NXOpen 重建几何。CadQuery 对象不能直接当成 NX 对象。 |
-
-**可以这样交代 Agent**
-
-> 根据我提供的法兰图纸创建新的毫米制 PRT。先识别外径、厚度、中心孔、节圆和孔数，用审图 Skill 核对各视图。列出每个关键尺寸的出处，遇到矛盾或看不清的公差先问我。保存后重开，检查孔数、孔径、节圆和实体体积，附上实测值及未确认项。
-
-参阅 [Agent 选用规则](docs/EXTERNAL-SKILLS.md)。标准相关输出应注明版本和适用范围。第三方整理数据不能代替正式标准或工程签审。
-
-## 本地经验复用
-
-用 `agent.py doctor` 查看本地环境，`learn` 静态分析 Python Journal，`history` 查询历史，`export-adapter` 导出候选。录制不会自动执行。新增的 `dev_api_detail`、`dev_api_related` 辅助查声明，`dev_api_examples`、`dev_api_errors` 查询本机任务摘要。历史成功记录仍需独立复核。详见 [Journal 学习指南](docs/LEARNING.md)。
-
-
-## 设计亮点
-
-### 1. 让版本适配发生在使用者的电脑上
-
-仓库提供通信桥、工具源码、API 检索器和操作规范。用户的 Agent 可以对照本机安装，在独立副本里修复版本差异。遇到某个 Builder 的参数变化，不必等维护者为每个 NX 版本发布整套工具。
-
-### 2. 先查这台电脑上的 NXOpen，再写调用代码
-
-例如适配倒角时，先检索 `CreateChamferBuilder`，查看所属类、参数和重载，再检查本机 Python 绑定。公开版索引提供 .NET 声明与 C++ 类名线索。找不到 Python 签名时，Agent 可以用只读 Journal 反射，保留无法确认的参数供进一步验证。
-
-### 3. 根据模型在哪里，选择执行方式
-
-正在编辑、尚未保存的模型需要实时桥。独立新件和批量任务可以直接启动本机 Journal Runner。即使实时桥没有连接，后台任务仍可在 Runner 和许可可用时执行。后台读取磁盘文件无法看到当前窗口里未保存的改动。
-
-### 4. 把验收条件写进建模任务
-
-对于长方体，长宽高相乘能得到理论体积。要判断文件是否真的符合要求，还需要读取 NX 实体、复核尺寸和体积、保存并重开。固定后台示例检查实体和包围盒，需要实测体积时还要调用质量属性接口。建议让 Agent 同时交付模型、测量结果、执行日志和未完成项。
+---
 
 ## 技术路线
 
 ```mermaid
 flowchart TD
-    A["本机 Agent"] --> P["检查 Python、NX 安装与 Build"]
-    P --> C["生成并加载两个 MCP 服务"]
-    C --> K["nx_api · 探测环境与检索本机接口"]
-    C --> R["nx_runtime · 列出可用工具"]
-    K --> D["Agent 选择执行路径"]
-    R --> D
-    D -->|独立新件| B["后台任务或独立 Journal"]
-    D -->|当前工作部件| G["已加载的 Python 实时桥"]
-    B --> J["run_journal.exe"]
-    J --> N["NXOpen"]
-    G --> N
-    N --> V["按任务检查实体、尺寸与文件"]
-    V -->|验证通过| O["交付结果与实测记录"]
-    V -->|接口差异| F["在本机副本修改并复测"]
-    F --> K
+    A["用户自然语言需求"] --> B["本机 AI Agent (WorkBuddy / Codex / Claude / Cursor)"]
+    B --> C["检测本机 Python 与 UG 安装环境"]
+    C --> D["自动配置隔离环境与双 MCP 服务"]
+    D --> E["nx_api · 探测环境与检索本机 NXOpen 接口"]
+    D --> F["nx_runtime · 动态工具发现与建模调度"]
+    E --> G["Agent 自主分析与路径决策"]
+    F --> G
+    G -->|独立新件 / 批量出件| H["后台独立建模 (run_journal.exe)"]
+    G -->|当前打开的工作部件| I["当前 UG 窗口实时桥 (setimer_host.py)"]
+    H --> J["NXOpen 执行"]
+    I --> J
+    J --> K["重开零件 · 几何检查与文件验证"]
+    K -->|验证通过| L["交付 PRT / STEP 及实测记录"]
+    K -->|接口或版本差异| M["在独立副本修改代码并复测"]
+    M --> G
 ```
 
-外部 Python 运行 MCP 服务，NX 内置解释器执行建模代码。`nx_api` 负责查接口，`nx_runtime` 负责调用工具。固定后台任务由 `nx_runtime` 提交，复杂任务也可以由 Agent 审阅 Journal 后直接调用 Runner。已有任务无需先建完整 API 索引。
+- **外部 Python** 运行两个轻量 MCP 服务（`nx_api` 查接口、`nx_runtime` 调工具）；**NX 内置 Python** 执行实际建模代码。
+- **版本适配留在本地**：遇到某版本接口差异时，Agent 通过 `agent.py init / verify / activate / rollback` 在 `.local/variants/` 独立副本中修改并验证，不污染主线，也不改动 UG 安装目录。
+- 详见 [架构与代码入口](docs/architecture.md) · [本机适配规范](AGENTS.md) · [两种建模路径](docs/RUNTIME.md)。
 
-遇到版本差异时，Agent 在独立副本里探测、修改、测试，验证通过后再切换。回退代码不会撤销对零件的修改。[查看架构与代码入口](docs/architecture.md) · [本机适配步骤](AGENTS.md) · [工具目录](docs/tools.json)
+---
 
-## 使用边界与更多资料
+## 当前实测状态
 
-- 首次运行请使用可丢弃的测试件。不要覆盖唯一的生产文件。SetTimer 的跨版本稳定性、撤销和异步 STEP 导出需在目标环境验证。
-- 仓库不提供模型推理服务或 NX 许可证。索引和执行在本机完成。使用云端 Agent 时，请核对客户端的数据发送设置，避免上传客户零件、许可证和整套开发文档。
-- [两种建模路径与操作步骤](docs/RUNTIME.md) · [适配机制](docs/adaptive.md) · [API 检索说明](docs/api-reuse.md) · [项目 Skill](.agents/skills/nx-local/SKILL.md) · [发布说明](docs/RELEASE.md)
+本项目处于 **开发预览阶段**，坚持只把真机验证过的结果标为已验证（详见 [验证记录](docs/RELEASE.md)）：
+
+| 能力模块 | 状态 | 说明 |
+|---|---|---|
+| Python 隔离环境与自动配置 | ✅ 已验证 | Windows x64 + 已有 Python 3.12 实测通过；官网安装包已过摘要与签名校验 |
+| 本机 NXOpen 接口检索 (`nx_api`) | ✅ 已实现 | 支持按本机安装目录检索 .NET 声明与 C++ 类名线索 |
+| MCP 双服务 (`nx_api` + `nx_runtime`) | ✅ 已验证 | stdio 握手、工具发现与 10 项自动化测试全部通过 |
+| 后台真实建模 + PRT 重开验证 | ✅ 已验证 | 已在 **NX 1872** 实测生成长方体，重开核验实体数与包围盒一致 |
+| Agent 独立副本适配与回退机制 | ✅ 已实现 | `init / verify / activate / rollback` 及模拟回归通过 |
+| 126 项工具声明 | 🟡 部分实测 | 已收录完整目录，实际可用性由 `nx_toolbox` 按当前会话动态探测 |
+| WorkBuddy 端到端接入 | ⏳ 待实测 | 已自动生成配置，待从零完整导入并实机验证 |
+| 无 Python 全新 Windows 部署 | ⏳ 待实测 | WinGet 与官网备用安装流程待干净系统端到端验证 |
+| 更多 NX 版本兼容性 | ⏳ 欢迎共测 | 期待 NX 12 / 1926 / 2007 / 2206 / 2306 等版本用户提交 [兼容反馈](CONTRIBUTING.md) |
+
+---
+
+## 进阶能力：本地经验复用与机械工程生态
+
+### 本地经验复用（Journal 学习）
+
+使用 `agent.py doctor` 检查环境，`learn` 静态分析录制的 Python Journal，`history` 查询任务历史，`export-adapter` 导出适配器候选；`nx_api` 同时提供 `dev_api_detail`、`dev_api_related`、`dev_api_examples`、`dev_api_errors` 辅助排错。录制内容不会自动执行，详见 [Journal 学习指南](docs/LEARNING.md)。
+
+<details>
+<summary>可选外部资源：机械读图、国标制图、ISO 公差与标准件（7 项外部项目，未随仓安装）</summary>
+
+基础建模无需下表外部项目；遇到工程图审查、扫描图识别、公差配合或标准件选型时，可按 [Agent 选用规则](docs/EXTERNAL-SKILLS.md) 引导 Agent 组合使用。以下为外部开源链接，**未随本仓库安装，也未验证与 NX 的直接互操作性**：
+
+| 任务 | 开源项目 / Skill | 使用方式 |
+|---|---|---|
+| 机械设计复核 | [Codex Mechanical Engineering Skills](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills) · MIT | 检查载荷路径、装配空间、可制造性与遗漏条件 |
+| 审核工程图 | [Engineering Drawing Checker](https://github.com/aa15107688191-collab/codex-mechanical-engineering-skills/blob/main/skills/engineering-drawing-checker/SKILL.md) · MIT | 对照各视图核查尺寸链、基准、公差与矛盾标注 |
+| 识别扫描图纸 | [eDOCr2](https://github.com/asorkins/edocr2) · MIT | 在本地隔离环境提取图纸文字与尺寸候选，需人工回看确认 |
+| 二维图建模规划 | [AutoCAD Skills](https://github.com/beiming183-cloud/AutoCAD-skills) · MIT | 借鉴图层、视图与零件拆解流程，执行时重新检索 NXOpen |
+| 国内机械制图 | [Mechanical Drafting GB/T](https://github.com/beiming183-cloud/AutoCAD-skills/blob/main/skills/mechanical-drafting-gbt/SKILL.md) · MIT | 辅助核对图幅、线型、投影与标注习惯 |
+| 孔轴配合 | [ISO 286 Fits](https://github.com/chenzefeng09/iso-286-fits) · MIT | 按公称尺寸与配合代号查询支持范围内的极限偏差 |
+| 标准紧固件 | [cq_warehouse](https://github.com/gumyr/cq_warehouse) · Apache-2.0 | 参考螺栓/螺母规格参数，再用 NXOpen 重建实体 |
+
+</details>
+
+---
+
+## 使用边界与文档导航
+
+- **测试件优先**：首次运行请使用可丢弃的测试零件，不要覆盖唯一生产文件。
+- **隐私与许可**：本仓库不提供大模型推理服务或 Siemens NX 许可证，索引与执行均在本机完成。使用云端 Agent 时，请避免上传客户图纸、许可证信息或整套开发文档。
+- **更多文档**：[Agent 配置指南](docs/AGENT-SETUP.md) · [手动安装](docs/SETUP.md) · [运行指南](docs/RUNTIME.md) · [适配机制](docs/adaptive.md) · [API 检索](docs/api-reuse.md) · [项目 Skill](.agents/skills/nx-local/SKILL.md) · [验证记录](docs/RELEASE.md)
 
 ## 许可与来源
 
-完整项目沿用[原基线](BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。仓库初始化时的 [MIT 文本](LICENSE)仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件请查阅[第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 和开发文档由用户自行提供。
+完整项目沿用 [原基线](BASELINE.md) 的 [GPL-3.0](LICENSE-GPL-3.0) 协议。仓库初始化时的 [MIT 文本](LICENSE) 仅适用于权利人以 MIT 授权的独立部分，不覆盖整个工具箱或第三方代码。各组件来源与许可见 [第三方声明](THIRD_PARTY_NOTICES.md)。Siemens NX 与开发文档由用户自行提供。
