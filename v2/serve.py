@@ -28,7 +28,31 @@ def create(role, root, db):
         def dev_api_search(query: str, limit: int = 8) -> dict[str, object]:
             """Find documentation candidates; not evidence for Python bindings."""
             return index.search(query, limit)
-    elif role == "runtime":
+
+        @server.tool()
+        def dev_api_detail(qualified_name: str) -> dict[str, object]:
+            """Exact qualified member or type and up to 25 overloads. Returns IDs only."""
+            return index.search(qualified_name, 25, "detail")
+
+        @server.tool()
+        def dev_api_related(qualified_name: str) -> dict[str, object]:
+            """Other .NET IDs in the same parent scope, including the requested member."""
+            return index.search(qualified_name, 25, "related")
+    elif role == "model":
+        from box_journal import prepare_box
+
+        @server.tool()
+        def prepare_test_box(
+            length: float, width: float, height: float
+        ) -> dict[str, object]:
+            """Stage one block in mm for manual approval in NX. Does not execute or save."""
+            return prepare_box(length, width, height)
+    elif role == "plan":
+        from planning import nx_roller_conveyor_plan, nx_sorting_cycle_plan
+
+        server.add_tool(nx_sorting_cycle_plan)
+        server.add_tool(nx_roller_conveyor_plan)
+    elif role in ("runtime", "inspect"):
 
         def read(name):
             try:
@@ -40,6 +64,31 @@ def create(role, root, db):
             if "error" in reply:
                 raise RuntimeError("NX read failed: " + reply["error"])
             return reply["result"]
+
+        if role == "inspect":
+            from nxak2_journal import INSPECT
+
+            def register(name):
+                def inspect_work_part() -> dict[str, object]:
+                    return read(name)
+
+                server.add_tool(
+                    inspect_work_part,
+                    name=name,
+                    description=(
+                        "Probe current work part collections only."
+                        if name in ("nx_toolbox", "nx_capabilities")
+                        else "Count warnings and errors for first 50 features. Null means unknown."
+                        if name == "nx_feature_health"
+                        else "Read up to 50 "
+                        + name.removeprefix("nx_list_")
+                        + " with names and session tags."
+                    ),
+                )
+
+            for name in INSPECT:
+                register(name)
+            return server
 
         @server.tool()
         def nx_status() -> dict[str, object]:
@@ -57,7 +106,7 @@ def create(role, root, db):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("role", choices=["api", "runtime"])
+    parser.add_argument("role", choices=["api", "runtime", "inspect", "plan", "model"])
     parser.add_argument("--root", type=Path)
     parser.add_argument(
         "--db", type=Path, default=Path.home() / ".nxak-v2" / "docs.sqlite"

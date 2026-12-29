@@ -1,0 +1,147 @@
+# V1 → V2 迁移清单
+
+基准为 main 的 a67a3b1。逐项登记 [运行时目录](../docs/tools.json) 中的 126 个声明，另列 [文档服务](../src/api_service.py) 的 7 个入口。声明只表示工具存在于目录，不保证 V1 或 V2 能在指定 NX 版本执行。
+
+同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 nx_part_info 与 prepare_test_box，后者只准备尺寸，不能替代 nx_box 或后台任务。
+
+| V1 工具 | 类别 | V1 输入参数 | V2 覆盖 |
+|---|---|---|---|
+| `nx_toolbox` | 会话 | 无 | inspect · 仅探测集合 |
+| `nx_status` | 会话 | 无 | runtime · 模拟，缺版本信息 |
+| `nx_create_part` | 文件 | path, units | 待迁移 |
+| `nx_open_part` | 文件 | path | 待迁移 |
+| `nx_save_part` | 文件 | 无 | 待迁移 |
+| `nx_close_part` | 文件 | save | 待迁移 |
+| `nx_export_step` | 文件 | path | 待迁移 |
+| `nx_list_sketches` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
+| `nx_list_bodies` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
+| `nx_list_features` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
+| `nx_list_edges` | 模型查询 | body_id | 待迁移 |
+| `nx_list_faces` | 模型查询 | body_id | 待迁移 |
+| `nx_create_sketch` | 草图 | plane, name | 待迁移 |
+| `nx_sketch_line` | 草图 | sketch_id, start, end | 待迁移 |
+| `nx_sketch_rectangle` | 草图 | sketch_id, corner1, corner2 | 待迁移 |
+| `nx_sketch_circle` | 草图 | sketch_id, center, diameter | 待迁移 |
+| `nx_sketch_arc` | 草图 | sketch_id, center, radius, start_angle, end_angle | 待迁移 |
+| `nx_finish_sketch` | 草图 | sketch_id | 待迁移 |
+| `nx_extrude` | 实体建模 | sketch_id, distance, reverse, start_offset, operation, target_body_id | 待迁移 |
+| `nx_hole` | 实体建模 | body_id, center, diameter, depth, start_offset | 待迁移 |
+| `nx_counterbore_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, counterbore_diameter, counterbore_depth, start_offset | 待迁移 |
+| `nx_countersink_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, countersink_diameter, countersink_angle, start_offset | 待迁移 |
+| `nx_shell` | 实体建模 | body_id, thickness, remove_face_index, inward | 待迁移 |
+| `nx_edge_blend` | 实体建模 | body_id, radius, edge_indices | 待迁移 |
+| `nx_chamfer` | 实体建模 | body_id, offset, edge_indices | 待迁移 |
+| `nx_unite` | 实体建模 | target_body_id, tool_body_ids | 待迁移 |
+| `nx_revolve` | 实体建模 | sketch_id, axis_start, axis_end, angle, reverse | 待迁移 |
+| `nx_mirror` | 实体建模 | body_id, plane, offset | 待迁移 |
+| `nx_linear_pattern` | 实体建模 | body_id, direction, count, spacing, reverse | 待迁移 |
+| `nx_circular_pattern` | 实体建模 | body_id, axis, center, count, angle, reverse | 待迁移 |
+| `nx_undo` | 会话 | 无 | 待迁移 |
+| `nx_fit_view` | 会话 | 无 | 待迁移 |
+| `nx_release` | 会话 | 无 | 待迁移 |
+| `nx_create_drawing_sheet` | 工程图 | name, size, projection, scale, model_view | 待迁移 |
+| `nx_create_projected_view` | 工程图 | x, y, parent_view_id, name | 待迁移 |
+| `nx_list_drawing_sheets` | 工程图 | 无 | inspect · 模拟，最多 50 项 |
+| `nx_list_drafting_views` | 工程图 | 无 | 待迁移 |
+| `nx_list_dimensions` | 工程图 | 无 | 待迁移 |
+| `nx_list_annotations` | 工程图 | 无 | 待迁移 |
+| `nx_create_radius_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, dim_name | 待迁移 |
+| `nx_delete_annotation` | 工程图 | annotation_id | 待迁移 |
+| `nx_export_pdf` | 工程图 | path, sheet_name | 待迁移 |
+| `nx_create_roughness` | 工程图 | pos_x, pos_y, value | 待迁移 |
+| `nx_create_title_block` | 工程图 | pos_x, pos_y | 待迁移 |
+| `nx_set_attribute` | 属性 | name, value | 待迁移 |
+| `nx_list_attributes` | 属性 | 无 | 待迁移 |
+| `nx_measure_distance` | 测量 | body_id, edge_index_1, edge_index_2 | 待迁移 |
+| `nx_create_note` | 工程图 | text, pos_x, pos_y | 待迁移 |
+| `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | 待迁移 |
+| `nx_update_views` | 工程图 | 无 | 待迁移 |
+| `nx_create_dimension` | 工程图 | view_id, body_id, first_edge_index, second_edge_index, pos_x, pos_y, measurement, upper_tolerance, lower_tolerance, dim_name | 待迁移 |
+| `nx_script_execute` | 执行与后台任务 | code, run_id, expected_work_part_tag | 待迁移 |
+| `nx_script_report` | 执行与后台任务 | run_id | 待迁移 |
+| `nx_background_submit` | 执行与后台任务 | length, width, height | 待迁移 |
+| `nx_background_status` | 执行与后台任务 | task_id | 待迁移 |
+| `nx_background_result` | 执行与后台任务 | task_id | 待迁移 |
+| `nx_gui_observe` | 界面 | 无 | 待迁移 |
+| `nx_gui_observe_pywinauto` | 界面 | 无 | 待迁移 |
+| `nx_gui_cancel_open_dialog` | 界面 | 无 | 待迁移 |
+| `nx_feature_health` | 模型检查 | 无 | inspect · 模拟，仅计数和抑制状态 |
+| `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | 待迁移 |
+| `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | 待迁移 |
+| `nx_set_color` | 显示 | color, body_id, all_bodies, all_faces | 待迁移 |
+| `nx_motion_setup` | 运动仿真 | 无 | 待迁移 |
+| `nx_motion_link` | 运动仿真 | bodies, fixed, name, all_bodies | 待迁移 |
+| `nx_motion_joint` | 运动仿真 | joint_type, link1, link2, origin, axis | 待迁移 |
+| `nx_motion_driver` | 运动仿真 | joint, value, name | 待迁移 |
+| `nx_motion_solve` | 运动仿真 | steps, solution_type, analysis_type | 待迁移 |
+| `nx_motion_status` | 运动仿真 | 无 | 待迁移 |
+| `nx_motion_preflight` | 运动仿真 | 无 | 待迁移 |
+| `nx_sorting_cycle_plan` | 输送计算 | belt_speed_mm_s, package_length_mm, gap_mm, sensor_distance_mm, stroke_mm, extend_speed_mm_s, return_speed_mm_s, latency_s, hold_s, package_count | plan · 理想计算 |
+| `nx_roller_conveyor_plan` | 输送计算 | roller_diameter_mm, surface_speed_mm_s, duration_s, reduction_ratio, transmission, sample_count | plan · 理想计算 |
+| `nx_set_face_color` | 显示 | color, face_tags | 待迁移 |
+| `nx_capabilities` | 会话与结构 | 无 | inspect · 仅探测集合 |
+| `nx_tree` | 会话与结构 | max_depth | 待迁移 |
+| `nx_datum_plane` | 几何与参数 | origin, normal | 待迁移 |
+| `nx_trim` | 几何与参数 | body_tag, tool_tag, keep | 待迁移 |
+| `nx_min_distance` | 几何与参数 | tag1, tag2 | 待迁移 |
+| `nx_interference` | 几何与参数 | tag1, tag2 | 待迁移 |
+| `nx_delete_face` | 几何与参数 | face_tags, heal | 待迁移 |
+| `nx_move_face` | 几何与参数 | face_tags, from_point, to_point | 待迁移 |
+| `nx_mirror_body` | 几何与参数 | body_tag, plane_tag, plane_origin, plane_normal | 待迁移 |
+| `nx_helix` | 几何与参数 | pitch, diameter, turns | 待迁移 |
+| `nx_expressions` | 几何与参数 | action, name, value | 待迁移 |
+| `nx_delete_body` | 几何与参数 | body_tags | 待迁移 |
+| `nx_gui_script` | 执行 | code | 待迁移 |
+| `nx_sketch_new` | 草图 | 无 | 待迁移 |
+| `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | 待迁移 |
+| `nx_sketch_add_arc` | 草图 | cx, cy, radius, start_deg, end_deg, sketch | 待迁移 |
+| `nx_sketch_add_circle` | 草图 | cx, cy, radius, sketch | 待迁移 |
+| `nx_sketch_add_constraint` | 草图 | kind, ref1, ref2, help_point, sketch | 待迁移 |
+| `nx_sketch_add_dimension` | 草图 | kind, ref1, ref2, value, at, sketch | 待迁移 |
+| `nx_sketch_status` | 草图 | sketch | 待迁移 |
+| `nx_sketch_solve` | 草图 | sketch | 待迁移 |
+| `nx_sketch_close` | 草图 | sketch | 待迁移 |
+| `nx_batch` | 批处理与扩展建模 | ops, stop_on_error | 待迁移 |
+| `nx_boolean` | 批处理与扩展建模 | target, tool, operation | 待迁移 |
+| `nx_box` | 批处理与扩展建模 | l, w, h, origin, center, operation, target | 待迁移 · 已有手动长方体实验 |
+| `nx_legacy_chamfer` | 批处理与扩展建模 | edges, offset | 待迁移 |
+| `nx_cone` | 批处理与扩展建模 | d1, d2, h, origin, dir, operation, target | 待迁移 |
+| `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | 待迁移 |
+| `nx_edges` | 批处理与扩展建模 | body, limit | 待迁移 |
+| `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | 待迁移 |
+| `nx_export` | 批处理与扩展建模 | filename, format | 待迁移 |
+| `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | 待迁移 |
+| `nx_fillet` | 批处理与扩展建模 | edges, r | 待迁移 |
+| `nx_legacy_hole` | 批处理与扩展建模 | d, depth, origin, dir, type, cb_d, cb_depth, cs_d, cs_angle, through_length, target | 待迁移 |
+| `nx_import` | 批处理与扩展建模 | path, save_to, overwrite, fit | 待迁移 |
+| `nx_inspect` | 批处理与扩展建模 | 无 | 待迁移 |
+| `nx_loft` | 批处理与扩展建模 | profiles, body, arc_segments, ellipse_segments, operation, target | 待迁移 |
+| `nx_measure` | 批处理与扩展建模 | tags | 待迁移 |
+| `nx_new_part` | 批处理与扩展建模 | label | 待迁移 |
+| `nx_legacy_open_part` | 批处理与扩展建模 | filename | 待迁移 |
+| `nx_params` | 批处理与扩展建模 | feature | 待迁移 |
+| `nx_pattern` | 批处理与扩展建模 | count, shape, type, operation, target, center, axis, angle, start_angle, step | 待迁移 |
+| `nx_legacy_revolve` | 批处理与扩展建模 | points, axis_point, axis_dir, angle, operation, target | 待迁移 |
+| `nx_save` | 批处理与扩展建模 | filename, overwrite | 待迁移 |
+| `nx_set_param` | 批处理与扩展建模 | feature, values, origin, dir | 待迁移 |
+| `nx_shaft` | 批处理与扩展建模 | segments, axis_point, operation, target | 待迁移 |
+| `nx_legacy_shell` | 批处理与扩展建模 | thickness, body, remove, tolerance | 待迁移 |
+| `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | 待迁移 |
+| `nx_thicken` | 批处理与扩展建模 | thickness, body, faces, reverse, tolerance | 待迁移 |
+| `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | 待迁移 |
+| `nx_legacy_undo` | 批处理与扩展建模 | count | 待迁移 |
+| `nx_view` | 批处理与扩展建模 | action, orient, fit, fraction, scale | 待迁移 |
+| `nx_vpulley` | 批处理与扩展建模 | pitch_d, bore, grooves, angle, hub_d, hub_w, key_w, key_h, light_holes, light_d, light_r, filename | 待迁移 |
+| `dev_environment` | 文档 | 无 | api · 指定根目录 |
+| `dev_api_index` | 文档 | installation_id | api · 启动时选目录 |
+| `dev_api_search` | 文档 | installation_id, query, limit | api · 按名称检索 |
+| `dev_api_examples` | 文档 | query | 待迁移 |
+| `dev_api_errors` | 文档 | query | 待迁移 |
+| `dev_api_detail` | 文档 | installation_id, qualified_name | api · 仅成员标识及重载 |
+| `dev_api_related` | 文档 | installation_id, qualified_name | api · 同一父级范围 |
+
+## 工具之外的迁移范围
+
+- 独立核对安装检测、Journal 学习、历史记录、适配器导出与启动器。
+- 保留 V1 专业技能、知识库和外部 MCP 管理器，V2 尚未接入。
+- 后续先校验工作部件、单位、对象身份和撤销，再逐项接入草图、拉伸、孔、布尔运算与导出。脚本执行、后台任务和界面操作单独评估权限。

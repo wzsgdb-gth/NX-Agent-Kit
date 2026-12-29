@@ -2,11 +2,62 @@
 
 from pathlib import Path
 
+LISTS = {
+    "nx_list_bodies": ("Bodies", "body"),
+    "nx_list_sketches": ("Sketches", "sketch"),
+    "nx_list_features": ("Features", "feature"),
+    "nx_list_drawing_sheets": ("DrawingSheets", "sheet"),
+}
+INSPECT = (*LISTS, "nx_feature_health", "nx_toolbox", "nx_capabilities")
+
 
 def inspect_session(session, method):
-    if method not in ("nx_status", "nx_part_info"):
+    if method not in ("nx_status", "nx_part_info", *INSPECT):
         raise ValueError("unknown read operation")
     part = session.Parts.Work
+    if method in ("nx_toolbox", "nx_capabilities"):
+        checks = {
+            tool: part is not None and hasattr(part, attr)
+            for tool, (attr, _) in LISTS.items()
+        }
+        checks["nx_feature_health"] = checks["nx_list_features"]
+        return {
+            "work_part": part is not None,
+            "collections_present": checks,
+            "execution_verified": False,
+        }
+    if method in LISTS or method == "nx_feature_health":
+        if part is None:
+            raise RuntimeError("no work part")
+        attr, kind = LISTS.get(method, ("Features", "feature"))
+        rows = []
+        for index, obj in enumerate(getattr(part, attr)):
+            if index >= 50:
+                break
+            row = {
+                "id": str(obj.Tag),
+                "kind": kind,
+                "part_id": str(part.Tag),
+                "name": "".join(
+                    c for c in str(getattr(obj, "Name", "") or "") if c.isprintable()
+                )[:32],
+            }
+            if method == "nx_feature_health":
+                for field, member in (
+                    ("errors", "GetFeatureErrorMessages"),
+                    ("warnings", "GetFeatureWarningMessages"),
+                ):
+                    fn = getattr(obj, member, None)
+                    row[field] = len(fn()) if callable(fn) else None
+                row["suppressed"] = getattr(obj, "Suppressed", None)
+            rows.append(row)
+        else:
+            return {"status": "success", "objects": rows, "message": ""}
+        return {
+            "status": "partial",
+            "objects": rows,
+            "message": "First 50 only. Inspect remaining objects in NX.",
+        }
     out = {"connected": True, "work_part": part is not None}
     if method == "nx_part_info" and part is not None:
         out["body_count"] = sum(1 for _ in part.Bodies)

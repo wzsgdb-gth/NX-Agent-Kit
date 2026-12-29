@@ -140,7 +140,13 @@ class Core(unittest.TestCase):
             async with self.client("api") as client:
                 self.assertEqual(
                     {t.name for t in (await client.list_tools()).tools},
-                    {"dev_environment", "dev_api_index", "dev_api_search"},
+                    {
+                        "dev_environment",
+                        "dev_api_index",
+                        "dev_api_search",
+                        "dev_api_detail",
+                        "dev_api_related",
+                    },
                 )
                 self.assertTrue((await client.call_tool("nx_status", {})).isError)
                 self.assertFalse(
@@ -154,6 +160,15 @@ class Core(unittest.TestCase):
                 )
                 result = await client.call_tool("dev_api_search", {"query": "add"})
                 self.assertEqual(len(result.structuredContent["matches"]), 2)
+                for name in ("dev_api_detail", "dev_api_related"):
+                    reply = await client.call_tool(
+                        name, {"qualified_name": "M:Demo.Add(Int32)"}
+                    )
+                    self.assertEqual(len(reply.structuredContent["matches"]), 2)
+                missing = await client.call_tool(
+                    "dev_api_detail", {"qualified_name": "Ad"}
+                )
+                self.assertEqual(missing.structuredContent["matches"], [])
 
         asyncio.run(run())
 
@@ -229,5 +244,73 @@ class Core(unittest.TestCase):
 
                 await asyncio.gather(check(client, self.live, 2), start())
                 self.assertFalse(self.live.exists())
+
+        asyncio.run(run())
+
+    def test_inspect_stdio(self):
+        from nxak2_journal import INSPECT
+
+        async def run():
+            async with self.client("inspect") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools}, set(INSPECT)
+                )
+                part = self.session.Parts.Work
+                part.Tag = 1
+                part.Bodies = part.Features = part.Sketches = part.DrawingSheets = [
+                    NS(Tag=5, Name="test", GetFeatureErrorMessages=lambda: ["failed"])
+                ]
+                stop = threading.Event()
+                worker = threading.Thread(
+                    target=channel.host,
+                    args=(
+                        self.live,
+                        lambda name: inspect_session(self.session, name),
+                        10,
+                        stop,
+                    ),
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    for _ in range(100):
+                        if self.live.exists() and self.live.stat().st_size:
+                            break
+                        await asyncio.sleep(0.02)
+                    for name in INSPECT:
+                        result = await client.call_tool(name, {})
+                        self.assertFalse(result.isError, name)
+                        if name == "nx_feature_health":
+                            row = result.structuredContent["objects"][0]
+                            self.assertEqual(row["errors"], 1)
+                            self.assertIsNone(row["warnings"])
+                finally:
+                    stop.set()
+                    worker.join(2)
+
+        asyncio.run(run())
+
+    def test_model_stdio(self):
+        async def run():
+            async with self.client("model") as client:
+                args = {"length": 100, "width": 60, "height": 20}
+                result = await client.call_tool("prepare_test_box", args)
+                self.assertFalse(result.structuredContent["model_modified"])
+                self.assertTrue(
+                    (await client.call_tool("prepare_test_box", args)).isError
+                )
+                self.assertTrue(self.live.with_name("pending-box.json").exists())
+
+        asyncio.run(run())
+
+    def test_plan_stdio(self):
+        async def run():
+            async with self.client("plan") as client:
+                result = await client.call_tool("nx_roller_conveyor_plan", {})
+                self.assertEqual(
+                    result.structuredContent["trajectory"][-1]["x_mm"], 1000
+                )
+                result = await client.call_tool("nx_sorting_cycle_plan", {})
+                self.assertTrue(result.structuredContent["feasible"])
 
         asyncio.run(run())

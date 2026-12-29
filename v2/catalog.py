@@ -98,7 +98,7 @@ class Catalog:
         finally:
             con.close()
 
-    def search(self, query, limit=8):
+    def search(self, query, limit=8, mode="contains"):
         term = query.strip()
         if not 1 <= len(term) <= 200 or not 1 <= limit <= 25:
             raise ValueError("expected 1..200 characters and limit 1..25")
@@ -112,8 +112,25 @@ class Catalog:
                 self.root
             ):
                 raise ValueError("installation changed; rebuild index")
+            if mode == "contains":
+                predicate = "instr(lower(name),lower(?))>0"
+            else:
+                term = term.split("(", 1)[0]
+                if term[1:2] == ":":
+                    term = term[2:]
+                if not term:
+                    raise ValueError("missing symbol")
+                if mode == "related":
+                    term = term.rpartition(".")[0] or term
+                    predicate = "instr(substr(name,3),? || '.')=1"
+                elif mode == "detail":
+                    predicate = "(CASE WHEN kind='dotnet-member' THEN substr(name,3,instr(name || '(', '(')-3) ELSE name END)=?"
+                else:
+                    raise ValueError("invalid lookup")
             rows = con.execute(
-                "SELECT name,kind,source FROM symbols WHERE instr(lower(name),lower(?))>0 ORDER BY length(name),name,source LIMIT ?",
+                "SELECT name,kind,source FROM symbols WHERE "
+                + predicate
+                + " ORDER BY length(name),name,source LIMIT ?",
                 (term, limit),
             )
             return {"matches": [dict(row) for row in rows], "python_verified": False}
