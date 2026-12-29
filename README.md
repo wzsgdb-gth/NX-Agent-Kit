@@ -203,6 +203,16 @@ flowchart TD
 | [FreeCAD MCP](https://github.com/neka-nat/freecad-mcp) | 连接本机 FreeCAD，需另配 FreeCAD 端组件 |
 | [EngGate](https://github.com/TKSBG/EngGate) | Windows x64 下按需启动本地 stdio MCP 服务 |
 
+### 仅下载上游源码（可选）
+
+在仓库根目录运行以下命令，按需任选一行。脚本只下载 [清单](tools/external-sources/sources.json) 指定提交的源码 ZIP 到 `.local/external-sources/`，不解压、不安装、不执行。已缓存的归档会跳过。下载失败后可重跑；如缓存损坏，请先移走对应 ZIP。
+
+~~~powershell
+python tools/external-sources/fetch.py --list
+python tools/external-sources/fetch.py --repo TKSBG/DimSift
+python tools/external-sources/fetch.py --all
+~~~
+
 ### 复制给本机 Agent 的改编提示词
 
 ~~~text
@@ -211,11 +221,11 @@ flowchart TD
 目标功能：[例如检查轴套工程图是否遗漏孔位尺寸]
 
 先读 NX-Agent-Kit 的 AGENTS.md 和 docs/EXTERNAL-SKILLS.md，检查本机 NX 版本、Python 和 Agent 配置。
-只下载我指定的项目到独立本地目录。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
+先读 tools/external-sources/AGENT.md。优先从 .local/external-sources/ 选用指定版本，缺失时只下载我指定的项目。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
 如果是 Skill，只改编目标功能需要的内容。涉及 NX 操作时，查本机 NXOpen 文档并验证实际接口。
 如果是 MCP，按上游说明隔离安装，备份后合并客户端配置，保留已有服务。涉及外传数据、付费或提权时先问我。
 不要修改 NX 安装目录、原始项目代码或生产零件，不要推送到远程仓库。
-用样例或测试副本验证目标功能，列出实际结果、未验证项、使用示例和撤销步骤。遇到不兼容请说明原因。
+用样例或测试副本验证目标功能，列出实际结果、未验证项、使用示例和撤销步骤。遇到不兼容时主动排查，在独立副本中修复并按授权复测，失败时恢复配置并说明原因。
 ~~~
 
 <details>
