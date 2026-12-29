@@ -63,3 +63,25 @@ class Launcher(TestCase):
         self.cli("retire")
         self.assertFalse(self.env.exists())
         self.assertTrue(next(self.root.glob(".venv.retired-*")).is_dir())
+
+    def test_manager_requires_local_venv(self):
+        with self.assertRaisesRegex(ValueError, "install V2"):
+            self.cli("manager")
+        self.run.assert_not_called()
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        self.cli("manager")
+        self.run.assert_called_once_with([self.python, self.root / "manager.py"])
+
+    def test_windows_menu(self):
+        text = (
+            Path(bootstrap.__file__)
+            .with_name("Start-V2.cmd")
+            .read_text(encoding="ascii")
+        )
+        self.assertIn("choice /c 123456Q", text)
+        self.assertIn(
+            "if errorlevel 7 goto end\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
+            text,
+        )
+        self.assertIn(":manager\npy -3.12 -I bootstrap.py manager\ngoto done", text)

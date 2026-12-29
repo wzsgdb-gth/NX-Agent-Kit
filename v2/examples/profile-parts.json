@@ -1,0 +1,32 @@
+[
+  {
+    "shape": "plate",
+    "params": {
+      "l": 100, "w": 60, "h": 20,
+      "holes": [[12,12,8], [88,12,8], [88,48,8], [12,48,8]]
+    }
+  },
+  {
+    "shape": "extrude",
+    "params": {
+      "vertices": [[0,0], [80,0], [60,40], [20,40]],
+      "holes": [[40,20,10]],
+      "distance": 15
+    }
+  },
+  {
+    "shape": "revolve",
+    "params": {
+      "vertices": [[0,10], [30,10], [30,20], [0,20]],
+      "axis_start": [0,0], "axis_end": [30,0], "angle": 360
+    }
+  },
+  {
+    "shape": "arc_extrude",
+    "params": {
+      "center": [0,0], "radius": 30,
+      "start_deg": 0, "end_deg": 90, "closure": "sector",
+      "distance": 12
+    }
+  }
+]

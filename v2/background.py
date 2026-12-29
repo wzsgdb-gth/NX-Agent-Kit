@@ -163,11 +163,22 @@ def register(server, root):
         width: StrictFloat | None = None,
         height: StrictFloat | None = None,
         shape: Literal[
-            "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley", "flange"
+            "box",
+            "sphere",
+            "cylinder",
+            "cone",
+            "shaft",
+            "tube",
+            "vpulley",
+            "flange",
+            "plate",
+            "extrude",
+            "revolve",
+            "arc_extrude",
         ] = "box",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin."""
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")

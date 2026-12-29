@@ -7,9 +7,11 @@ echo 2. Install or repair V2 dependencies
 echo 3. Generate verified MCP profile
 echo 4. Run offline tests
 echo 5. Retire managed environment
+echo 6. Open the V2 desktop manager
 echo Q. Exit
-choice /c 12345Q /n /m "Select: "
-if errorlevel 6 goto end
+choice /c 123456Q /n /m "Select: "
+if errorlevel 7 goto end
+if errorlevel 6 goto manager
 if errorlevel 5 goto retire
 if errorlevel 4 goto test
 if errorlevel 3 goto profile
@@ -27,6 +29,9 @@ py -3.12 -I bootstrap.py profile
 goto done
 :test
 py -3.12 -I bootstrap.py test
+goto done
+:manager
+py -3.12 -I bootstrap.py manager
 goto done
 :retire
 choice /c YN /n /m "Move the managed V2 environment aside? [Y/N] "

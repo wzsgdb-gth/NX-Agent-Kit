@@ -28,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
-        choices=("check", "install", "profile", "test", "retire"),
+        choices=("check", "install", "profile", "test", "retire", "manager"),
         nargs="?",
         default="check",
     )
@@ -95,6 +95,13 @@ def main():
             "V2 installed. Run profile to generate a verified configuration.",
             flush=True,
         )
+    if args.action == "manager":
+        if not python.is_file():
+            raise ValueError("install V2 first (menu option 2)")
+        if args.root:
+            parser.error("select the installation in the manager")
+        run([python, HERE / "manager.py"])
+        return
     if args.action == "test":
         if not python.is_file():
             raise ValueError("install V2 first")

@@ -49,6 +49,93 @@ def digest(data):
     return hashlib.sha256(encoded).hexdigest()
 
 
+PROFILES = ("extrude", "revolve", "plate", "arc_extrude")
+journal = _load("task_journal")
+
+
+def xy(pair):
+    if not isinstance(pair, list) or len(pair) != 2:
+        raise ValueError("use [x,y] in mm")
+    return {"x": journal.number(pair[0]), "y": journal.number(pair[1])}
+
+
+def outlines(points, holes):
+    if not isinstance(points, list) or not 3 <= len(points) <= 64:
+        raise ValueError(
+            "use 3..64 ordered vertices, without repeating the first point"
+        )
+    if not isinstance(holes, list) or len(holes) > 32:
+        raise ValueError("use 0..32 through holes")
+    vertices = [xy(p) for p in points]
+    lines = [[p, vertices[(i + 1) % len(vertices)]] for i, p in enumerate(vertices)]
+    circles = []
+    for hole in holes:
+        if not isinstance(hole, list) or len(hole) != 3:
+            raise ValueError("use [x,y,diameter] for holes")
+        circles.append([xy(hole[:2]), journal.number(hole[2], 0.02)])
+    edges, rings = journal.profile(lines, circles)
+    # Reject nearly collinear neighboring edges before sending them to NX.
+    if any(journal.gap(a, edges[i - 1][0], b) < 0.01 for i, (a, b) in enumerate(edges)):
+        raise ValueError("profile corner below minimum clearance")
+    base = edges[0][0]
+    area = math.fsum(abs(journal.cross(base, a, b)) / 2 for a, b in edges[1:-1])
+    area -= math.pi * math.fsum(r * r for _, r in rings)
+    return lines, circles, area
+
+
+def profile_recipe(kind, p):
+    if kind == "plate":
+        production.fields(p, "l w h holes")
+        length, width = production.positive(p["l"]), production.positive(p["w"])
+        p = {
+            "vertices": [[0, 0], [length, 0], [length, width], [0, width]],
+            "holes": p["holes"],
+            "distance": p["h"],
+        }
+        kind = "extrude"
+    if kind == "revolve":
+        args = {"reverse": False, **p}
+        production.fields(args, "vertices axis_start axis_end angle reverse")
+        lines, _, _ = outlines(args["vertices"], [])
+        job = {
+            "op": "revolve",
+            "lines": lines,
+            "circles": [],
+            "axis_start": xy(args["axis_start"]),
+            "axis_end": xy(args["axis_end"]),
+            "angle": args["angle"],
+            "reverse": args["reverse"],
+        }
+        expected = journal.revolution(job)[2]
+    else:
+        args = {"offset": 0, "reverse": False, **p}
+        job = {
+            "op": "extrude",
+            "offset": args["offset"],
+            "reverse": args["reverse"],
+            "distance": args.get("distance"),
+        }
+        if kind == "extrude":
+            args.setdefault("holes", [])
+            production.fields(args, "vertices holes distance offset reverse")
+            job["lines"], job["circles"], area = outlines(
+                args["vertices"], args["holes"]
+            )
+        else:
+            production.fields(
+                args, "center radius start_deg end_deg closure distance offset reverse"
+            )
+            arc = {k: args[k] for k in ("radius", "start_deg", "end_deg", "closure")}
+            arc["center"] = xy(args["center"])
+            job["arc"] = arc
+            area = journal.arc_profile(arc)[-1]
+        journal.validate(job)
+        expected = area * job["distance"]
+    if not math.isfinite(expected) or expected <= 0:
+        raise ValueError("invalid profile volume")
+    return job, [], expected
+
+
 def recipe(data):
     """Return one creation job, optional through cuts, and expected volume in mm³."""
     if not isinstance(data, dict):
@@ -60,6 +147,8 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if k in PROFILES:
+        return profile_recipe(k, p)
     cuts = []
     origin = [0.0, 0.0, 0.0]
     if k == "flange":
@@ -118,7 +207,11 @@ def execute(nx, session, data):
     job, cuts, expected = recipe(data)
     if job is None:
         raise ValueError("use the original block builder")
-    production.apply(ops, nx, session, job)
+    if job["op"] in ("extrude", "revolve"):
+        journal.check_part(nx, session, job)
+        journal.solid(nx, session.Parts.Work, job)
+    else:
+        production.apply(ops, nx, session, job)
     report = ops.inspect(nx, session, "nx_measure")
     for cut in cuts:
         if len(report["bodies"]) != 1:
