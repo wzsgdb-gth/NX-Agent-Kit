@@ -180,11 +180,19 @@ flowchart TD
 
 ## 外部扩展与本机改编
 
-用户可自行选择、组合、改编、替换或停用 Skills 和第三方 MCP，也可以交给本机 Agent 整理、诊断和修复。改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求配置加载。底层框架保持不变。
+项目按三类管理，用户可以自行调整后两类，也可以交给本机 Agent 整理和排错。
+
+| 类别 | 内容与调整范围 |
+|---|---|
+| 核心框架 | 内置 MCP 服务、NX 通信桥、接口契约和权限检查。适配扩展时保持不变。 |
+| Skills（含本地专业知识库） | 按任务组织操作流程、专业经验和参考资料。例如，公差配合 Skill 写明选型步骤，并引用本机的公差表。 |
+| 第三方 MCP 工具 | 按需接入、配置、替换或停用外部服务，例如尺寸链计算、STEP 检查和标准件检索。 |
+
+改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求加载。已有知识库可以直接引用本地路径，无需搬迁或上传。
 
 按需选择一个项目，打开链接查看上游配置说明，或把仓库地址填入下方提示词交给本机 Agent。**以下项目均为可选资源，未随仓安装，尚未验证与本项目的兼容性。**
 
-### 机械工程 Skills
+### 机械工程 Skills（含本地专业知识库）
 
 | 项目 | 可借鉴的内容 |
 |---|---|
@@ -194,7 +202,7 @@ flowchart TD
 | [NX Skills](https://github.com/lyq5123/nx-skills) | NX 2406 参数化 Journal 与几何验证流程 |
 | [BaratiLab Mechanical Engineering Skills](https://github.com/BaratiLab/mechanical-engineering-skills) | 计算设计、晶格结构与增材制造 |
 
-### MCP 服务与辅助工具
+### 第三方 MCP 工具与辅助服务
 
 | 项目 | 用途与依赖 |
 |---|---|
@@ -224,7 +232,7 @@ python tools/external-sources/fetch.py --all
 
 先读 NX-Agent-Kit 的 AGENTS.md 和 docs/EXTERNAL-SKILLS.md，检查本机 NX 版本、Python 和 Agent 配置。
 先读 tools/external-sources/AGENT.md。优先从 .local/external-sources/ 选用指定版本，缺失时只下载我指定的项目。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
-如果是 Skill，只改编目标功能需要的内容。涉及 NX 操作时，查本机 NXOpen 文档并验证实际接口。
+如果是 Skill，只改编目标功能需要的内容，按需关联本地知识库并记录资料来源。涉及 NX 操作时，查本机 NXOpen 文档并验证实际接口。
 如果是 MCP，按上游说明隔离安装，备份后合并客户端配置，保留已有服务。涉及外传数据、付费或提权时先问我。
 不要修改 NX 安装目录、原始项目代码或生产零件，不要推送到远程仓库。
 用样例或测试副本验证目标功能，列出实际结果、未验证项、使用示例和撤销步骤。遇到不兼容时主动排查，在独立副本中修复并按授权复测，失败时恢复配置并说明原因。
