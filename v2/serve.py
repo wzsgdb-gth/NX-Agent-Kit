@@ -38,6 +38,13 @@ def create(role, root, db):
         def dev_api_related(qualified_name: str) -> dict[str, object]:
             """Other .NET IDs in the same parent scope, including the requested member."""
             return index.search(qualified_name, 25, "related")
+    elif role in ("files", "sketch"):
+        from task_tools import files, sketches
+
+        if role == "files":
+            files(server)
+        else:
+            sketches(server)
     elif role == "model":
         from box_journal import prepare_box
 
@@ -106,7 +113,10 @@ def create(role, root, db):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("role", choices=["api", "runtime", "inspect", "plan", "model"])
+    parser.add_argument(
+        "role",
+        choices=["api", "runtime", "inspect", "plan", "model", "files", "sketch"],
+    )
     parser.add_argument("--root", type=Path)
     parser.add_argument(
         "--db", type=Path, default=Path.home() / ".nxak-v2" / "docs.sqlite"

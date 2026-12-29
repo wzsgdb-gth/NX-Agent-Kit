@@ -1,0 +1,392 @@
+"""Single-use, interactive NX tasks. Python 3.7 standard library plus NXOpen."""
+
+import json
+import math
+import re
+import secrets
+import time
+from pathlib import Path
+
+
+def workspace():
+    return Path.home() / ".nxak-v2" / "test-parts"
+
+
+def ticket():
+    return workspace().parent / "pending-task.json"
+
+
+def part_path(name):
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[A-Za-z0-9_\-\u4e00-\u9fff]{1,64}\.prt", name, re.IGNORECASE
+    ):
+        raise ValueError("use a simple .prt filename in the test workspace")
+    if re.fullmatch(r"CON|NUL|PRN|AUX|COM[0-9]|LPT[0-9]", name[:-4], re.IGNORECASE):
+        raise ValueError("reserved filename")
+    root = workspace()
+    path = root / name
+    if (
+        root.resolve() != root.absolute()
+        or path.is_symlink()
+        or path.resolve().parent != root
+    ):
+        raise ValueError("redirected workspace")
+    if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+        raise ValueError("expected ordinary unshared file")
+    return path
+
+
+def number(v, low=-100000):
+    if type(v) not in (float, int) or not low <= v <= 100000:
+        raise ValueError("invalid length or coordinate")
+    return float(v)
+
+
+def point(p):
+    if not isinstance(p, dict) or set(p) != {"x", "y"}:
+        raise ValueError("expected x,y")
+    return number(p["x"]), number(p["y"])
+
+
+def cross(a, b, c):
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+
+def gap(p, a, b):
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    t = max(0, min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
+
+
+def profile(lines, circles):
+    """Accept one convex polygon or one circle, plus disjoint inner circles."""
+    if (
+        not isinstance(lines, list)
+        or not isinstance(circles, list)
+        or len(lines) > 64
+        or len(circles) > 33
+    ):
+        raise ValueError("profile too large")
+    edges = []
+    for pair in lines:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("bad segment")
+        a, b = map(point, pair)
+        if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01:
+            raise ValueError("short segment")
+        edges.append((a, b))
+    rings = []
+    for pair in circles:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ValueError("bad circle")
+        rings.append((point(pair[0]), number(pair[1], 0.02) / 2))
+    if edges:
+        if len(edges) < 3 or any(
+            a != edges[i - 1][1] for i, (a, b) in enumerate(edges)
+        ):
+            raise ValueError("connect segments in order and close the profile")
+        sign = 1 if cross(*edges[0], edges[1][1]) > 0 else -1
+        vertices = [a for a, b in edges]
+        if len(set(vertices)) != len(vertices):
+            raise ValueError("repeated vertex")
+        for a, b in edges:
+            if any(sign * cross(a, b, v) <= 0 for v in vertices if v not in (a, b)):
+                raise ValueError("expected a strictly convex outer polygon")
+            for c, r in rings:
+                if sign * cross(a, b, c) <= 0 or gap(c, a, b) <= r + 0.01:
+                    raise ValueError("circle outside or touching profile")
+        holes = rings
+    else:
+        if not rings:
+            raise ValueError("empty profile")
+        center, radius = rings[0]
+        holes = rings[1:]
+        for c, r in holes:
+            if math.hypot(c[0] - center[0], c[1] - center[1]) + r + 0.01 >= radius:
+                raise ValueError("hole outside outer circle")
+    for i, (a, r) in enumerate(holes):
+        for b, s in holes[:i]:
+            if math.hypot(a[0] - b[0], a[1] - b[1]) <= r + s + 0.01:
+                raise ValueError("overlapping holes")
+    return edges, rings
+
+
+def validate(job):
+    if not isinstance(job, dict):
+        raise TypeError("bad task")
+    op = job.get("op")
+    if op in ("new", "open", "save") and set(job) == {"op", "path"}:
+        part_path(job["path"])
+    elif op == "extrude" and set(job) == {
+        "op",
+        "lines",
+        "circles",
+        "distance",
+        "reverse",
+        "offset",
+    }:
+        profile(job["lines"], job["circles"])
+        if (
+            type(job["reverse"]) is not bool
+            or number(job["distance"], 0.01) + number(job["offset"], 0) > 100000
+        ):
+            raise ValueError("bad extrusion limits")
+    else:
+        raise ValueError("unsupported task")
+
+
+def stage(job):
+    validate(job)
+    path = ticket()
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    key = secrets.token_hex(16)
+    with path.open("x", encoding="utf8") as f:
+        json.dump({"created": time.time(), "job": job, "id": key}, f, allow_nan=False)
+    return {
+        "state": "pending_manual_review",
+        "task_id": key,
+        "operation": job["op"],
+        "model_modified": False,
+        "journal": "task_journal.py",
+    }
+
+
+def solid(nx, part, job):
+    edges, rings = profile(job["lines"], job["circles"])
+
+    def xyz(p):
+        return nx.Point3d(p[0], p[1], 0.0)
+
+    builder = part.Sketches.CreateNewSketchInPlaceBuilder(nx.Sketch.Null)
+    try:
+        sketch = builder.Commit()
+    finally:
+        builder.Destroy()
+    curves = []
+    for a, b in edges:
+        curves.append(part.Curves.CreateLine(xyz(a), xyz(b)))
+    for center, radius in rings:
+        curves.append(
+            part.Curves.CreateArc(
+                xyz(center),
+                nx.Vector3d(1.0, 0.0, 0.0),
+                nx.Vector3d(0.0, 1.0, 0.0),
+                radius,
+                0.0,
+                2 * math.pi,
+            )
+        )
+    for curve in curves:
+        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+    sketch.Update()
+    section = part.Sections.CreateSection(0.001, 0.001, 0.5)
+    loops = []
+    if edges:
+        loops.append((curves[: len(edges)], edges[0][0]))
+    for i, ((x, y), r) in enumerate(rings):
+        loops.append(([curves[len(edges) + i]], (x + r, y)))
+    for loop, seed in loops:
+        rule = part.ScRuleFactory.CreateRuleCurveDumb(loop)
+        section.AddToSection(
+            [rule],
+            loop[0],
+            nx.NXObject.Null,
+            nx.NXObject.Null,
+            xyz(seed),
+            nx.Section.Mode.Create,
+        )
+    extrude = part.Features.CreateExtrudeBuilder(nx.Features.Extrude.Null)
+    try:
+        extrude.Section = section
+        axis = nx.Vector3d(0.0, 0.0, -1.0 if job["reverse"] else 1.0)
+        extrude.Direction = part.Directions.CreateDirection(
+            xyz((0.0, 0.0)), axis, nx.SmartObject.UpdateOption.WithinModeling
+        )
+        extrude.Limits.StartExtend.Value.RightHandSide = str(job["offset"])
+        extrude.Limits.EndExtend.Value.RightHandSide = str(
+            job["offset"] + job["distance"]
+        )
+        extrude.CommitFeature()
+    finally:
+        extrude.Destroy()
+    bodies = list(part.Bodies)
+    if len(bodies) != 1 or not bodies[0].IsSolidBody:
+        raise RuntimeError("expected one solid")
+
+
+def check_part(nx, session, job):
+    part = session.Parts.Work
+    if job["op"] == "extrude":
+        if (
+            part is None
+            or part.PartUnits != nx.BasePart.Units.Millimeters
+            or any(True for _ in part.Bodies)
+        ):
+            raise ValueError("use a metric test part without bodies")
+    elif job["op"] == "save":
+        if (
+            part is None
+            or not part.FullPath
+            or Path(part.FullPath).resolve() != part_path(job["path"])
+        ):
+            raise ValueError("active part does not match requested test filename")
+    else:
+        path = part_path(job["path"])
+        if (job["op"] == "new" and path.exists()) or (
+            job["op"] == "open" and not path.is_file()
+        ):
+            raise ValueError("file already exists or source is missing")
+        return None
+    if session.Parts.Display.Tag != part.Tag:
+        raise ValueError("display and work part differ")
+    return part.Tag
+
+
+def receipt(key):
+    if not isinstance(key, str) or not re.fullmatch("[0-9a-f]{32}", key):
+        raise ValueError("invalid task id")
+    return ticket().parent / "receipts" / (key + ".json")
+
+
+def task_status(key):
+    target = receipt(key)
+    if target.is_file():
+        result = json.loads(target.read_text(encoding="utf8"))
+        state = result["state"]
+        if state not in (
+            "review_or_execution",
+            "completed",
+            "failed",
+            "cancelled",
+            "expired",
+        ):
+            raise ValueError("invalid receipt")
+    elif ticket().is_file():
+        data = json.loads(ticket().read_text(encoding="utf8"))
+        if data["id"] != key:
+            raise ValueError("unknown task")
+        state = (
+            "pending_manual_review"
+            if 0 <= time.time() - data["created"] <= 900
+            else "expired"
+        )
+    else:
+        raise ValueError("unknown task")
+    return {"task_id": key, "state": state}
+
+
+def run(nx, session, approve):
+    path = ticket()
+    if path.is_symlink() or path.stat().st_size > 32768:
+        raise ValueError("invalid ticket")
+    data = json.loads(path.read_text(encoding="utf8"))
+    target = receipt(data["id"])
+    target.parent.mkdir(exist_ok=True, mode=0o700)
+    with target.open("x", encoding="utf8") as f:
+        json.dump({"state": "review_or_execution"}, f)
+    path.unlink()
+
+    def finish(state):
+        temp = target.with_suffix(".tmp")
+        with temp.open("x", encoding="utf8") as f:
+            json.dump({"state": state}, f)
+        temp.replace(target)
+
+    if not 0 <= time.time() - data["created"] <= 900:
+        finish("expired")
+        raise ValueError("expired ticket")
+    try:
+        done = execute(nx, session, approve, data)
+    except Exception:
+        finish("failed")
+        raise
+    finish("completed" if done else "cancelled")
+    return done
+
+
+def execute(nx, session, approve, data):
+    job = data["job"]
+    validate(job)
+    tag = check_part(nx, session, job)
+    if not approve(job):
+        return False
+    if not 0 <= time.time() - data["created"] <= 900:
+        raise ValueError("ticket expired during review")
+    if tag != check_part(nx, session, job):
+        raise RuntimeError("work part changed")
+    op = job["op"]
+    if op == "extrude":
+        mark = session.SetUndoMark(nx.Session.MarkVisibility.Visible, "NXAK profile")
+        try:
+            solid(nx, session.Parts.Work, job)
+        except Exception:
+            session.UndoToMark(mark, None)
+            raise
+    else:
+        dest = part_path(job["path"])
+        if op == "new":
+            dest.parent.mkdir(mode=0o700, exist_ok=True)
+            session.Parts.NewDisplay(str(dest), nx.Part.Units.Millimeters)
+        elif op == "open":
+            _, status = session.Parts.OpenBaseDisplay(str(dest))
+            try:
+                if status.NumberUnloadedParts:
+                    raise RuntimeError("part load incomplete")
+            finally:
+                status.Dispose()
+        else:
+            status = session.Parts.Work.Save(
+                nx.BasePart.SaveComponents.FalseValue,
+                nx.BasePart.CloseAfterSave.FalseValue,
+            )
+            try:
+                if status.NumberUnsavedParts:
+                    raise RuntimeError("part was not saved")
+            finally:
+                status.Dispose()
+    return True
+
+
+def main():
+    import NXOpen
+    import NXOpen.Features
+
+    session = NXOpen.Session.GetSession()
+
+    def approve(job):
+        if job["op"] == "extrude":
+            edges, rings = profile(job["lines"], job["circles"])
+            details = [f"Line {a} to {b}" for a, b in edges]
+            details += [f"Circle {c} diameter {r * 2}" for c, r in rings]
+            heading = "{}: XY profile (mm), offset {}, distance {} along {}Z".format(
+                session.Parts.Work.Leaf,
+                job["offset"],
+                job["distance"],
+                "-" if job["reverse"] else "+",
+            )
+        else:
+            heading = job["op"].upper() + " " + str(part_path(job["path"]))
+            details = [
+                "Save changes to this file?"
+                if job["op"] == "save"
+                else "Use this test part?"
+            ]
+        for i in range(0, len(details), 8):
+            question = (
+                "Continue review?" if i + 8 < len(details) else "Execute this task?"
+            )
+            message = "\n".join([heading] + details[i : i + 8] + [question])
+            if (
+                NXOpen.UI.GetUI().NXMessageBox.Show(
+                    "NXAK V2 test", NXOpen.NXMessageBox.DialogType.Question, message
+                )
+                != 1
+            ):
+                return False
+        return True
+
+    run(NXOpen, session, approve)
+
+
+if __name__ == "__main__":
+    main()

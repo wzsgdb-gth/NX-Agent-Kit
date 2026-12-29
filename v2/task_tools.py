@@ -1,0 +1,152 @@
+"""MCP-side draft state. Only validated, fixed operations cross into NX."""
+
+import secrets
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from task_journal import number, part_path, point, profile, stage, task_status
+
+
+class XY(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, allow_inf_nan=False)
+    x: float
+    y: float
+
+
+def files(server):
+    @server.tool()
+    def nx_task_status(task_id: str) -> dict[str, object]:
+        """Read the local receipt for a files or sketch task. Never retry writes automatically."""
+        return task_status(task_id)
+
+    @server.tool()
+    def nx_create_part(path: str, units: Literal["mm"] = "mm") -> dict[str, object]:
+        """Request a new metric part. Simple .prt filename only, never overwrite."""
+        if part_path(path).exists():
+            raise FileExistsError("destination exists")
+        return stage({"op": "new", "path": path})
+
+    @server.tool()
+    def nx_open_part(path: str) -> dict[str, object]:
+        """Request opening a .prt filename in the isolated test directory."""
+        if not part_path(path).is_file():
+            raise FileNotFoundError("missing test part")
+        return stage({"op": "open", "path": path})
+
+    @server.tool()
+    def nx_save_part(path: str) -> dict[str, object]:
+        """Request saving only the work part matching this exact test filename."""
+        return stage({"op": "save", "path": path})
+
+
+def sketches(server):
+    drafts = {}
+
+    def draft(key, finished=False):
+        if key not in drafts or drafts[key]["finished"] != finished:
+            raise ValueError("missing draft or wrong stage")
+        return drafts[key]
+
+    def summary(key):
+        item = drafts[key]
+        return {
+            "sketch_id": key,
+            "lines": len(item["lines"]),
+            "circles": len(item["circles"]),
+            "finished": item["finished"],
+            "model_modified": False,
+        }
+
+    @server.tool()
+    def nx_create_sketch(plane: Literal["XY"] = "XY") -> dict[str, object]:
+        """Begin an in-memory XY draft, not yet an NX object. Units mm."""
+        if len(drafts) >= 16:
+            raise ValueError("discard unused drafts first")
+        key = secrets.token_hex(12)
+        drafts[key] = {"lines": [], "circles": [], "finished": False}
+        return summary(key)
+
+    @server.tool()
+    def nx_sketch_line(sketch_id: str, start: XY, end: XY) -> dict[str, object]:
+        """Append one ordered segment. Close a convex polygon before finishing."""
+        lines = draft(sketch_id)["lines"]
+        a, b = start.model_dump(), end.model_dump()
+        if (
+            draft(sketch_id)["circles"]
+            or len(lines) >= 64
+            or point(a) == point(b)
+            or (lines and lines[-1][1] != a)
+        ):
+            raise ValueError("disconnected, degenerate or too many lines")
+        lines.append([a, b])
+        return summary(sketch_id)
+
+    @server.tool()
+    def nx_sketch_rectangle(
+        sketch_id: str, corner1: XY, corner2: XY
+    ) -> dict[str, object]:
+        """Define the outer rectangle from opposite corners in mm."""
+        item = draft(sketch_id)
+        if item["lines"] or item["circles"]:
+            raise ValueError("rectangle requires empty draft")
+        x, y = point(corner1.model_dump())
+        u, v = point(corner2.model_dump())
+        pts = [{"x": a, "y": b} for a, b in ((x, y), (u, y), (u, v), (x, v))]
+        lines = [[pts[i], pts[(i + 1) % 4]] for i in range(4)]
+        profile(lines, [])
+        item["lines"] = lines
+        return summary(sketch_id)
+
+    @server.tool()
+    def nx_sketch_circle(
+        sketch_id: str, center: XY, diameter: float
+    ) -> dict[str, object]:
+        """Add a circle. The first contour is outer, later circles form through holes."""
+        item = draft(sketch_id)
+        rings = item["circles"] + [[center.model_dump(), diameter]]
+        profile(item["lines"], rings)
+        item["circles"] = rings
+        return summary(sketch_id)
+
+    @server.tool()
+    def nx_finish_sketch(sketch_id: str) -> dict[str, object]:
+        """Validate and freeze a closed local draft. Next call nx_extrude."""
+        item = draft(sketch_id)
+        profile(item["lines"], item["circles"])
+        item["finished"] = True
+        return summary(sketch_id)
+
+    @server.tool()
+    def nx_extrude(
+        sketch_id: str,
+        distance: float,
+        reverse: bool = False,
+        start_offset: float = 0.0,
+        operation: Literal["create"] = "create",
+        target_body_id: str | None = None,
+    ) -> dict[str, object]:
+        """Stage a new solid for manual review in task_journal.py. No model changed."""
+        if target_body_id is not None:
+            raise ValueError("only standalone solids are supported")
+        item = draft(sketch_id, True)
+        result = stage(
+            {
+                "op": "extrude",
+                "distance": number(distance, 0.01),
+                "reverse": reverse,
+                "offset": number(start_offset, 0),
+                "lines": item["lines"],
+                "circles": item["circles"],
+            }
+        )
+        del drafts[sketch_id]
+        return result
+
+    @server.tool()
+    def discard_draft(sketch_id: str) -> dict[str, object]:
+        """Discard an in-memory draft without touching pending tasks or NX."""
+        if sketch_id not in drafts:
+            raise ValueError("unknown draft")
+        del drafts[sketch_id]
+        return {"discarded": True}

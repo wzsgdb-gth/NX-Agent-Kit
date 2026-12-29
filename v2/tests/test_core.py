@@ -314,3 +314,92 @@ class Core(unittest.TestCase):
                 self.assertTrue(result.structuredContent["feasible"])
 
         asyncio.run(run())
+
+    def test_files_stdio(self):
+        async def run():
+            async with self.client("files") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {
+                        "nx_create_part",
+                        "nx_open_part",
+                        "nx_save_part",
+                        "nx_task_status",
+                    },
+                )
+                self.assertTrue(
+                    (
+                        await client.call_tool(
+                            "nx_create_part", {"path": "../test.prt"}
+                        )
+                    ).isError
+                )
+                args = {"path": "底板.prt"}
+                new = await client.call_tool("nx_create_part", args)
+                self.assertFalse(new.isError)
+                state = await client.call_tool(
+                    "nx_task_status", {"task_id": new.structuredContent["task_id"]}
+                )
+                self.assertEqual(
+                    state.structuredContent["state"], "pending_manual_review"
+                )
+                self.assertTrue((await client.call_tool("nx_save_part", args)).isError)
+
+        asyncio.run(run())
+
+    def test_sketch_stdio(self):
+        import json
+
+        async def run():
+            async with self.client("sketch") as client:
+
+                async def call(name, params):
+                    result = await client.call_tool(name, params)
+                    self.assertFalse(result.isError, result.content)
+                    return result.structuredContent
+
+                draft = await call("nx_create_sketch", {})
+                key = {"sketch_id": draft["sketch_id"]}
+                self.assertTrue(
+                    (
+                        await client.call_tool("nx_extrude", dict(key, distance=20))
+                    ).isError
+                )
+                await call(
+                    "nx_sketch_rectangle",
+                    {
+                        **key,
+                        "corner1": {"x": 0, "y": 0},
+                        "corner2": {"x": 100, "y": 60},
+                    },
+                )
+                for x in (12, 88):
+                    for y in (12, 48):
+                        await call(
+                            "nx_sketch_circle",
+                            {**key, "center": {"x": x, "y": y}, "diameter": 8},
+                        )
+                await call("nx_finish_sketch", key)
+                data = await call("nx_extrude", {**key, "distance": 20})
+                self.assertFalse(data["model_modified"])
+                task = json.loads(
+                    (self.home / ".nxak-v2/pending-task.json").read_text(
+                        encoding="utf8"
+                    )
+                )
+                self.assertEqual(len(task["job"]["circles"]), 4)
+                self.assertTrue(
+                    (await client.call_tool("nx_finish_sketch", key)).isError
+                )
+                new = await call("nx_create_sketch", {})
+                key = {"sketch_id": new["sketch_id"]}
+                await call(
+                    "nx_sketch_line",
+                    {**key, "start": {"x": 0, "y": 0}, "end": {"x": 1, "y": 0}},
+                )
+                self.assertTrue(
+                    (await client.call_tool("nx_finish_sketch", key)).isError
+                )
+                await call("discard_draft", key)
+
+        asyncio.run(run())

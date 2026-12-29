@@ -2,15 +2,15 @@
 
 基准为 main 的 a67a3b1。逐项登记 [运行时目录](../docs/tools.json) 中的 126 个声明，另列 [文档服务](../src/api_service.py) 的 7 个入口。声明只表示工具存在于目录，不保证 V1 或 V2 能在指定 NX 版本执行。
 
-同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 nx_part_info 与 prepare_test_box，后者只准备尺寸，不能替代 nx_box 或后台任务。
+同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 nx_part_info、discard_draft、nx_task_status 与 prepare_test_box，最后一项只准备尺寸，不能替代 nx_box 或后台任务。
 
 | V1 工具 | 类别 | V1 输入参数 | V2 覆盖 |
 |---|---|---|---|
 | `nx_toolbox` | 会话 | 无 | inspect · 仅探测集合 |
 | `nx_status` | 会话 | 无 | runtime · 模拟，缺版本信息 |
-| `nx_create_part` | 文件 | path, units | 待迁移 |
-| `nx_open_part` | 文件 | path | 待迁移 |
-| `nx_save_part` | 文件 | 无 | 待迁移 |
+| `nx_create_part` | 文件 | path, units | files · 仅测试目录，毫米制 |
+| `nx_open_part` | 文件 | path | files · 仅测试目录 |
+| `nx_save_part` | 文件 | 无 | files · 必须额外传 path 核对目标 |
 | `nx_close_part` | 文件 | save | 待迁移 |
 | `nx_export_step` | 文件 | path | 待迁移 |
 | `nx_list_sketches` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
@@ -18,13 +18,13 @@
 | `nx_list_features` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_edges` | 模型查询 | body_id | 待迁移 |
 | `nx_list_faces` | 模型查询 | body_id | 待迁移 |
-| `nx_create_sketch` | 草图 | plane, name | 待迁移 |
-| `nx_sketch_line` | 草图 | sketch_id, start, end | 待迁移 |
-| `nx_sketch_rectangle` | 草图 | sketch_id, corner1, corner2 | 待迁移 |
-| `nx_sketch_circle` | 草图 | sketch_id, center, diameter | 待迁移 |
+| `nx_create_sketch` | 草图 | plane, name | sketch · 仅 XY 内存草稿，暂不命名 |
+| `nx_sketch_line` | 草图 | sketch_id, start, end | sketch · 有序凸轮廓 |
+| `nx_sketch_rectangle` | 草图 | sketch_id, corner1, corner2 | sketch · 外轮廓 |
+| `nx_sketch_circle` | 草图 | sketch_id, center, diameter | sketch · 外圆或内孔 |
 | `nx_sketch_arc` | 草图 | sketch_id, center, radius, start_angle, end_angle | 待迁移 |
-| `nx_finish_sketch` | 草图 | sketch_id | 待迁移 |
-| `nx_extrude` | 实体建模 | sketch_id, distance, reverse, start_offset, operation, target_body_id | 待迁移 |
+| `nx_finish_sketch` | 草图 | sketch_id | sketch · 校验并冻结草稿 |
+| `nx_extrude` | 实体建模 | sketch_id, distance, reverse, start_offset, operation, target_body_id | sketch · 手动确认，仅创建新实体 |
 | `nx_hole` | 实体建模 | body_id, center, diameter, depth, start_offset | 待迁移 |
 | `nx_counterbore_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, counterbore_diameter, counterbore_depth, start_offset | 待迁移 |
 | `nx_countersink_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, countersink_diameter, countersink_angle, start_offset | 待迁移 |
@@ -139,6 +139,10 @@
 | `dev_api_errors` | 文档 | query | 待迁移 |
 | `dev_api_detail` | 文档 | installation_id, qualified_name | api · 仅成员标识及重载 |
 | `dev_api_related` | 文档 | installation_id, qualified_name | api · 同一父级范围 |
+
+## 第二批调用差异
+
+files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并确认。草图标识仅用于当前 MCP 进程中的草稿。完成草图不会立刻更改 NX。只有 nx_extrude 提交后才会准备生成草图与拉伸。圆孔通过内轮廓生成，独立的 nx_hole 尚未实现。任务回执仅反映 Journal 执行结果。详见 [四孔底板验收步骤](README.md#四孔底板验收步骤)。
 
 ## 工具之外的迁移范围
 

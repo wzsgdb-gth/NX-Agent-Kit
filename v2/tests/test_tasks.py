@@ -1,0 +1,199 @@
+import ast
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+import task_journal as tj
+
+
+def xy(x, y):
+    return {"x": x, "y": y}
+
+
+def loop(points):
+    return [
+        [xy(*a), xy(*b)] for a, b in zip(points, points[1:] + points[:1], strict=True)
+    ]
+
+
+class Tasks(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = patch.object(Path, "home", return_value=Path(tmp.name).resolve())
+        home.start()
+        self.addCleanup(home.stop)
+        self.nx = Mock()
+        self.session = Mock()
+        self.part = self.session.Parts.Work
+        self.part.Tag = self.session.Parts.Display.Tag = 1
+        self.part.PartUnits = self.nx.BasePart.Units.Millimeters
+        self.part.Bodies = []
+        self.ex = self.part.Features.CreateExtrudeBuilder.return_value
+        self.ex.CommitFeature.side_effect = lambda: self.part.Bodies.append(
+            SimpleNamespace(IsSolidBody=True)
+        )
+        self.job = {
+            "op": "extrude",
+            "distance": 20.0,
+            "reverse": False,
+            "offset": 0.0,
+            "lines": loop([(0, 0), (100, 0), (100, 60), (0, 60)]),
+            "circles": [[xy(x, y), 8] for x in (12, 88) for y in (12, 48)],
+        }
+
+    def execute(self, approve=lambda _: True):
+        return tj.run(self.nx, self.session, approve)
+
+    def test_nx_syntax(self):
+        ast.parse(Path(tj.__file__).read_text(encoding="utf8"), feature_version=(3, 7))
+
+    def test_four_holes(self):
+        tj.stage(self.job)
+        self.assertTrue(self.execute())
+        self.assertEqual(self.part.Curves.CreateLine.call_count, 4)
+        self.assertEqual(self.part.Curves.CreateArc.call_count, 4)
+        self.assertEqual(
+            self.part.Sections.CreateSection.return_value.AddToSection.call_count, 5
+        )
+        self.assertEqual(self.ex.Limits.EndExtend.Value.RightHandSide, "20.0")
+        self.ex.Destroy.assert_called_once()
+        self.part.Save.assert_not_called()
+        self.assertFalse(tj.ticket().exists())
+
+    def test_ring(self):
+        tj.stage(
+            dict(
+                self.job,
+                lines=[],
+                circles=[[xy(0, 0), 40], [xy(0, 0), 16]],
+                reverse=True,
+                offset=3.0,
+            )
+        )
+        self.execute()
+        self.nx.Vector3d.assert_any_call(0.0, 0.0, -1.0)
+        self.assertEqual(self.ex.Limits.EndExtend.Value.RightHandSide, "23.0")
+
+    def test_contours(self):
+        edges = self.job["lines"]
+        for lines in (
+            edges[:-1],
+            loop([(0, 0), (1, 1), (0, 1), (1, 0)]),
+            loop([(0, 0), (4, 0), (2, 1), (4, 4), (0, 4)]),
+        ):
+            with self.assertRaises(ValueError):
+                tj.profile(lines, [])
+        for circles in (
+            [[xy(0, 1), 3]],
+            [[xy(8, 8), 4], [xy(11, 8), 4]],
+            [[xy(10, 10), float("nan")]],
+        ):
+            with self.assertRaises(ValueError):
+                tj.profile(edges, circles)
+
+    def test_rollback(self):
+        tj.stage(self.job)
+        self.ex.CommitFeature.side_effect = RuntimeError
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.ex.Destroy.assert_called_once()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_cancel(self):
+        tj.stage(self.job)
+        self.assertFalse(self.execute(lambda _: False))
+        self.session.SetUndoMark.assert_not_called()
+        self.assertFalse(tj.ticket().exists())
+
+    def test_switched_part(self):
+        def switch(_):
+            self.part.Tag = self.session.Parts.Display.Tag = 2
+            return True
+
+        tj.stage(self.job)
+        with self.assertRaises(RuntimeError):
+            self.execute(switch)
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_expiry_and_duplicate(self):
+        with patch("task_journal.time.time", return_value=1):
+            tj.stage(self.job)
+        with self.assertRaises(FileExistsError):
+            tj.stage(self.job)
+        with self.assertRaises(ValueError):
+            self.execute()
+
+    def test_path(self):
+        for name in (
+            "../a.prt",
+            "C:/a.prt",
+            "NUL.prt",
+            "a.exe",
+            "a.prt:stream",
+            "a\\b.prt",
+        ):
+            with self.assertRaises(ValueError):
+                tj.part_path(name)
+        with self.assertRaises(ValueError):
+            tj.stage({"op": "save", "path": "test.prt", "code": "test"})
+        self.assertFalse(tj.ticket().exists())
+
+    def test_new_open_save(self):
+        filename = "底板.prt"
+        path = tj.part_path(filename)
+        tj.stage({"op": "new", "path": filename})
+        self.execute()
+        self.session.Parts.NewDisplay.assert_called_once_with(
+            str(path), self.nx.Part.Units.Millimeters
+        )
+        path.touch()
+        tj.stage({"op": "open", "path": filename})
+        status = Mock(NumberUnloadedParts=0)
+        self.session.Parts.OpenBaseDisplay.return_value = (self.part, status)
+        self.execute()
+        status.Dispose.assert_called_once()
+        tj.stage({"op": "save", "path": filename})
+        self.part.FullPath = str(path)
+        self.part.Save.return_value.NumberUnsavedParts = 0
+        self.execute()
+        self.part.Save.return_value.Dispose.assert_called_once()
+
+    def test_wrong_save(self):
+        tj.stage({"op": "save", "path": "a.prt"})
+        self.part.FullPath = str(tj.part_path("b.prt"))
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.part.Save.assert_not_called()
+
+    def test_no_replace(self):
+        tj.stage({"op": "new", "path": "a.prt"})
+        tj.workspace().mkdir()
+        tj.part_path("a.prt").touch()
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.Parts.NewDisplay.assert_not_called()
+
+    def test_receipts(self):
+        for approve, expected in [(False, "cancelled"), (True, "completed")]:
+            key = tj.stage(self.job)["task_id"]
+            self.assertEqual(tj.task_status(key)["state"], "pending_manual_review")
+            self.execute(lambda _, decision=approve: decision)
+            self.assertEqual(tj.task_status(key)["state"], expected)
+        key = tj.stage(self.job)["task_id"]
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertEqual(tj.task_status(key)["state"], "failed")
+        with self.assertRaises(ValueError):
+            tj.task_status("../unknown")
+
+    def test_reuse(self):
+        tj.stage(self.job)
+        content = tj.ticket().read_bytes()
+        self.execute(lambda _: False)
+        tj.ticket().write_bytes(content)
+        with self.assertRaises(FileExistsError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()
