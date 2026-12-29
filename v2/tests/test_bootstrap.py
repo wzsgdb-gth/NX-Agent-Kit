@@ -1,0 +1,65 @@
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import bootstrap
+
+
+class Launcher(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve() / "插件 V2"
+        self.root.mkdir()
+        self.enterContext(patch.object(bootstrap, "HERE", self.root))
+        self.enterContext(patch.object(Path, "home", return_value=self.root))
+        self.run = self.enterContext(patch.object(bootstrap, "run"))
+        self.env, self.python = bootstrap.location()
+
+    def cli(self, *args):
+        with patch.object(sys, "argv", ["bootstrap.py", *map(str, args)]):
+            bootstrap.main()
+
+    def test_readonly(self):
+        self.cli("check")
+        self.assertFalse(self.env.exists())
+        self.assertTrue(self.run.call_args.args[0][-1].name == "adapt.py")
+        with self.assertRaises(ValueError):
+            self.cli("profile")
+
+    def test_manual_environment(self):
+        self.env.mkdir()
+        with self.assertRaises(ValueError):
+            self.cli("install")
+        with self.assertRaises(ValueError):
+            self.cli("retire")
+        self.run.assert_not_called()
+
+    def test_profile(self):
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        self.cli("profile", "--root", self.root)
+        cmd = self.run.call_args.args[0]
+        self.assertEqual(cmd[0], self.python)
+        self.assertEqual(cmd[2:6], ["--root", self.root, "--verify", "--write"])
+        self.assertEqual(cmd[-1].parent, self.root / ".nxak-v2")
+        self.assertNotIn("--apply", cmd)
+
+    def test_install_and_retire(self):
+        def fake(cmd):
+            if "venv" in cmd:
+                self.python.parent.mkdir(parents=True)
+                self.python.touch()
+                (self.env / "pyvenv.cfg").touch()
+
+        self.run.side_effect = fake
+        with patch.object(sys, "version_info", (3, 12, 0)):
+            self.cli("install")
+        self.assertTrue(
+            any("--require-virtualenv" in c.args[0] for c in self.run.call_args_list)
+        )
+        self.cli("retire")
+        self.assertFalse(self.env.exists())
+        self.assertTrue(next(self.root.glob(".venv.retired-*")).is_dir())

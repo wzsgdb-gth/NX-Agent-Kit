@@ -57,6 +57,8 @@
 
 ## 准备与离线测试
 
+Windows 用户可双击本目录的 [Start-V2.cmd](Start-V2.cmd)，按 [独立启动器说明](START.md) 安装、生成配置或运行测试。下面保留手动步骤。
+
 在本目录打开 Windows PowerShell。外部 Python 与 NX 内置环境分开安装，切勿把外部依赖装进 NX。
 
 ```powershell
