@@ -1,0 +1,412 @@
+import ast
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+from unittest import TestCase
+from unittest.mock import MagicMock, Mock, patch
+
+import solid_ops as ops
+import task_journal as tj
+import workshop as w
+
+STEP = b"ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n"
+
+
+def mockbody(key, volume=120000):
+    body = Mock(Tag=key, vol=volume, IsSolidBody=True, IsSheetBody=False, Color=3)
+    face = Mock(Tag=key * 100, Color=3, SolidFaceType="Planar")
+    face.GetEdges.return_value = []
+    body.GetFaces.return_value = [face]
+    body.GetEdges.return_value = [Mock(Tag=key * 10 + i) for i in range(2)]
+    return body
+
+
+class Workshop(TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = patch.object(Path, "home", return_value=Path(tmp.name).resolve())
+        home.start()
+        self.addCleanup(home.stop)
+        tj.workspace().mkdir(parents=True)
+        self.session = Mock()
+        self.nx = Mock()
+        self.part = self.session.Parts.Work
+        self.part.Tag = self.session.Parts.Display.Tag = 3
+        self.part.PartUnits = self.nx.BasePart.Units.Millimeters
+        self.body = mockbody(1)
+        self.part.Bodies = [self.body]
+        self.uf = self.nx.UF.UFSession.GetUFSession.return_value
+        self.uf.ModlGeneral.AskBoundingBox.return_value = [
+            0.0,
+            0.0,
+            0.0,
+            100.0,
+            60.0,
+            20.0,
+        ]
+        self.uf.Modeling.AskMassProps3d.side_effect = lambda tags, *_: (
+            [184.0, self.body.vol / 1000],
+            [],
+        )
+        self.expr = NS(Name="p1", RightHandSide="30")
+        self.feature = Mock(Tag=8)
+        self.feature.GetExpressions.return_value = [
+            self.expr,
+            NS(Name="p2", RightHandSide="p1*2"),
+        ]
+        self.part.Features = MagicMock()
+        self.part.Features.__iter__.return_value = [self.feature]
+        self.session.UpdateManager.DoUpdate.return_value = 0
+        self.snapshot = ops.inspect(self.nx, self.session, "nx_measure")["snapshot"]
+        self.view = NS(Tag=81, Name="Top")
+        self.part.DrawingSheets = MagicMock()
+        self.part.DrawingSheets.CurrentDrawingSheet.GetDraftingViews.return_value = [
+            self.view
+        ]
+        self.part.Dimensions = MagicMock()
+        self.dims = []
+        self.part.Dimensions.__iter__.return_value = self.dims
+
+    def stage(self, k, p, state=None):
+        return tj.stage({"op": "workshop", "kind": k, "params": p, "snapshot": state})[
+            "task_id"
+        ]
+
+    def execute(self, approve=lambda _: True):
+        return tj.run(self.nx, self.session, approve)
+
+    def read(self, name):
+        return w.read(ops, self.nx, self.session, name)
+
+    def test_syntax(self):
+        ast.parse(Path(w.__file__).read_text(encoding="utf8"), feature_version=(3, 7))
+
+    def test_bad_shapes(self):
+        for kind, p in [
+            ("shell", {"target": "1", "index": -1, "thickness": 1}),
+            ("helix", {"pitch": 0, "diameter": 10, "turns": 2}),
+            (
+                "loft",
+                {"profiles": [{"x": 0, "y": 1, "z": 0, "r": 1}] * 2, "body": "solid"},
+            ),
+            ("param", {"target": "8", "values": {"p1": "exec()"}}),
+            ("color", {"target": "1", "color": 217}),
+        ]:
+            with self.subTest(k=kind), self.assertRaises(ValueError):
+                self.stage(kind, p, self.snapshot if "target" in p else None)
+        self.assertFalse(tj.ticket().exists())
+
+    def prepare_cut(self, kind):
+        p = {
+            "target": "1",
+            "x": 15,
+            "y": 15,
+            "bore": 8,
+            "outer": 16,
+            "depth": 22,
+            "offset": 0,
+        }
+        p.update({"recess": 4} if kind == "counterbore" else {"angle": 90})
+        self.assertAlmostEqual(w.recess(p), 4)
+        for builder in (
+            self.part.Features.CreateConeBuilder.return_value,
+            self.part.Features.CreateCylinderBuilder.return_value,
+        ):
+            builder.CommitFeature.side_effect = lambda: self.part.Bodies.append(
+                mockbody(2)
+            )
+
+        def subtract():
+            self.part.Bodies.pop()
+            self.body.vol -= 100
+
+        b = self.part.Features.CreateBooleanBuilderUsingCollector.return_value
+        b.CommitFeature.side_effect = subtract
+        self.stage(kind, p, self.snapshot)
+        return b
+
+    def test_recesses(self):
+        for kind in ("counterbore", "countersink"):
+            with self.subTest(kind=kind):
+                self.body.vol = 120000
+                b = self.prepare_cut(kind)
+                self.execute()
+                self.assertEqual(self.body.vol, 119800)
+                self.assertGreaterEqual(b.Destroy.call_count, 2)
+
+    def test_second_cut_rollback(self):
+        b = self.prepare_cut("countersink")
+        original = b.CommitFeature.side_effect
+
+        def fail_second():
+            if self.body.vol < 120000:
+                raise RuntimeError("cut failed")
+            original()
+
+        b.CommitFeature.side_effect = fail_second
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+        self.assertEqual(b.Destroy.call_count, 2)
+
+    def test_surface(self):
+        self.stage("shell", {"target": "1", "index": 0, "thickness": 2}, self.snapshot)
+        b = self.part.Features.CreateShellBuilder.return_value
+        b.CommitFeature.side_effect = lambda: setattr(self.body, "vol", 8000)
+        self.execute()
+        b.Destroy.assert_called_once()
+        self.assertEqual(b.DefaultThickness.RightHandSide, "2")
+
+    def test_loft_and_thicken(self):
+        sheet = mockbody(4)
+        sheet.IsSolidBody = False
+        sheet.IsSheetBody = True
+        self.stage(
+            "loft",
+            {
+                "profiles": [{"x": 0, "y": 0, "z": z, "r": 10 + z} for z in (0, 5)],
+                "body": "sheet",
+            },
+        )
+        b = self.part.Features.CreateThroughCurvesBuilder.return_value
+        b.CommitFeature.side_effect = lambda: self.part.Bodies.append(sheet)
+        self.execute()
+        self.assertEqual(b.SectionsList.Append.call_count, 2)
+        info = self.read("nx_sheet_bodies")
+        self.assertEqual(info["sheets"][0]["id"], "4")
+        self.stage(
+            "thicken",
+            {"target": "4", "thickness": 1.5, "reverse": True},
+            info["snapshot"],
+        )
+        b = self.part.Features.CreateThickenBuilder.return_value
+        b.CommitFeature.side_effect = lambda: self.part.Bodies.append(mockbody(5))
+        self.execute()
+        self.assertTrue(b.ReverseDirection)
+        b.Destroy.assert_called_once()
+
+    def test_helix(self):
+        self.stage("helix", {"pitch": 3, "diameter": 10, "turns": 2.5})
+        self.execute()
+        self.assertEqual(
+            self.part.Features.CreateHelixBuilder.return_value.NumberOfTurns, "2.5"
+        )
+
+    def test_feature_edit(self):
+        p = self.read("nx_params:8")
+        self.assertFalse(p["values"][1]["editable"])
+        self.stage("param", {"target": "8", "values": {"p1": 44}}, p["snapshot"])
+        self.execute()
+        self.assertEqual(self.expr.RightHandSide, "44")
+        self.session.UpdateManager.DoUpdate.assert_called_once()
+
+    def test_feature_protection(self):
+        p = self.read("nx_params:8")
+        for name in ("p2", "p1"):
+            self.stage("param", {"target": "8", "values": {name: 16}}, p["snapshot"])
+            if name == "p1":
+                self.expr.RightHandSide = "31"
+            with self.assertRaises(ValueError):
+                self.execute()
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_palette(self):
+        style = self.session.DisplayManager.NewDisplayModification.return_value
+        style.Apply.side_effect = lambda selected: setattr(
+            selected[0], "Color", style.NewColor
+        )
+        info = self.read("nx_list_faces:1")
+        self.assertEqual(info["faces"][0]["tag"], "100")
+        self.stage(
+            "face_color",
+            {"target": "1", "faces": ["100"], "color": 9},
+            info["snapshot"],
+        )
+        self.execute()
+        self.assertEqual(self.body.GetFaces()[0].Color, 9)
+        style.Dispose.assert_called_once()
+
+    def test_view_cancel(self):
+        key = self.stage("view", {"orient": "iso"})
+        self.assertFalse(self.execute(lambda _: False))
+        self.assertEqual(tj.task_status(key)["state"], "cancelled")
+        self.part.ModelingViews.WorkView.Orient.assert_not_called()
+
+    def test_step_path(self):
+        for path in (
+            "../demo.stp",
+            "NUL.step",
+            "demo.x_t",
+            "\\sub\\a.step",
+            "a.step:stream",
+        ):
+            with self.assertRaises(ValueError):
+                w.step_path(path)
+
+    def export(self):
+        self.part.IsModified = False
+        source = tj.part_path("demo.prt")
+        source.touch()
+        self.part.FullPath = str(source)
+        b = self.session.DexManager.CreateStepCreator.return_value
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(STEP)
+        self.stage("export_step", {"path": "demo.step"}, self.snapshot)
+        return w.step_path("demo.step"), b
+
+    def test_export(self):
+        path, b = self.export()
+        self.execute()
+        self.assertEqual(path.read_bytes(), STEP)
+        b.Destroy.assert_called_once()
+
+    def test_no_overwrite(self):
+        path, b = self.export()
+
+        def race():
+            path.write_bytes(b"existing")
+            Path(b.OutputFile).write_bytes(STEP)
+
+        b.Commit.side_effect = race
+        with self.assertRaises(FileExistsError):
+            self.execute()
+        self.assertEqual(path.read_bytes(), b"existing")
+
+    def test_invalid_export(self):
+        path, b = self.export()
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(b"truncated")
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertFalse(path.exists())
+
+    def test_step_import(self):
+        path = w.step_path("demo.step")
+        path.write_bytes(STEP)
+        self.part.Bodies = []
+        self.stage("import_step", {"path": path.name, "digest": w.step_digest(path)})
+        b = self.session.DexManager.CreateStepImporter.return_value
+        b.Commit.side_effect = lambda: self.part.Bodies.append(self.body)
+        self.execute()
+        b.Destroy.assert_called_once()
+        self.part.Save.assert_not_called()
+
+    def test_changed_import(self):
+        path = w.step_path("demo.step")
+        path.write_bytes(STEP)
+        self.part.Bodies = []
+        self.stage("import_step", {"path": path.name, "digest": w.step_digest(path)})
+
+        def change(_):
+            path.write_bytes(STEP.replace(b"DATA;", b"DATA; "))
+            return True
+
+        with self.assertRaises(ValueError):
+            self.execute(change)
+        self.session.DexManager.CreateStepImporter.assert_not_called()
+
+    def test_drawing(self):
+        self.stage(
+            "sheet",
+            {
+                "name": "Plate",
+                "size": "A4",
+                "scale": 1.0,
+                "projection": "first",
+                "model_view": "Top",
+            },
+        )
+        self.execute()
+        self.assertEqual(self.read("nx_list_drafting_views")["views"][0]["id"], "81")
+        for i, e in enumerate(self.body.GetEdges()):
+            e.GetVertices.return_value = [
+                NS(X=100.0 * i, Y=0.0, Z=0.0),
+                NS(X=100.0 * i, Y=60.0, Z=0.0),
+            ]
+            e.SolidEdgeType = self.nx.Edge.EdgeType.Linear
+        b = self.part.Dimensions.CreateRapidDimensionBuilder.return_value
+        b.Commit.side_effect = lambda: self.dims.append(
+            NS(Tag=9, ComputedSize=100.0, Name="Length")
+        )
+        self.stage(
+            "dimension",
+            {
+                "target": "1",
+                "first": 0,
+                "second": 1,
+                "view": "81",
+                "x": 30,
+                "y": 100,
+                "measurement": "horizontal",
+            },
+            self.snapshot,
+        )
+        self.execute()
+        self.assertEqual(
+            self.read("nx_list_dimensions")["dimensions"][0]["value"], 100.0
+        )
+        b.Destroy.assert_called_once()
+
+    def test_documented_inventory(self):
+        import asyncio
+        import re
+
+        from serve import create
+
+        root = Path(w.__file__).resolve().parent
+        doc = (root / "README.md").read_text(encoding="utf8")
+        matrix = (root / "MIGRATION.md").read_text(encoding="utf8")
+        old = {
+            s.split(chr(96))[1]
+            for s in matrix.splitlines()
+            if s.startswith("| " + chr(96)) and "待迁移" not in s
+        }
+        found = set()
+
+        async def inspect():
+            for role, count in re.findall(
+                r"^\| (\w+)(?: --root 安装目录)? \| (\d+) \|", doc, re.MULTILINE
+            ):
+                registered = await create(role, root, root / "unused").list_tools()
+                self.assertEqual(len(registered), int(count))
+                for item in registered:
+                    self.assertNotIn(item.name, found)
+                    found.add(item.name)
+
+        asyncio.run(inspect())
+        self.assertEqual(
+            found - old,
+            {
+                "prepare_test_box",
+                "nx_task_status",
+                "nx_part_info",
+                "discard_draft",
+                "nx_sheet_bodies",
+            },
+        )
+        self.assertEqual(old - found, set())
+
+    def test_update_failure(self):
+        snapshot = self.read("nx_params:8")["snapshot"]
+        self.stage("param", {"target": "8", "values": {"p1": 13}}, snapshot)
+        self.session.UpdateManager.DoUpdate.return_value = 1
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_modified_source(self):
+        path, b = self.export()
+        self.part.IsModified = True
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertFalse(path.exists())
+        b.Commit.assert_not_called()
+
+    def test_export_outside_workspace(self):
+        path, b = self.export()
+        outside = Path.home() / "origin.prt"
+        outside.touch()
+        self.part.FullPath = str(outside)
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertFalse(path.exists())
+        b.Commit.assert_not_called()

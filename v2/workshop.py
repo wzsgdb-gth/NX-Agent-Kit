@@ -1,0 +1,648 @@
+"""Fixed workshop operations for NX Python 3.7. Loaded by both Journals."""
+
+import hashlib
+import json
+import math
+import os
+import re
+import shutil
+import tempfile
+from contextlib import contextmanager
+from pathlib import Path
+
+FIELDS = {
+    "counterbore": "target x y bore depth outer recess offset",
+    "countersink": "target x y bore depth outer angle offset",
+    "shell": "target thickness index",
+    "thicken": "target thickness reverse",
+    "loft": "profiles body",
+    "helix": "pitch diameter turns",
+    "color": "target color",
+    "face_color": "target faces color",
+    "view": "orient",
+    "param": "target values",
+    "sheet": "name size projection scale model_view",
+    "dimension": "target view first second x y measurement",
+    "export_step": "path",
+    "import_step": "path digest",
+}
+VIEWS = {
+    "iso": "Isometric",
+    "front": "Front",
+    "top": "Top",
+    "bottom": "Bottom",
+    "left": "Left",
+    "right": "Right",
+    "back": "Back",
+}
+SIZES = {"A4": (297.0, 210.0), "A3": (420.0, 297.0)}
+READS = (
+    "nx_list_dimensions",
+    "nx_list_drafting_views",
+    "nx_expressions",
+    "nx_sheet_bodies",
+)
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,47}")
+DIGEST = re.compile("[a-f0-9]{64}")
+
+
+def number(v, minimum=-100000, maximum=100000):
+    if type(v) not in (float, int) or not minimum <= v <= maximum:
+        raise ValueError("invalid numeric parameter")
+    return v
+
+
+def tag(value):
+    if not isinstance(value, str) or not re.fullmatch("[1-9][0-9]{0,19}", value):
+        raise ValueError("use a current decimal NX tag")
+    return value
+
+
+def step_path(name):
+    if not isinstance(name, str) or not re.fullmatch(
+        r"[a-zA-Z0-9_\-\u4e00-\u9fff]{1,64}\.(?:step|stp)", name, re.IGNORECASE
+    ):
+        raise ValueError("expected a simple STEP filename")
+    if re.fullmatch(
+        r"CON|NUL|AUX|PRN|COM[0-9]|LPT[0-9]", name.split(".")[0], re.IGNORECASE
+    ):
+        raise ValueError("reserved filename")
+    root = Path.home() / ".nxak-v2" / "test-parts"
+    path = root / name
+    if (
+        root.resolve() != root.absolute()
+        or path.is_symlink()
+        or path.resolve().parent != root
+    ):
+        raise ValueError("redirected path")
+    if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
+        raise ValueError("expected ordinary unshared file")
+    return path
+
+
+def step_digest(path):
+    if not 1 <= path.stat().st_size <= 128 * 1024 * 1024:
+        raise ValueError("STEP file outside test size limit")
+    h = hashlib.sha256()
+    with path.open("rb") as stream:
+        if not stream.read(64).lstrip().startswith(b"ISO-10303-21;"):
+            raise ValueError("expected STEP Part 21 header")
+        stream.seek(0)
+        tail = b""
+        for chunk in iter(lambda: stream.read(65536), b""):
+            h.update(chunk)
+            tail = (tail + chunk)[-128:]
+        if not tail.rstrip().endswith(b"END-ISO-10303-21;"):
+            raise ValueError("incomplete STEP file")
+    return h.hexdigest()
+
+
+def recess(p):
+    if "angle" in p:
+        return (p["outer"] - p["bore"]) / (2 * math.tan(math.radians(p["angle"] / 2)))
+    return p["recess"]
+
+
+def validate(job):
+    if set(job) != {"op", "kind", "params", "snapshot"} or job["op"] != "workshop":
+        raise ValueError("unknown job structure")
+    k, p = job["kind"], job["params"]
+    if k not in FIELDS or not isinstance(p, dict) or set(p) != set(FIELDS[k].split()):
+        raise ValueError("unexpected operation or arguments")
+    if "target" in p or k == "export_step":
+        if not isinstance(job["snapshot"], str) or not DIGEST.fullmatch(
+            job["snapshot"]
+        ):
+            raise ValueError("fresh snapshot required")
+    elif job["snapshot"] is not None:
+        raise ValueError("unexpected selection")
+    for key, v in p.items():
+        if key in ("target", "view"):
+            tag(v)
+        elif key in ("x", "y"):
+            number(v)
+        elif key in (
+            "bore",
+            "outer",
+            "depth",
+            "pitch",
+            "diameter",
+            "thickness",
+            "recess",
+        ):
+            number(v, 0.01)
+        elif key in ("first", "second", "index"):
+            if type(v) is not int or not 0 <= v < 80:
+                raise ValueError("invalid zero-based index")
+        elif key == "color":
+            if type(v) is not int or not 1 <= v <= 216:
+                raise ValueError("palette must be 1..216")
+        elif key == "faces":
+            if (
+                not isinstance(v, list)
+                or not 1 <= len(v) <= 32
+                or len(set(map(tag, v))) != len(v)
+            ):
+                raise ValueError("select distinct face tags")
+        elif key == "path":
+            step_path(v)
+    if k in ("counterbore", "countersink"):
+        number(p["offset"], 0)
+        if k == "countersink":
+            number(p["angle"], 1, 179)
+        if p["outer"] <= p["bore"] or not 0.01 <= recess(p) < p["depth"]:
+            raise ValueError("invalid recess for this bore and depth")
+    elif k == "loft":
+        rows = p["profiles"]
+        if (
+            p["body"] not in ("solid", "sheet")
+            or not isinstance(rows, list)
+            or not 2 <= len(rows) <= 12
+        ):
+            raise ValueError("expected 2..12 circular sections")
+        last = None
+        for row in rows:
+            if not isinstance(row, dict) or set(row) != {"x", "y", "z", "r"}:
+                raise ValueError("expected circle x,y,z,r")
+            for a in "xyz":
+                number(row[a])
+            number(row["r"], 0.01)
+            if last is not None and row["z"] - last < 0.01:
+                raise ValueError("sections must ascend along Z")
+            last = row["z"]
+    elif k == "thicken" and type(p["reverse"]) is not bool:
+        raise TypeError("expected direction flag")
+    elif k == "helix":
+        if number(p["turns"], 0.01, 500) * p["pitch"] > 100000:
+            raise ValueError("helix too long")
+    elif k == "param":
+        values = p["values"]
+        if not isinstance(values, dict) or not 1 <= len(values) <= 8:
+            raise ValueError("expected 1..8 named expressions")
+        for name, value in values.items():
+            if not IDENT.fullmatch(name):
+                raise ValueError("invalid expression name")
+            number(value)
+    elif k == "view" and p["orient"] not in (*VIEWS, "fit"):
+        raise ValueError("unknown orientation")
+    elif k == "sheet":
+        if (
+            not IDENT.fullmatch(p["name"])
+            or p["size"] not in SIZES
+            or p["projection"] not in ("first", "third")
+            or p["model_view"] not in VIEWS.values()
+        ):
+            raise ValueError("invalid drawing settings")
+        number(p["scale"], 0.01, 100)
+    elif k == "dimension":
+        if p["first"] == p["second"] or p["measurement"] not in (
+            "horizontal",
+            "vertical",
+        ):
+            raise ValueError("choose two distinct edges and horizontal or vertical")
+    elif k == "import_step" and not DIGEST.fullmatch(p["digest"]):
+        raise ValueError("invalid fingerprint")
+
+
+def find(items, key):
+    for item in items:
+        if str(item.Tag) == key:
+            return item
+    raise ValueError("object not found in work part")
+
+
+def stamp(obj):
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, allow_nan=False).encode()
+    ).hexdigest()
+
+
+def expressions(items):
+    rows = []
+    for i, expr in enumerate(items):
+        if i >= 100:
+            raise ValueError("expression list exceeds test limit")
+        rhs = str(expr.RightHandSide)
+        rows.append(
+            {
+                "name": str(expr.Name)[:48],
+                "formula": rhs[:100],
+                "editable": bool(
+                    len(rhs) <= 100
+                    and IDENT.fullmatch(expr.Name)
+                    and re.fullmatch(
+                        r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", rhs.strip()
+                    )
+                ),
+            }
+        )
+    if len(json.dumps(rows, ensure_ascii=False).encode("utf8")) > 30000:
+        raise ValueError("expression payload exceeds transport limit")
+    return rows
+
+
+def feature_data(part, key):
+    feature = find(part.Features, tag(key))
+    data = expressions(feature.GetExpressions())
+    return {
+        "feature": key,
+        "values": data,
+        "snapshot": stamp([os.getpid(), str(part.Tag), key, data]),
+    }
+
+
+def sheets(part):
+    return [b for b in part.Bodies if not b.IsSolidBody and b.IsSheetBody]
+
+
+def sheet_data(part):
+    rows = [
+        {"id": str(b.Tag), "faces": [str(f.Tag) for f in b.GetFaces()]}
+        for b in sheets(part)
+    ]
+    if len(rows) > 32 or sum(len(r["faces"]) for r in rows) > 500:
+        raise ValueError("too many sheets or faces")
+    return {"sheets": rows, "snapshot": stamp([os.getpid(), str(part.Tag), rows])}
+
+
+def drawing_views(part):
+    return list(part.DrawingSheets.CurrentDrawingSheet.GetDraftingViews())
+
+
+def read(ops, nx, session, method):
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("select a displayed metric part")
+    if method.startswith("nx_params:"):
+        return feature_data(part, method.split(":", 1)[1])
+    if method == "nx_expressions":
+        return {"expressions": expressions(part.Expressions.GetVisibleExpressions())}
+    if method == "nx_sheet_bodies":
+        return sheet_data(part)
+    if method == "nx_list_drafting_views":
+        views = drawing_views(part)
+        return {
+            "views": [{"id": str(v.Tag), "name": str(v.Name)[:48]} for v in views[:50]],
+            "partial": len(views) > 50,
+        }
+    if method == "nx_list_dimensions":
+        dims = list(part.Dimensions)
+        return {
+            "dimensions": [
+                {
+                    "id": str(d.Tag),
+                    "value": float(d.ComputedSize),
+                    "name": str(d.Name)[:48],
+                }
+                for d in dims[:50]
+            ],
+            "partial": len(dims) > 50,
+        }
+    if not method.startswith("nx_list_faces:"):
+        raise ValueError("unsupported read operation")
+    key = tag(method.split(":", 1)[1])
+    selected = ops.bodies(part)
+    faces = list(selected[key].GetFaces())
+    return {
+        "body_id": key,
+        "faces": [
+            {
+                "index": i,
+                "tag": str(f.Tag),
+                "type": str(f.SolidFaceType)[:40],
+                "color": int(f.Color),
+                "edges": len(f.GetEdges()),
+            }
+            for i, f in enumerate(faces[:80])
+        ],
+        "partial": len(faces) > 80,
+        "snapshot": ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selected),
+    }
+
+
+def check(ops, nx, session, job):
+    validate(job)
+    k, p = job["kind"], job["params"]
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("select a displayed metric part")
+    state = None
+    if k == "param":
+        report = feature_data(part, p["target"])
+        state = report["snapshot"]
+        if not set(p["values"]) <= {
+            row["name"] for row in report["values"] if row["editable"]
+        }:
+            raise ValueError("only literal feature expressions may change")
+    elif k == "thicken":
+        state = sheet_data(part)["snapshot"]
+        find(sheets(part), p["target"])
+    elif k == "import_step":
+        if any(True for _ in part.Bodies):
+            raise ValueError("use an empty metric test part")
+        if step_digest(step_path(p["path"])) != p["digest"]:
+            raise ValueError("STEP file changed")
+    elif "target" in p or k == "export_step":
+        selected = ops.bodies(part)
+        state = ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selected)
+        if k == "export_step":
+            source = Path(part.FullPath)
+            if (
+                source.parent != step_path(p["path"]).parent
+                or source.suffix.lower() != ".prt"
+                or not source.is_file()
+                or source.is_symlink()
+                or source.stat().st_nlink != 1
+            ):
+                raise ValueError("export only a saved test part in test-parts")
+            if (
+                not selected
+                or step_path(p["path"]).exists()
+                or not part.FullPath
+                or part.IsModified
+            ):
+                raise ValueError("save work part first and choose a new filename")
+        else:
+            body = selected[p["target"]]
+            if k == "shell" and p["index"] >= len(body.GetFaces()):
+                raise ValueError("missing face")
+            if k == "face_color" and not set(p["faces"]) <= {
+                str(f.Tag) for f in body.GetFaces()
+            }:
+                raise ValueError("face not on target")
+            if k == "dimension":
+                find(drawing_views(part), p["view"])
+                if max(p["first"], p["second"]) >= len(body.GetEdges()):
+                    raise ValueError("missing edge")
+    if state != job["snapshot"]:
+        raise ValueError("stale selection")
+    if k == "export_step":
+        stats = source.stat()
+        return part.Tag, state, str(source), stats.st_size, stats.st_mtime_ns
+    return part.Tag, state
+
+
+@contextmanager
+def managed(builder):
+    try:
+        yield builder
+    finally:
+        builder.Destroy()
+
+
+def cut(ops, nx, part, p):
+    uf = nx.UF.UFSession.GetUFSession()
+    body = ops.bodies(part)[p["target"]]
+    data = ops.measure(uf, body)
+    z = data["bounds_mm"][5] - p["offset"]
+    depth = recess(p)
+    wide = {"d": p["outer"]} if "recess" in p else {"d1": p["outer"], "d2": p["bore"]}
+    for tool, h in ((wide, depth), ({"d": p["bore"]}, p["depth"])):
+        before = ops.bodies(part)
+        prior = ops.measure(uf, body)["volume_mm3"]
+        tool.update({"h": h, "dir": [0, 0, -1], "origin": [p["x"], p["y"], z]})
+        ops.create(nx, part, "cone" if "d1" in tool else "cylinder", tool)
+        plus = ops.bodies(part)
+        if not before.keys() < plus.keys() or len(plus) != len(before) + 1:
+            raise RuntimeError("missing cutter")
+        cutter = plus[next(iter(plus.keys() - before.keys()))]
+        others = set(before) - {str(body.Tag)}
+        ops.combine(nx, part, body, cutter, "subtract")
+        after = ops.bodies(part)
+        if not others < after.keys() or len(after) != len(before):
+            raise RuntimeError("cut must leave one target")
+        body = after[next(iter(after.keys() - others))]
+        if not 0 < ops.measure(uf, body)["volume_mm3"] < prior:
+            raise RuntimeError("cut did not reduce volume")
+
+
+def surface(ops, nx, part, k, p):
+    null = nx.Features.Feature.Null
+    before = ops.bodies(part)
+    if k == "loft":
+        prior = {str(b.Tag) for b in sheets(part)}
+        with managed(
+            part.Features.CreateThroughCurvesBuilder(nx.Features.ThroughCurves.Null)
+        ) as b:
+            types = nx.Features.ThroughCurvesBuilder.BodyPreferenceTypes
+            b.BodyPreference = types.Solid if p["body"] == "solid" else types.Sheet
+            for row in p["profiles"]:
+                pos = nx.Point3d(row["x"], row["y"], row["z"])
+                arc = part.Curves.CreateArc(
+                    pos,
+                    nx.Vector3d(1.0, 0.0, 0.0),
+                    nx.Vector3d(0.0, 1.0, 0.0),
+                    row["r"],
+                    0.0,
+                    2 * math.pi,
+                )
+                section = part.Sections.CreateSection(0.001, 0.001, 0.5)
+                rule = part.ScRuleFactory.CreateRuleCurveDumb([arc])
+                seed = nx.Point3d(row["x"] + row["r"], row["y"], row["z"])
+                section.AddToSection(
+                    [rule],
+                    arc,
+                    nx.NXObject.Null,
+                    nx.NXObject.Null,
+                    seed,
+                    nx.Section.Mode.Create,
+                )
+                b.SectionsList.Append(section)
+            b.CommitFeature()
+        if p["body"] == "sheet":
+            if len({str(b.Tag) for b in sheets(part)} - prior) != 1:
+                raise RuntimeError("expected one new sheet")
+            return
+    elif k == "shell":
+        target = before[p["target"]]
+        uf = nx.UF.UFSession.GetUFSession()
+        initial = ops.measure(uf, target)["volume_mm3"]
+        face = target.GetFaces()[p["index"]]
+        with managed(part.Features.CreateShellBuilder(null)) as b:
+            b.DefaultThickness.RightHandSide = ops.length(p["thickness"])
+            b.RemovedFacesCollector.ReplaceRules(
+                [part.ScRuleFactory.CreateRuleFaceDumb([face])], False
+            )
+            b.CommitFeature()
+        after = ops.bodies(part)
+        untouched = set(before) - {p["target"]}
+        if len(after) != len(before) or not untouched < after.keys():
+            raise RuntimeError("unexpected shell result")
+        if (
+            not 0
+            < ops.measure(uf, after[next(iter(after.keys() - untouched))])["volume_mm3"]
+            < initial
+        ):
+            raise RuntimeError("expected inward shell")
+        return
+    else:
+        target = find(sheets(part), p["target"])
+        with managed(part.Features.CreateThickenBuilder(null)) as b:
+            b.FaceCollector.ReplaceRules(
+                [part.ScRuleFactory.CreateRuleFaceDumb(list(target.GetFaces()))], False
+            )
+            b.FirstOffset.RightHandSide = ops.length(p["thickness"])
+            b.SecondOffset.RightHandSide = "0"
+            b.ReverseDirection = p["reverse"]
+            b.CommitFeature()
+    after = ops.bodies(part)
+    if len(after) != len(before) + 1 or not before.keys() < after.keys():
+        raise RuntimeError("expected one additional solid")
+
+
+def drawing(nx, part, k, p):
+    if k == "sheet":
+        if any(s.Name == p["name"] for s in part.DrawingSheets):
+            raise ValueError("sheet name exists")
+        model = part.ModelingViews.FindObject(p["model_view"])
+        spec = nx.Drawings.DrawingSheetBuilder
+        w, h = SIZES[p["size"]]
+        with managed(
+            part.DrawingSheets.DrawingSheetBuilder(nx.Drawings.DrawingSheet.Null)
+        ) as b:
+            b.Name = p["name"]
+            b.Units = spec.SheetUnits.Metric
+            b.AutoStartViewCreation = False
+            b.Option = spec.SheetOption.CustomSize
+            b.Length, b.Height = w, h
+            b.ScaleNumerator, b.ScaleDenominator = p["scale"], 1.0
+            angle = spec.SheetProjectionAngle
+            b.ProjectionAngle = (
+                angle.First if p["projection"] == "first" else angle.Third
+            )
+            sheet = b.Commit()
+        sheet.Open()
+        with managed(
+            part.DraftingViews.CreateBaseViewBuilder(nx.Drawings.BaseView.Null)
+        ) as b:
+            b.SelectModelView.SelectedView = model
+            b.Scale.Numerator, b.Scale.Denominator = p["scale"], 1.0
+            b.Placement.Placement.SetValue(
+                nx.Point.Null, nx.View.Null, nx.Point3d(w / 2, h / 2, 0.0)
+            )
+            b.Commit()
+        if not drawing_views(part):
+            raise RuntimeError("base view missing")
+        return
+    view = find(drawing_views(part), p["view"])
+    edges = list(find(part.Bodies, p["target"]).GetEdges())
+    old = {str(d.Tag) for d in part.Dimensions}
+    with managed(part.Dimensions.CreateRapidDimensionBuilder(None)) as b:
+        methods = nx.Annotations.DimensionMeasurementBuilder.MeasurementMethod
+        b.Measurement.Method = (
+            methods.Horizontal if p["measurement"] == "horizontal" else methods.Vertical
+        )
+        for slot, i in (
+            (b.FirstAssociativity, p["first"]),
+            (b.SecondAssociativity, p["second"]),
+        ):
+            edge = edges[i]
+            if edge.SolidEdgeType != nx.Edge.EdgeType.Linear:
+                raise ValueError("select straight edges only")
+            a, c = edge.GetVertices()
+            mid = nx.Point3d((a.X + c.X) / 2, (a.Y + c.Y) / 2, (a.Z + c.Z) / 2)
+            slot.SetValue(
+                nx.InferSnapType.SnapType.Mid, edge, view, mid, None, None, mid
+            )
+        b.Origin.Origin.SetValue(None, nx.View.Null, nx.Point3d(p["x"], p["y"], 0.0))
+        b.Commit()
+    added = [d for d in part.Dimensions if str(d.Tag) not in old]
+    if len(added) != 1 or not 0 < float(added[0].ComputedSize) < math.inf:
+        raise RuntimeError("expected a measurable dimension")
+
+
+def exchange(nx, session, k, p):
+    path = step_path(p["path"])
+    path.parent.mkdir(mode=0o700, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=str(path.parent)) as temp:
+        scratch = Path(temp) / "exchange.stp"
+        if k == "import_step":
+            shutil.copyfile(str(path), str(scratch))
+            if step_digest(scratch) != p["digest"]:
+                raise ValueError("STEP changed during review")
+            part = session.Parts.Work
+            with managed(session.DexManager.CreateStepImporter()) as b:
+                b.ImportTo = nx.StepImporter.ImportToOption.WorkPart
+                b.InputFile = str(scratch)
+                b.ProcessHoldFlag = True
+                b.Commit()
+            if session.Parts.Work.Tag != part.Tag or not any(True for _ in part.Bodies):
+                raise RuntimeError("import did not populate work part")
+        else:
+            with managed(session.DexManager.CreateStepCreator()) as b:
+                b.ExportAs = nx.StepCreator.ExportAsOption.Ap214
+                b.ExportFrom = nx.StepCreator.ExportFromOption.ExistingPart
+                b.InputFile = session.Parts.Work.FullPath
+                b.OutputFile = str(scratch)
+                b.ObjectTypes.Solids = True
+                b.ObjectTypes.Surfaces = False
+                b.ProcessHoldFlag = True
+                b.Commit()
+            step_digest(scratch)
+            # Publish only a finished file. Hard-link creation never replaces a destination.
+            os.link(str(scratch), str(path))
+
+
+def apply(ops, nx, session, job, mark):
+    k, p = job["kind"], job["params"]
+    part = session.Parts.Work
+    if k in ("counterbore", "countersink"):
+        cut(ops, nx, part, p)
+    elif k in ("shell", "loft", "thicken"):
+        surface(ops, nx, part, k, p)
+    elif k == "helix":
+        with managed(part.Features.CreateHelixBuilder(nx.Features.Helix.Null)) as b:
+            b.SizeOption = b.SizeOptions.Diameter
+            b.SizeLaw.Value.RightHandSide = ops.length(p["diameter"])
+            b.LengthMethod = b.LengthMethods.Turns
+            b.NumberOfTurns = ops.length(p["turns"])
+            b.PitchLaw.Value.RightHandSide = ops.length(p["pitch"])
+            if b.CommitFeature() is None:
+                raise RuntimeError("helix was not created")
+    elif k == "param":
+        items = {e.Name: e for e in find(part.Features, p["target"]).GetExpressions()}
+        for name, val in p["values"].items():
+            items[name].RightHandSide = ops.length(val)
+        if session.UpdateManager.DoUpdate(mark) != 0:
+            raise RuntimeError("NX update returned errors")
+        for name, val in p["values"].items():
+            if not math.isclose(float(items[name].RightHandSide), val, abs_tol=1e-10):
+                raise RuntimeError("parameter readback failed")
+    elif k in ("color", "face_color"):
+        body = find(part.Bodies, p["target"])
+        targets = (
+            [body]
+            if k == "color"
+            else [find(body.GetFaces(), key) for key in p["faces"]]
+        )
+        style = session.DisplayManager.NewDisplayModification()
+        try:
+            style.ApplyToAllFaces = k == "color"
+            style.NewColor = p["color"]
+            style.Apply(targets)
+        finally:
+            style.Dispose()
+        if any(obj.Color != p["color"] for obj in targets):
+            raise RuntimeError("colour readback failed")
+    elif k == "view":
+        view = part.ModelingViews.WorkView
+        if p["orient"] == "fit":
+            view.Fit()
+        else:
+            view.Orient(
+                getattr(nx.View.Canned, VIEWS[p["orient"]]), nx.View.ScaleAdjustment.Fit
+            )
+    elif k in ("sheet", "dimension"):
+        drawing(nx, part, k, p)
+    elif k in ("import_step", "export_step"):
+        exchange(nx, session, k, p)
+    else:
+        raise ValueError("unknown task")

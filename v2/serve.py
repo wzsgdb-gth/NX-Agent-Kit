@@ -70,7 +70,17 @@ def create(role, root, db):
 
         server.add_tool(nx_sorting_cycle_plan)
         server.add_tool(nx_roller_conveyor_plan)
-    elif role in ("runtime", "inspect", "geometry"):
+    elif role in (
+        "runtime",
+        "inspect",
+        "geometry",
+        "machining",
+        "surface",
+        "parameters",
+        "display",
+        "exchange",
+        "drafting",
+    ):
 
         def read(name):
             try:
@@ -83,6 +93,29 @@ def create(role, root, db):
                 raise RuntimeError("NX read failed: " + reply["error"])
             return reply["result"]
 
+        if role in (
+            "machining",
+            "surface",
+            "parameters",
+            "display",
+            "exchange",
+            "drafting",
+        ):
+            import workshop_tools as menus
+
+            if role in ("surface", "parameters", "drafting"):
+                {
+                    "surface": menus.surfaces,
+                    "parameters": menus.parameters,
+                    "drafting": menus.drafting,
+                }[role](server, read)
+            else:
+                {
+                    "machining": menus.machining,
+                    "display": menus.display,
+                    "exchange": menus.exchange,
+                }[role](server)
+            return server
         if role == "geometry":
             from solid_tools import geometry
 
@@ -140,6 +173,12 @@ if __name__ == "__main__":
             "files",
             "sketch",
             "geometry",
+            "machining",
+            "surface",
+            "parameters",
+            "display",
+            "exchange",
+            "drafting",
             "primitive",
             "copy",
             "edit",

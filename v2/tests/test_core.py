@@ -539,3 +539,52 @@ class Core(unittest.TestCase):
                 )
 
         asyncio.run(run())
+
+    def test_workshop_stdio(self):
+        async def run():
+            cases = [
+                (
+                    "machining",
+                    3,
+                    "nx_countersink_hole",
+                    {
+                        "body_id": "1",
+                        "center": {"x": 15, "y": 15},
+                        "hole_diameter": 8,
+                        "hole_depth": 20,
+                        "countersink_diameter": 16,
+                        "snapshot": "a" * 64,
+                    },
+                ),
+                (
+                    "surface",
+                    5,
+                    "nx_loft",
+                    {"profiles": [{"x": 0, "y": 0, "z": z, "r": 15} for z in (0, 10)]},
+                ),
+                ("display", 4, "nx_fit_view", {}),
+                (
+                    "exchange",
+                    2,
+                    "nx_export_step",
+                    {"path": "plate.stp", "snapshot": "a" * 64},
+                ),
+                (
+                    "parameters",
+                    3,
+                    "nx_set_param",
+                    {"feature": "123", "values": {"p1": 5}, "snapshot": "b" * 64},
+                ),
+                ("drafting", 4, "nx_create_drawing_sheet", {}),
+            ]
+            for role, count, tool, args in cases:
+                async with self.client(role) as client:
+                    self.assertEqual(len((await client.list_tools()).tools), count)
+                    result = await client.call_tool(tool, args)
+                    self.assertFalse(result.isError, result.content)
+                    self.assertFalse(result.structuredContent["model_modified"])
+                    if role == "machining":
+                        self.assertAlmostEqual(result.structuredContent["recess_mm"], 4)
+                    self.live.with_name("pending-task.json").unlink()
+
+        asyncio.run(run())

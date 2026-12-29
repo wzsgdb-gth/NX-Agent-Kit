@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第三批
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第四批
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 44 个工具，含 40 个与 V1 同名的入口及 4 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 65 个工具，含 60 个与 V1 同名的入口及 5 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -17,13 +17,19 @@
 | geometry | 3 | 实体测量、体积偏差、边索引 |
 | edit | 5 | 布尔、合并、孔、倒角和圆角 |
 | copy | 3 | 镜像、直线和圆周复制 |
+| machining | 3 | 圆柱沉孔、锥形沉孔、螺旋线 |
+| surface | 5 | 面和片体查询、抽壳、加厚、圆截面放样 |
+| parameters | 3 | 读取特征表达式、修改数值常量 |
+| display | 4 | 实体或面着色、标准视图和适合窗口 |
+| exchange | 2 | 测试目录内的 STEP 导入导出 |
+| drafting | 4 | 图纸、视图读取、尺寸读取与实验性线性标注 |
 
 ## 模块与边界
 
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 11 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 17 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -40,7 +46,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部五个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
+测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部六个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
 
 ## 实机只读自检
 
@@ -128,6 +134,37 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 - sketch 的 nx_revolve 接收已冻结、无内圆的凸多边形，旋转轴用两个 XY 点表示，不能横穿轮廓。角度 0.01 到 360 度，支持反向。以矩形 (0,2) 到 (10,4) 绕 X 轴转 360 度为例，理论体积约 376.9911 mm³。
 - copy 的 nx_mirror 使用 XY、XZ 或 YZ 主平面加偏移，可能保留辅助基准面。直线与圆周阵列创建独立副本，count 含原件，结果总数最多 32 个。圆周整圈均分，非整圈包含终点。程序检查数量和体积，位置、碰撞、方向和关联性需实机复核。
 - 以上为离线模拟通过的实验路径。NXOpen 构造器、枚举、单位、默认坐标系及撤销都需要目标版本实测。禁止将 completed 当作模型验收结论。
+
+## 第四批实验工具
+
+复制上文的 runtime 配置，将最后一个参数改成需要的服务名，并给每个服务独立命名。额外保留同目录中的 workshop.py、workshop_tools.py 和 solid_ops.py。按需启用，安装步骤不变。每个读取请求需要正在运行的 nxak2_journal.py。每次写入都单独提交、结束只读监听、在 NX 播放 task_journal.py 并确认。可通过 files 服务中的 nx_task_status 查询回执。以下流程在模拟环境验收，真实 NX 版本、模块许可、枚举及单位须在本机核对。
+
+### 沉孔与曲面
+
+- machining 的两种孔都从目标实体包围盒最高 Z 减去 start_offset 后向下切削。仅用于水平平板，孔深和沉孔深度共用起点。先用 geometry 的 nx_measure 获取 body_id 对应的 id 和 snapshot。孔由两次布尔切除生成，任一步失败都会尝试撤销整组操作。
+- 在 100 × 60 × 20 mm 无孔测试板上，调用 nx_counterbore_hole。使用中心 (15,15)、直径 8、深度 22、沉孔直径 16、沉孔深度 4。预期一个实体，上部直径 16、下部直径 8，理论体积约 118391.50 mm³。另用一块无孔板试 nx_countersink_hole，改为直径 16、夹角 90°，计算出的锥段深度为 4 mm。
+- nx_helix 生成螺旋引导曲线，位置依赖 NX 默认设置。没有螺纹切削功能。
+- surface 的 nx_list_faces 返回前 80 个面的编号、标签、类型、颜色、边数和 snapshot。nx_shell 仅支持去掉一个面并向内抽壳。不能唯一识别目标面时请取消。
+- nx_loft 仅接受按 Z 递增的 2 到 12 个水平圆截面。示例参数 `{"profiles":[{"x":0,"y":0,"z":0,"r":15},{"x":2,"y":0,"z":25,"r":10}],"body":"sheet"}`。完成后用 nx_sheet_bodies 查询片体 id 和对应 snapshot，再交给 nx_thicken 加厚整张片体。片体快照仅含会话、片体和面标签，同标签下的几何变更仍需目视核对。
+
+### 参数与显示
+
+- 用 inspect 的 nx_list_features 获取 feature 标签，再用 parameters 的 nx_params 核对表达式。nx_set_param 的 values 按表达式名称填写，例如 `{"p1":35}`，同时提交本次 nx_params 返回的 snapshot。仅允许标记为 editable 的数值常量，不接受公式或任意代码。更新后核对下游特征。nx_expressions 只列出可见表达式，最多 100 条。表达式可能包含设计信息。
+- display 的 nx_set_color 对一个实体和全部面应用 NX 色号 1 到 216。nx_set_face_color 需要同一实体的 face_tags 和 nx_list_faces 快照。nx_view 支持标准方向或 fit，nx_fit_view 只调整视图范围。
+
+### STEP 交换
+
+仅处理本人可信的测试文件。使用 `%USERPROFILE%\.nxak-v2\test-parts` 中的简单文件名，扩展名为 .stp 或 .step。最大 128 MiB，要求有 STEP Part 21 文件头和结束标记。这项检查无法证明文件安全或几何正确。
+
+1. 导出前把毫米制测试件保存到上述目录，保持工作零件与显示零件相同。重新用 nx_measure 获取 snapshot，提交 nx_export_step，例如 path 为 plate01.step。确认后调用 AP214 转换器，导出实体。完成文件通过同目录硬链接发布，已有文件不会被覆盖，文件系统必须支持硬链接。
+2. 导入时在 NX 手动准备一个没有几何体的毫米制空白测试件。nx_import 只填 path，导入前复核内容摘要和文件副本。导入不会自动保存。核对实体数、方向、尺寸与体积。
+3. STEP 转换器、配置和许可可能因安装而异。转换失败后检查磁盘和 NX 会话。NX 撤销无法清除已经生成的外部文件，勿自动重试。
+
+### 工程图与标注
+
+在 NX 制图环境用 nx_create_drawing_sheet 创建 A3 或 A4 横向图纸和一个居中基本视图。选择第一或第三角投影。用 nx_list_drafting_views 查询当前图纸的视图标签。nx_list_dimensions 最多读取 50 个尺寸名称、标签和计算值，不含公差。
+
+nx_create_dimension 是待实机验证的实验入口。选择同一实体上两条可见直边，使用 nx_list_edges 的编号和 snapshot、当前 view_id 及标注位置。仅尝试水平或竖直中点间标注，尚未实现公差和自定义名称。请核对视图投影、捕捉位置和尺寸关联。若当前绑定缺失或创建后无法读取有效尺寸，会报告失败并尝试撤销，不生成替代文本。
 
 ## 来源与迁移记录
 

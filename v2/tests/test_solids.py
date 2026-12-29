@@ -315,7 +315,17 @@ class Solids(TestCase):
                 self.assertEqual(rows["bodies"][0]["volume_mm3"], 120000)
                 edges = channel.query(live, "nx_list_edges:1")["result"]
                 self.assertEqual(rows["snapshot"], edges["snapshot"])
+                self.part.Dimensions = [NS(Tag=99, ComputedSize=12.0, Name="test_dim")]
+                self.assertEqual(
+                    channel.query(live, "nx_list_dimensions")["result"]["dimensions"][
+                        0
+                    ]["value"],
+                    12.0,
+                )
                 for method in (
+                    "nx_set_param",
+                    "nx_create_dimension",
+                    "nx_import",
                     "nx_list_edges:1:bad",
                     "nx_chamfer",
                     "nx_hole",

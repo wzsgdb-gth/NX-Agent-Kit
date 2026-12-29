@@ -8,11 +8,15 @@ import time
 from pathlib import Path
 
 
-def solid_ops():
+def load_component(workshop=False):
     import importlib.util
 
-    source = Path(__file__).resolve().with_name("solid_ops.py")
-    spec = importlib.util.spec_from_file_location("nxak2_solids", str(source))
+    source = (
+        Path(__file__)
+        .resolve()
+        .with_name("workshop.py" if workshop else "solid_ops.py")
+    )
+    spec = importlib.util.spec_from_file_location("nxak2_" + source.stem, str(source))
     ops = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(ops)
     return ops
@@ -151,8 +155,10 @@ def validate(job):
     if not isinstance(job, dict):
         raise TypeError("bad task")
     op = job.get("op")
-    if op == "solid":
-        solid_ops().validate(job)
+    if op == "workshop":
+        load_component(workshop=True).validate(job)
+    elif op == "solid":
+        load_component().validate(job)
     elif op in ("new", "open", "save") and set(job) == {"op", "path"}:
         part_path(job["path"])
     elif op == "revolve" and set(job) == {
@@ -242,7 +248,7 @@ def solid(nx, part, job):
             len(bodies) != 1
             or not bodies[0].IsSolidBody
             or not math.isclose(
-                solid_ops().measure(uf, bodies[0])["volume_mm3"],
+                load_component().measure(uf, bodies[0])["volume_mm3"],
                 expected,
                 rel_tol=0.001,
                 abs_tol=1e-8,
@@ -287,8 +293,10 @@ def solid(nx, part, job):
 
 def check_part(nx, session, job):
     part = session.Parts.Work
+    if job["op"] == "workshop":
+        return load_component(workshop=True).check(load_component(), nx, session, job)
     if job["op"] == "solid":
-        return solid_ops().check(nx, session, job)
+        return load_component().check(nx, session, job)
     if job["op"] in ("extrude", "revolve"):
         if (
             part is None
@@ -388,13 +396,17 @@ def execute(nx, session, approve, data):
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     op = job["op"]
-    if op in ("extrude", "revolve", "solid"):
+    if op in ("extrude", "revolve", "solid", "workshop"):
         mark = session.SetUndoMark(
             nx.Session.MarkVisibility.Visible, f"NXAK {job.get('kind', op)}"
         )
         try:
-            if op == "solid":
-                solid_ops().apply(nx, session, job)
+            if op == "workshop":
+                load_component(workshop=True).apply(
+                    load_component(), nx, session, job, mark
+                )
+            elif op == "solid":
+                load_component().apply(nx, session, job)
             else:
                 solid(nx, session.Parts.Work, job)
         except Exception:
@@ -433,7 +445,24 @@ def main():
     session = NXOpen.Session.GetSession()
 
     def approve(job):
-        if job["op"] == "solid":
+        if job["op"] == "workshop":
+            heading = f"{session.Parts.Work.Leaf}: {job['kind']} (mm)"
+            details = [
+                f"{key}: {val}"
+                for key, val in job["params"].items()
+                if key != "profiles"
+            ]
+            details += [str(row) for row in job["params"].get("profiles", [])]
+            if job["kind"] in ("import_step", "export_step"):
+                details.append(
+                    str(load_component(workshop=True).step_path(job["params"]["path"]))
+                )
+            if job["kind"] in ("dimension", "sheet"):
+                from NXOpen import Annotations, Drawings
+
+                if not Annotations or not Drawings:
+                    raise RuntimeError("NX drafting module unavailable")
+        elif job["op"] == "solid":
             heading = f"{session.Parts.Work.Leaf}: {job['kind']} (mm)"
             details = [f"{name}: {value}" for name, value in job["params"].items()]
             if job["kind"] == "boolean":
