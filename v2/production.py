@@ -1,0 +1,428 @@
+"""Fixed manufacturing tasks. Compatible with the embedded Python 3.7 interpreter."""
+
+import json
+import math
+import os
+import re
+import struct
+import tempfile
+from pathlib import Path
+
+ROTARY = {"shaft", "tube", "vpulley"}
+NOTES = {"note", "roughness", "title"}
+FORMATS = {"pdf", "stl"}
+
+
+def positive(x):
+    if type(x) not in (int, float) or not 0.01 <= x <= 100000:
+        raise ValueError("expected 0.01..100000 mm")
+    return float(x)
+
+
+def fields(data, keys):
+    if not isinstance(data, dict) or set(data) != set(keys.split()):
+        raise ValueError("unexpected fields")
+
+
+def profile(kind, p):
+    """Piecewise-linear outer radius versus axial position and a constant bore."""
+    if kind == "tube":
+        fields(p, "od id h origin dir")
+        r = positive(p["od"]) / 2
+        bore = positive(p["id"]) / 2
+        points = [(0.0, r), (positive(p["h"]), r)]
+    elif kind == "shaft":
+        fields(p, "segments origin dir")
+        rows = p["segments"]
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 24:
+            raise ValueError("use 1..24 shaft segments")
+        points = []
+        x = 0.0
+        bore = 0.0
+        for row in rows:
+            fields(row, "d l")
+            r = positive(row["d"]) / 2
+            if points and abs(points[-1][1] - r) < 0.01:
+                raise ValueError("merge equal adjacent segments")
+            points.append((x, r))
+            x += positive(row["l"])
+            points.append((x, r))
+        positive(x)
+    elif kind == "vpulley":
+        fields(p, "outer_d bore grooves angle depth pitch margin origin dir")
+        r = positive(p["outer_d"]) / 2
+        bore = positive(p["bore"]) / 2
+        depth = positive(p["depth"])
+        spacing = positive(p["pitch"])
+        margin = positive(p["margin"])
+        count = p["grooves"]
+        angle = positive(p["angle"])
+        if type(count) is not int or not 1 <= count <= 16 or not 5 <= angle <= 150:
+            raise ValueError("invalid groove count or included angle")
+        # A flat root is 20% of pitch. Each side is inclined by half the included angle.
+        flank = depth * math.tan(math.radians(angle / 2))
+        land = spacing * 0.4 - flank
+        if min(land, flank) < 0.01:
+            raise ValueError("grooves overlap or flank is too short")
+        points = [(0.0, r)]
+        for i in range(count):
+            x = margin + i * spacing
+            points.extend(
+                [
+                    (x + land, r),
+                    (x + 0.4 * spacing, r - depth),
+                    (x + 0.6 * spacing, r - depth),
+                    (x + spacing - land, r),
+                ]
+            )
+        points.append((positive(2 * margin + count * spacing), r))
+    else:
+        raise ValueError("unsupported contour")
+    if min(y for _, y in points) - bore < 0.01:
+        raise ValueError("insufficient radial wall")
+    v = math.pi * math.fsum(
+        (b - a) * ((r * r + r * s + s * s) / 3 - bore * bore)
+        for (a, r), (b, s) in zip(points, points[1:])  # noqa: RUF007 - NX Python 3.7
+    )
+    return points + [(points[-1][0], bore), (0.0, bore)], v
+
+
+def steps(job):
+    if job["kind"] != "batch":
+        return [{"op": job["kind"], "params": job["params"]}]
+    fields(job["params"], "ops")
+    items = job["params"]["ops"]
+    if not isinstance(items, list) or not 1 <= len(items) <= 12:
+        raise ValueError("batch size must be 1..12")
+    return items
+
+
+def export_path(name, kind):
+    if (
+        kind not in FORMATS
+        or not isinstance(name, str)
+        or not re.fullmatch(
+            r"[A-Za-z0-9_\-\u4e00-\u9fff]{1,64}\." + kind, name, re.IGNORECASE
+        )
+    ):
+        raise ValueError("use a simple filename with matching extension")
+    if re.fullmatch(
+        "CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9]", name.split(".")[0], re.IGNORECASE
+    ):
+        raise ValueError("reserved filename")
+    root = Path.home() / ".nxak-v2" / "test-parts"
+    out = root / name
+    if root.resolve() != root.absolute() or out.is_symlink() or out.exists():
+        raise ValueError("choose a new filename in test-parts")
+    return out
+
+
+def validate(ops, job):
+    fields(job, "op kind params")
+    if job["op"] != "production":
+        raise ValueError("unknown task")
+    k, p = job["kind"], job["params"]
+    if k in FORMATS:
+        fields(p, "filename sheet" if k == "pdf" else "filename")
+        export_path(p["filename"], k)
+        if k == "pdf" and (
+            not isinstance(p["sheet"], str)
+            or not p["sheet"].isprintable()
+            or len(p["sheet"]) > 80
+        ):
+            raise ValueError("provide current sheet name")
+        return []
+    if k in NOTES:
+        fields(p, "lines x y sheet")
+        ops.scalar(p["x"])
+        ops.scalar(p["y"])
+        if (
+            not isinstance(p["sheet"], str)
+            or not p["sheet"].isprintable()
+            or len(p["sheet"]) > 80
+        ):
+            raise ValueError("provide current sheet name")
+        lines = p["lines"]
+        if (
+            not isinstance(lines, list)
+            or not 1 <= len(lines) <= 6
+            or any(
+                not isinstance(line, str)
+                or not 1 <= len(line) <= 80
+                or not line.isprintable()
+                or "<" in line
+                or ">" in line
+                for line in lines
+            )
+        ):
+            raise ValueError("use 1..6 plain text lines without NX markup")
+        return []
+    volumes = []
+    for item in steps(job):
+        fields(item, "op params")
+        kind, data = item["op"], item["params"]
+        if kind in ROTARY:
+            _, v = profile(kind, data)
+            ops.vector(data["origin"])
+            ops.axis(data["dir"])
+        elif kind in ops.SHAPES:
+            ops.validate(
+                {"op": "solid", "kind": kind, "params": data, "snapshot": None}
+            )
+            v = ops.volume(kind, data)
+        else:
+            raise ValueError("only independent new bodies in a batch")
+        volumes.append(v)
+    return volumes
+
+
+def check(ops, nx, session, job):
+    validate(ops, job)
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("display a metric work part")
+    k = job["kind"]
+    if k in NOTES or k == "pdf":
+        sheet = part.DrawingSheets.CurrentDrawingSheet
+        if sheet is None or sheet.Name != job["params"]["sheet"]:
+            raise ValueError("current sheet changed")
+        return part.Tag, sheet.Tag
+    selection = ops.bodies(part)
+    if k == "stl":
+        if not selection:
+            raise ValueError("no solid to export")
+    elif len(selection) + len(steps(job)) > 32:
+        raise ValueError("result exceeds 32 solids")
+    return part.Tag, ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selection)
+
+
+def turn(ops, nx, part, uf, kind, p):
+    polygon, _ = profile(kind, p)
+    origin = ops.vector(p["origin"])
+    axis = ops.axis(p["dir"])
+    x, y, z = axis
+    radial = ops.axis([-y, x, 0.0] if abs(z) < 0.9 else [0.0, -z, y])
+    vertices = [
+        nx.Point3d(
+            *(origin[i] + along * axis[i] + radius * radial[i] for i in range(3))
+        )
+        for along, radius in polygon
+    ]
+    curves = [
+        part.Curves.CreateLine(a, b)
+        for a, b in zip(vertices, vertices[1:] + vertices[:1])
+    ]
+    uf.Modl.CreateRevolved(
+        [c.Tag for c in curves],
+        ["0", "360"],
+        origin,
+        axis,
+        uf.Modl.FeatureSigns.NULLSIGN,
+    )
+
+
+def verify_file(path, kind):
+    size = path.stat().st_size
+    with path.open("rb") as f:
+        if kind == "pdf":
+            if size < 16 or f.read(5) != b"%PDF-":
+                raise ValueError("missing PDF header")
+            f.seek(max(0, size - 1024))
+            if not f.read().rstrip().endswith(b"%%EOF"):
+                raise ValueError("incomplete PDF")
+        else:
+            if size < 134:
+                raise ValueError("empty binary STL")
+            f.seek(80)
+            count = struct.unpack("<I", f.read(4))[0]
+            if size != 84 + 50 * count:
+                raise ValueError("truncated binary STL")
+            for _ in range(count):
+                if not all(
+                    math.isfinite(v) for v in struct.unpack("<12f2x", f.read(50))
+                ):
+                    raise ValueError("invalid STL coordinates")
+
+
+def export(ops, nx, session, k, p):
+    part = session.Parts.Work
+    target = export_path(p["filename"], k)
+    target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.TemporaryDirectory(dir=str(target.parent)) as folder:
+        scratch = Path(folder) / ("result." + k)
+        if k == "pdf":
+            b = part.PlotManager.CreatePrintPdfbuilder()
+            try:
+                b.SourceBuilder.SetSheets([part.DrawingSheets.CurrentDrawingSheet])
+                b.Filename = str(scratch)
+                b.Commit()
+            finally:
+                b.Destroy()
+        else:
+            b = session.DexManager.CreateStlCreator()
+            try:
+                b.OutputType = nx.STLCreator.OutputTypeEnum.Binary
+                b.OutputFile = str(scratch)
+                b.ChordalTol = 0.05
+                b.AdjacencyTol = 0.05
+                b.AutoNormalGen = True
+                for obj in ops.bodies(part).values():
+                    b.ExportSelectionBlock.Add(obj)
+                b.Commit()
+            finally:
+                b.Destroy()
+        verify_file(scratch, k)
+        os.link(str(scratch), str(target))
+
+
+def apply(ops, nx, session, job):
+    check(ops, nx, session, job)
+    part = session.Parts.Work
+    k, p = job["kind"], job["params"]
+    if k in FORMATS:
+        export(ops, nx, session, k, p)
+        return
+    if k in NOTES:
+        b = part.Annotations.CreateDraftingNoteBuilder(None)
+        try:
+            b.Text.TextBlock.SetText(p["lines"])
+            b.Origin.Origin.SetValue(
+                None, nx.View.Null, nx.Point3d(float(p["x"]), float(p["y"]), 0.0)
+            )
+            if b.Commit() is None:
+                raise RuntimeError("note creation failed")
+        finally:
+            b.Destroy()
+        return
+    uf = nx.UF.UFSession.GetUFSession()
+    for index, (item, expected) in enumerate(zip(steps(job), validate(ops, job)), 1):
+        try:
+            before = set(ops.bodies(part))
+            if item["op"] in ROTARY:
+                turn(ops, nx, part, uf, item["op"], item["params"])
+            else:
+                ops.create(nx, part, item["op"], item["params"])
+            after = ops.bodies(part)
+            if not before < after.keys() or len(after) != len(before) + 1:
+                raise RuntimeError("expected one new solid per operation")
+            body = after[next(iter(after.keys() - before))]
+            actual = ops.measure(uf, body)["volume_mm3"]
+            if not math.isclose(expected, actual, rel_tol=0.001, abs_tol=1e-8):
+                raise RuntimeError("unexpected volume; aborting batch")
+        except Exception as exc:
+            if k == "batch":
+                error = RuntimeError(f"batch item {index} failed")
+                error.batch_index = index
+                raise error from exc
+            raise
+
+
+def read(ops, nx, session, method):
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("display a metric work part")
+    if method == "nx_list_annotations":
+        notes = list(part.Notes)
+        return {
+            "partial": len(notes) > 30,
+            "notes": [
+                {"id": str(n.Tag), "text": " ".join(n.GetText())[:140]}
+                for n in notes[:30]
+            ],
+        }
+    if not method.startswith("query:") or len(method) > 1024:
+        raise ValueError("unknown query")
+    args = json.loads(method[6:])
+    selected = ops.bodies(part)
+    uf = nx.UF.UFSession.GetUFSession()
+    if args["op"] == "topology":
+        body = selected[ops.tag(args["id"])]
+        if args["kind"] not in ("edge", "face") or args["axis"] not in ("x", "y", "z"):
+            raise ValueError("unsupported topology")
+        i = "xyz".index(args["axis"])
+        edge = args["kind"] == "edge"
+        objects = body.GetEdges() if edge else body.GetFaces()
+        tolerance = ops.scalar(args["tolerance"], 0)
+        if not edge and args["length"] is not None:
+            raise ValueError("length filter requires edges")
+        rows = []
+        for index, obj in enumerate(objects):
+            bounds = uf.ModlGeneral.AskBoundingBox(obj.Tag)
+            center = (bounds[i] + bounds[i + 3]) / 2
+            if (
+                args["position"] is not None
+                and abs(center - ops.scalar(args["position"])) > tolerance
+            ):
+                continue
+            length = obj.GetLength() if edge else None
+            if (
+                args["length"] is not None
+                and abs(length - positive(args["length"])) > tolerance
+            ):
+                continue
+            rows.append(
+                {
+                    "index": index,
+                    "tag": str(obj.Tag),
+                    "position_mm": center,
+                    "length_mm": length,
+                }
+            )
+            if len(rows) > 80:
+                break
+        return {
+            "matches": rows[:80],
+            "partial": len(rows) > 80,
+            "snapshot": ops.snapshot(part, uf, selected),
+        }
+    if args["op"] not in ("distance", "interference", "edges"):
+        raise ValueError("unknown query")
+    a = selected[ops.tag(args["a"])]
+    if args["op"] == "edges":
+        edges = a.GetEdges()
+        ids = args["indices"]
+        if len(ids) != 2 or any(
+            type(i) is not int or not 0 <= i < len(edges) for i in ids
+        ):
+            raise ValueError("edge index outside body")
+        a, b = [edges[i] for i in ids]
+    else:
+        b = selected[ops.tag(args["b"])]
+    if a.Tag == b.Tag:
+        raise ValueError("select two objects")
+    if args["op"] == "interference":
+        interface = nx.GeometricAnalysis.SimpleInterference
+        checker = part.AnalysisManager.CreateSimpleInterferenceObject()
+        try:
+            checker.InterferenceType = interface.InterferenceMethod.InterferenceFaces
+            checker.FirstBody.Value = a
+            checker.SecondBody.Value = b
+            result = checker.PerformCheck()
+            for name in (
+                "InterferenceExists",
+                "NoInterference",
+                "OnlyEdgesOrFacesInterfere",
+            ):
+                if result == getattr(interface.Result, name):
+                    return {
+                        "classification": name,
+                        "interferes": name == "InterferenceExists",
+                        "contact_only": name == "OnlyEdgesOrFacesInterfere",
+                    }
+            raise ValueError("inconclusive result")
+        finally:
+            checker.Destroy()
+    distance, p1, p2 = uf.Modeling.AskMinimumDist(
+        a.Tag, b.Tag, 0, [0.0] * 3, 0, [0.0] * 3
+    )
+    if distance < 0 or not all(math.isfinite(x) for x in [distance, *p1, *p2]):
+        raise ValueError("invalid measurement")
+    return {"distance_mm": distance, "point1_mm": list(p1), "point2_mm": list(p2)}

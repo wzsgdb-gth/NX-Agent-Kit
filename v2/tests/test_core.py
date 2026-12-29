@@ -588,3 +588,88 @@ class Core(unittest.TestCase):
                     self.live.with_name("pending-task.json").unlink()
 
         asyncio.run(run())
+
+    def test_production_menus(self):
+        async def run():
+            item = {
+                "op": "box",
+                "params": {"l": 20, "w": 10, "h": 4, "origin": [0, 0, 0]},
+            }
+            cases = [
+                (
+                    "rotary",
+                    "nx_shaft",
+                    {"segments": [{"d": 20, "l": 10}, {"d": 12, "l": 20}]},
+                ),
+                ("batch", "nx_batch", {"ops": [item]}),
+                (
+                    "reports",
+                    "nx_export_pdf",
+                    {"path": "drawing.pdf", "sheet_name": "TEST"},
+                ),
+                (
+                    "drawings",
+                    "nx_create_title_block",
+                    {
+                        "sheet_name": "TEST",
+                        "title": "Plate",
+                        "drawing_number": "100",
+                        "revision": "B",
+                        "pos_x": 10,
+                        "pos_y": 5,
+                    },
+                ),
+            ]
+            for role, name, params in cases:
+                async with self.client(role) as client:
+                    task = await client.call_tool(name, params)
+                    self.assertFalse(task.isError, task.content)
+                    self.assertFalse(task.structuredContent["model_modified"])
+                    if role == "batch":
+                        recent = await client.call_tool("nx_task_history", {})
+                        self.assertEqual(
+                            recent.structuredContent["pending"]["task_id"],
+                            task.structuredContent["task_id"],
+                        )
+                        self.assertEqual(
+                            task.structuredContent["expected_volumes_mm3"], [800]
+                        )
+                    if role == "drawings":
+                        self.assertEqual(
+                            task.structuredContent["representation"], "plain_text"
+                        )
+                    self.live.with_name("pending-task.json").unlink()
+
+        asyncio.run(run())
+
+    def test_query_menu(self):
+        import json
+
+        async def run():
+            async with self.client("analysis") as client:
+                stop = threading.Event()
+
+                def reply(name):
+                    data = json.loads(name.removeprefix("query:"))
+                    if data != {"op": "distance", "a": "1", "b": "2"}:
+                        raise ValueError("unexpected method")
+                    return {"distance_mm": 3.5}
+
+                worker = threading.Thread(
+                    target=channel.host, args=(self.live, reply, 10, stop), daemon=True
+                )
+                worker.start()
+                try:
+                    for _ in range(100):
+                        if self.live.exists() and self.live.stat().st_size:
+                            break
+                        await asyncio.sleep(0.02)
+                    result = await client.call_tool(
+                        "nx_min_distance", {"tag1": 1, "tag2": 2}
+                    )
+                    self.assertEqual(result.structuredContent["distance_mm"], 3.5)
+                finally:
+                    stop.set()
+                    worker.join(2)
+
+        asyncio.run(run())

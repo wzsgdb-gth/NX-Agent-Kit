@@ -2,7 +2,7 @@
 
 基准为 main 的 a67a3b1。逐项登记 [运行时目录](../docs/tools.json) 中的 126 个声明，另列 [文档服务](../src/api_service.py) 的 7 个入口。声明只表示工具存在于目录，不保证 V1 或 V2 能在指定 NX 版本执行。
 
-同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 nx_sheet_bodies、nx_part_info、discard_draft、nx_task_status 与 prepare_test_box，最后一项只准备尺寸，不能替代 nx_box 或后台任务。
+同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 nx_task_history、check_dimension_tolerance、nx_sheet_bodies、nx_part_info、discard_draft、nx_task_status 与 prepare_test_box，最后一项只准备尺寸，不能替代 nx_box 或后台任务。
 
 | V1 工具 | 类别 | V1 输入参数 | V2 覆盖 |
 |---|---|---|---|
@@ -44,16 +44,16 @@
 | `nx_list_drawing_sheets` | 工程图 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_drafting_views` | 工程图 | 无 | drafting · 当前图纸前 50 个视图 |
 | `nx_list_dimensions` | 工程图 | 无 | drafting · 前 50 个尺寸名与计算值，无公差 |
-| `nx_list_annotations` | 工程图 | 无 | 待迁移 |
+| `nx_list_annotations` | 工程图 | 无 | drawings · 最多 30 条文字注释 |
 | `nx_create_radius_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, dim_name | 待迁移 |
 | `nx_delete_annotation` | 工程图 | annotation_id | 待迁移 |
-| `nx_export_pdf` | 工程图 | path, sheet_name | 待迁移 |
-| `nx_create_roughness` | 工程图 | pos_x, pos_y, value | 待迁移 |
-| `nx_create_title_block` | 工程图 | pos_x, pos_y | 待迁移 |
+| `nx_export_pdf` | 工程图 | path, sheet_name | reports · 只导出当前具名图纸 |
+| `nx_create_roughness` | 工程图 | pos_x, pos_y, value | drawings · 仅 Ra 注释，缺原生粗糙度符号 |
+| `nx_create_title_block` | 工程图 | pos_x, pos_y | drawings · 仅标题信息文字，缺图框与原生模板 |
 | `nx_set_attribute` | 属性 | name, value | 待迁移 |
 | `nx_list_attributes` | 属性 | 无 | 待迁移 |
-| `nx_measure_distance` | 测量 | body_id, edge_index_1, edge_index_2 | 待迁移 |
-| `nx_create_note` | 工程图 | text, pos_x, pos_y | 待迁移 |
+| `nx_measure_distance` | 测量 | body_id, edge_index_1, edge_index_2 | analysis · 同一实体的两条边 |
+| `nx_create_note` | 工程图 | text, pos_x, pos_y | drawings · 指定当前图纸名，纯文字 |
 | `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | 待迁移 |
 | `nx_update_views` | 工程图 | 无 | 待迁移 |
 | `nx_create_dimension` | 工程图 | view_id, body_id, first_edge_index, second_edge_index, pos_x, pos_y, measurement, upper_tolerance, lower_tolerance, dim_name | drafting · 实验性水平或竖直标注，要求 snapshot，无公差 |
@@ -67,7 +67,7 @@
 | `nx_gui_cancel_open_dialog` | 界面 | 无 | 待迁移 |
 | `nx_feature_health` | 模型检查 | 无 | inspect · 模拟，仅计数和抑制状态 |
 | `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | geometry · 体积绝对偏差，无质量 |
-| `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | 待迁移 |
+| `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | analysis · 按包围盒中心坐标和边长筛选 |
 | `nx_set_color` | 显示 | color, body_id, all_bodies, all_faces | display · 单实体及全部面，要求 snapshot |
 | `nx_motion_setup` | 运动仿真 | 无 | 待迁移 |
 | `nx_motion_link` | 运动仿真 | bodies, fixed, name, all_bodies | 待迁移 |
@@ -83,8 +83,8 @@
 | `nx_tree` | 会话与结构 | max_depth | 待迁移 |
 | `nx_datum_plane` | 几何与参数 | origin, normal | 待迁移 |
 | `nx_trim` | 几何与参数 | body_tag, tool_tag, keep | 待迁移 |
-| `nx_min_distance` | 几何与参数 | tag1, tag2 | 待迁移 |
-| `nx_interference` | 几何与参数 | tag1, tag2 | 待迁移 |
+| `nx_min_distance` | 几何与参数 | tag1, tag2 | analysis · 两实体间最近点和距离 |
+| `nx_interference` | 几何与参数 | tag1, tag2 | analysis · 面干涉分类，无重叠体积 |
 | `nx_delete_face` | 几何与参数 | face_tags, heal | 待迁移 |
 | `nx_move_face` | 几何与参数 | face_tags, from_point, to_point | 待迁移 |
 | `nx_mirror_body` | 几何与参数 | body_tag, plane_tag, plane_origin, plane_normal | 待迁移 |
@@ -101,7 +101,7 @@
 | `nx_sketch_status` | 草图 | sketch | 待迁移 |
 | `nx_sketch_solve` | 草图 | sketch | 待迁移 |
 | `nx_sketch_close` | 草图 | sketch | 待迁移 |
-| `nx_batch` | 批处理与扩展建模 | ops, stop_on_error | 待迁移 |
+| `nx_batch` | 批处理与扩展建模 | ops, stop_on_error | batch · 仅独立实体创建，单批最多 12 项，失败停止 |
 | `nx_boolean` | 批处理与扩展建模 | target, tool, operation | edit · 两个实体，要求 snapshot，仅单实体结果 |
 | `nx_box` | 批处理与扩展建模 | l, w, h, origin, center, operation, target | primitive · 新建独立长方体，支持中心定位 |
 | `nx_legacy_chamfer` | 批处理与扩展建模 | edges, offset | 待迁移 |
@@ -109,7 +109,7 @@
 | `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | primitive · 新建独立圆柱 |
 | `nx_edges` | 批处理与扩展建模 | body, limit | 待迁移 |
 | `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | 待迁移 |
-| `nx_export` | 批处理与扩展建模 | filename, format | 待迁移 |
+| `nx_export` | 批处理与扩展建模 | filename, format | reports · 二进制 STL 或 STEP，后者要求 snapshot |
 | `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | 待迁移 |
 | `nx_fillet` | 批处理与扩展建模 | edges, r | 待迁移 |
 | `nx_legacy_hole` | 批处理与扩展建模 | d, depth, origin, dir, type, cb_d, cb_depth, cs_d, cs_angle, through_length, target | 待迁移 |
@@ -124,14 +124,14 @@
 | `nx_legacy_revolve` | 批处理与扩展建模 | points, axis_point, axis_dir, angle, operation, target | 待迁移 |
 | `nx_save` | 批处理与扩展建模 | filename, overwrite | 待迁移 |
 | `nx_set_param` | 批处理与扩展建模 | feature, values, origin, dir | parameters · 数值常量，按表达式名，要求 nx_params 快照 |
-| `nx_shaft` | 批处理与扩展建模 | segments, axis_point, operation, target | 待迁移 |
+| `nx_shaft` | 批处理与扩展建模 | segments, axis_point, operation, target | rotary · 分段直径和长度，沿 X 新建独立阶梯轴 |
 | `nx_legacy_shell` | 批处理与扩展建模 | thickness, body, remove, tolerance | 待迁移 |
 | `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | primitive · 新建独立球体 |
 | `nx_thicken` | 批处理与扩展建模 | thickness, body, faces, reverse, tolerance | surface · 整片加厚，要求 nx_sheet_bodies 快照 |
-| `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | 待迁移 |
+| `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | rotary · 旋转截面创建独立管件 |
 | `nx_legacy_undo` | 批处理与扩展建模 | count | 待迁移 |
 | `nx_view` | 批处理与扩展建模 | action, orient, fit, fraction, scale | display · 标准方向及适合窗口，无 zoom |
-| `nx_vpulley` | 批处理与扩展建模 | pitch_d, bore, grooves, angle, hub_d, hub_w, key_w, key_h, light_holes, light_d, light_r, filename | 待迁移 |
+| `nx_vpulley` | 批处理与扩展建模 | pitch_d, bore, grooves, angle, hub_d, hub_w, key_w, key_h, light_holes, light_d, light_r, filename | rotary · 简化带轮毛坯，改用外径，无键槽和轮毂 |
 | `dev_environment` | 文档 | 无 | api · 指定根目录 |
 | `dev_api_index` | 文档 | installation_id | api · 启动时选目录 |
 | `dev_api_search` | 文档 | installation_id, query, limit | api · 按名称检索 |
@@ -151,6 +151,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第四批调用差异
 
 本批新增 20 个与 V1 同名的入口和 1 个片体查询入口。参数写入、STEP 交换、工程图标注、着色和视图操作都遵循单次确认流程。详见[第四批实验工具](README.md#第四批实验工具)。所有条目仍待目标版本实机验收。
+
+## 第五批调用差异
+
+新增 14 个与 V1 同名的受限入口和 2 个辅助工具。原生粗糙度符号、标准标题栏和模型公差写入仍未完成。批量任务不支持通用脚本或后台队列。详见[第五批实验工具](README.md#第五批实验工具)。
 
 ## 工具之外的迁移范围
 

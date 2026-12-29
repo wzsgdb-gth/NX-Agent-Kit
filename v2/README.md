@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第四批
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第五批
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 65 个工具，含 60 个与 V1 同名的入口及 5 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 81 个工具，含 74 个与 V1 同名的入口及 7 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -23,13 +23,18 @@
 | display | 4 | 实体或面着色、标准视图和适合窗口 |
 | exchange | 2 | 测试目录内的 STEP 导入导出 |
 | drafting | 4 | 图纸、视图读取、尺寸读取与实验性线性标注 |
+| rotary | 3 | 阶梯轴、管件、简化 V 带轮毛坯 |
+| analysis | 4 | 拓扑筛选、最小距离、边距和干涉分类 |
+| drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
+| reports | 2 | 当前图纸 PDF、二进制 STL 和 STEP 入口 |
+| batch | 2 | 批量创建实体、查询本机任务历史 |
 
 ## 模块与边界
 
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 17 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 22 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -46,7 +51,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部六个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
+测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部七个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
 
 ## 实机只读自检
 
@@ -165,6 +170,39 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 在 NX 制图环境用 nx_create_drawing_sheet 创建 A3 或 A4 横向图纸和一个居中基本视图。选择第一或第三角投影。用 nx_list_drafting_views 查询当前图纸的视图标签。nx_list_dimensions 最多读取 50 个尺寸名称、标签和计算值，不含公差。
 
 nx_create_dimension 是待实机验证的实验入口。选择同一实体上两条可见直边，使用 nx_list_edges 的编号和 snapshot、当前 view_id 及标注位置。仅尝试水平或竖直中点间标注，尚未实现公差和自定义名称。请核对视图投影、捕捉位置和尺寸关联。若当前绑定缺失或创建后无法读取有效尺寸，会报告失败并尝试撤销，不生成替代文本。
+
+## 第五批实验工具
+
+保留同目录内的 production.py 和 production_tools.py。只需要启用本次任务所需的服务。读操作通过 nxak2_journal.py，创建和导出需在 NX 手动播放 task_journal.py 并确认。测试均使用模拟 NX 对象，真实软件的构造器、许可、单位和结果仍需验证。
+
+### 阶梯轴和批量创建
+
+在一个空白毫米制测试件中，调用 batch 的 nx_batch，参数示例如下。整组使用一个撤销标记。此示例按顺序生成一根沿 X 的阶梯轴和一根沿 Z 的管件。
+
+```json
+{
+  "ops": [
+    {"op":"shaft","params":{"segments":[{"d":20,"l":10},{"d":12,"l":20}],"origin":[0,0,0],"dir":[1,0,0]}},
+    {"op":"tube","params":{"od":20,"id":10,"h":40,"origin":[50,0,0],"dir":[0,0,1]}}
+  ]
+}
+```
+
+确认前检查每一项。预计两个独立实体，理论体积分别为 1720π 和 3000π mm³。Journal 每步都检查新增实体数量和体积。若失败则停止并尝试撤销整批，需在 NX 复核。nx_task_status 的 failed_item 从 1 开始计数。nx_task_history 只读待确认编号和近期回执，不含模型、文件路径或执行代码。任务过期、失败或回执丢失时勿自动重试。
+
+- 每批 1 到 12 项，最多 32 个实体，任务文件不超过 32 KiB。仅接受 box、sphere、cylinder、cone、shaft、tube、vpulley 的独立创建参数，须显式提供原点和适用的方向。禁止嵌套、脚本、文件操作和依赖上一项的实体引用。按单次任务执行，不在后台排队。
+- rotary 服务允许单独调用 nx_shaft、nx_tube 和 nx_vpulley。阶梯轴按 d、l 分段，连续等径段应先合并。V 带轮使用外径 outer_d、内孔 bore 和槽数 grooves，槽底平宽固定为节距的 20%。这是几何毛坯，不含轮毂、键槽、减重孔和标准选型。不能据此直接出生产图。
+
+### 测量与干涉
+
+用 nx_measure 读取当前实体标签。nx_min_distance 返回两个实体间的最小距离和最近点，nx_measure_distance 检查同一实体的两条边。距离为零不能说明发生实体重叠。nx_interference 依赖 NX 的面干涉分析，区分干涉、仅接触和分离。缺少绑定或返回不确定结果时报告错误，不创建临时相交实体。
+
+nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，最多返回 80 个匹配项。它提供候选对象，不能保证语义唯一。边号或面号超过修改工具限制时请勿直接提交写操作。
+
+### 文字与导出
+
+- 读图纸文字用 nx_list_annotations。nx_create_note、nx_create_roughness、nx_create_title_block 只生成文字注释，须指定当前图纸名。Ra 文字没有原生粗糙度符号及其关联，标题文字没有标准图框。check_dimension_tolerance 读取 nx_list_dimensions 返回的计算值，按给定公称值和上下偏差比较，单位与读取值一致。它不写公差，也不检验实物。
+- reports 中的 nx_export_pdf 按 sheet_name 核对当前图纸，nx_export 选择 stl 时输出工作零件的全部实体，选择 step 时转入第四批 STEP 流程。只允许测试目录下未占用的简单文件名。PDF 检查文件头和结束标记，二进制 STL 检查三角形记录长度和数值。目标文件系统需要支持硬链接。导出后请再次打开，人工核对页数、图纸范围、网格、单位和比例。文件格式检查不保证几何或文字正确。
 
 ## 来源与迁移记录
 

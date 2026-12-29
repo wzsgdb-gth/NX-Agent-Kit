@@ -83,7 +83,13 @@ def main():
             "nx_list_drafting_views",
             "nx_list_dimensions",
         ) or method.startswith(("nx_list_faces:", "nx_params:"))
-        if extra or method == "nx_measure" or method.startswith("nx_list_edges:"):
+        production = method == "nx_list_annotations" or method.startswith("query:")
+        if (
+            production
+            or extra
+            or method == "nx_measure"
+            or method.startswith("nx_list_edges:")
+        ):
             import NXOpen.UF
 
             source = file.with_name("solid_ops.py")
@@ -92,12 +98,20 @@ def main():
             )
             ops = importlib.util.module_from_spec(module_spec)
             module_spec.loader.exec_module(ops)
-            if extra:
+            if extra or production:
                 spec = importlib.util.spec_from_file_location(
-                    "nxak2_workshop", str(file.with_name("workshop.py"))
+                    "nxak2_workshop",
+                    str(
+                        file.with_name("production.py" if production else "workshop.py")
+                    ),
                 )
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
+                if production and method.startswith("query:"):
+                    import json
+
+                    if json.loads(method[6:]).get("op") == "interference":
+                        import NXOpen.GeometricAnalysis
                 return module.read(ops, NXOpen, session, method)
             return ops.inspect(NXOpen, session, method)
         return inspect_session(session, method)

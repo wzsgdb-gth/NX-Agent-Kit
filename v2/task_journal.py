@@ -8,13 +8,19 @@ import time
 from pathlib import Path
 
 
-def load_component(workshop=False):
+def load_component(workshop=False, production=False):
     import importlib.util
 
     source = (
         Path(__file__)
         .resolve()
-        .with_name("workshop.py" if workshop else "solid_ops.py")
+        .with_name(
+            "production.py"
+            if production
+            else "workshop.py"
+            if workshop
+            else "solid_ops.py"
+        )
     )
     spec = importlib.util.spec_from_file_location("nxak2_" + source.stem, str(source))
     ops = importlib.util.module_from_spec(spec)
@@ -155,7 +161,9 @@ def validate(job):
     if not isinstance(job, dict):
         raise TypeError("bad task")
     op = job.get("op")
-    if op == "workshop":
+    if op == "production":
+        load_component(production=True).validate(load_component(), job)
+    elif op == "workshop":
         load_component(workshop=True).validate(job)
     elif op == "solid":
         load_component().validate(job)
@@ -194,8 +202,15 @@ def stage(job):
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = secrets.token_hex(16)
-    with path.open("x", encoding="utf8") as f:
-        json.dump({"created": time.time(), "job": job, "id": key}, f, allow_nan=False)
+    encoded = json.dumps(
+        {"created": time.time(), "job": job, "id": key},
+        allow_nan=False,
+        separators=(",", ":"),
+    ).encode("utf8")
+    if len(encoded) > 32768:
+        raise ValueError("task exceeds 32 KiB")
+    with path.open("xb") as f:
+        f.write(encoded)
     return {
         "state": "pending_manual_review",
         "task_id": key,
@@ -293,6 +308,8 @@ def solid(nx, part, job):
 
 def check_part(nx, session, job):
     part = session.Parts.Work
+    if job["op"] == "production":
+        return load_component(production=True).check(load_component(), nx, session, job)
     if job["op"] == "workshop":
         return load_component(workshop=True).check(load_component(), nx, session, job)
     if job["op"] == "solid":
@@ -331,6 +348,7 @@ def receipt(key):
 
 def task_status(key):
     target = receipt(key)
+    result = {}
     if target.is_file():
         result = json.loads(target.read_text(encoding="utf8"))
         state = result["state"]
@@ -353,7 +371,10 @@ def task_status(key):
         )
     else:
         raise ValueError("unknown task")
-    return {"task_id": key, "state": state}
+    info = {"task_id": key, "state": state}
+    if state == "failed" and isinstance(result.get("failed_item"), int):
+        info["failed_item"] = result["failed_item"]
+    return info
 
 
 def run(nx, session, approve):
@@ -367,10 +388,13 @@ def run(nx, session, approve):
         json.dump({"state": "review_or_execution"}, f)
     path.unlink()
 
-    def finish(state):
+    def finish(state, failed_item=None):
         temp = target.with_suffix(".tmp")
         with temp.open("x", encoding="utf8") as f:
-            json.dump({"state": state}, f)
+            info = {"state": state}
+            if type(failed_item) is int and 1 <= failed_item <= 12:
+                info["failed_item"] = failed_item
+            json.dump(info, f)
         temp.replace(target)
 
     if not 0 <= time.time() - data["created"] <= 900:
@@ -378,8 +402,8 @@ def run(nx, session, approve):
         raise ValueError("expired ticket")
     try:
         done = execute(nx, session, approve, data)
-    except Exception:
-        finish("failed")
+    except Exception as exc:
+        finish("failed", getattr(exc, "batch_index", None))
         raise
     finish("completed" if done else "cancelled")
     return done
@@ -396,12 +420,16 @@ def execute(nx, session, approve, data):
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     op = job["op"]
-    if op in ("extrude", "revolve", "solid", "workshop"):
+    if op in ("extrude", "revolve", "solid", "workshop", "production"):
         mark = session.SetUndoMark(
             nx.Session.MarkVisibility.Visible, f"NXAK {job.get('kind', op)}"
         )
         try:
-            if op == "workshop":
+            if op == "production":
+                load_component(production=True).apply(
+                    load_component(), nx, session, job
+                )
+            elif op == "workshop":
                 load_component(workshop=True).apply(
                     load_component(), nx, session, job, mark
                 )
@@ -445,7 +473,27 @@ def main():
     session = NXOpen.Session.GetSession()
 
     def approve(job):
-        if job["op"] == "workshop":
+        if job["op"] == "production":
+            m = load_component(production=True)
+            k = job["kind"]
+            heading = f"{session.Parts.Work.Leaf}: {k} (mm)"
+            details = []
+            if k in m.FORMATS:
+                details = [
+                    str(m.export_path(job["params"]["filename"], k)),
+                    job["params"].get("sheet", "All work-part solids"),
+                ]
+            elif k in m.NOTES:
+                details = ["Plain text only", str(job["params"])]
+            else:
+                for index, item in enumerate(m.steps(job), 1):
+                    details.append(f"{index}. {item['op']}")
+                    for key, value in item["params"].items():
+                        if key == "segments":
+                            details.extend(str(row) for row in value)
+                        else:
+                            details.append(f"{key}: {value}")
+        elif job["op"] == "workshop":
             heading = f"{session.Parts.Work.Leaf}: {job['kind']} (mm)"
             details = [
                 f"{key}: {val}"

@@ -381,6 +381,8 @@ class Workshop(TestCase):
                 "nx_part_info",
                 "discard_draft",
                 "nx_sheet_bodies",
+                "check_dimension_tolerance",
+                "nx_task_history",
             },
         )
         self.assertEqual(old - found, set())

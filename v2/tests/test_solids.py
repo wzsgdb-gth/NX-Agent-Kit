@@ -311,6 +311,24 @@ class Solids(TestCase):
                     break
                 time.sleep(0.01)
             try:
+                self.part.Notes = [Mock(Tag=11)]
+                self.part.Notes[0].GetText.return_value = ["HELLO"]
+                self.assertEqual(
+                    channel.query(live, "nx_list_annotations")["result"]["notes"][0][
+                        "text"
+                    ],
+                    "HELLO",
+                )
+                self.uf.Modeling.AskMinimumDist.return_value = (
+                    2.0,
+                    [0.0, 0.0, 0.0],
+                    [2.0, 0.0, 0.0],
+                )
+                distance = channel.query(
+                    live, 'query:{"op":"edges","a":"1","indices":[0,1]}'
+                )
+                self.assertEqual(distance["result"]["distance_mm"], 2)
+                self.assertIn("error", channel.query(live, 'query:{"op":"save"}'))
                 rows = channel.query(live, "nx_measure")["result"]
                 self.assertEqual(rows["bodies"][0]["volume_mm3"], 120000)
                 edges = channel.query(live, "nx_list_edges:1")["result"]
