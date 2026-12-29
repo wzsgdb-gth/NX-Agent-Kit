@@ -1,5 +1,6 @@
 """Fixed manufacturing tasks. Compatible with the embedded Python 3.7 interpreter."""
 
+import hashlib
 import json
 import math
 import os
@@ -88,9 +89,9 @@ def profile(kind, p):
 
 
 def steps(job):
-    if job["kind"] != "batch":
+    if job["kind"] not in ("batch", "script"):
         return [{"op": job["kind"], "params": job["params"]}]
-    fields(job["params"], "ops")
+    fields(job["params"], "ops part" if job["kind"] == "script" else "ops")
     items = job["params"]["ops"]
     if not isinstance(items, list) or not 1 <= len(items) <= 12:
         raise ValueError("batch size must be 1..12")
@@ -117,11 +118,38 @@ def export_path(name, kind):
     return out
 
 
+def note_rows(part):
+    rows = [(str(n.Tag), list(n.GetText())) for n in part.Notes]
+    return sorted(rows)
+
+
+def note_stamp(part, rows):
+    return hashlib.sha256(
+        json.dumps([os.getpid(), str(part.Tag), rows], ensure_ascii=True).encode()
+    ).hexdigest()
+
+
 def validate(ops, job):
     fields(job, "op kind params")
     if job["op"] != "production":
         raise ValueError("unknown task")
     k, p = job["kind"], job["params"]
+    if k == "script":
+        fields(p, "ops part")
+        ops.tag(p["part"])
+    if k == "delete_note":
+        fields(p, "id text snapshot")
+        ops.tag(p["id"])
+        if (
+            not isinstance(p["text"], str)
+            or not 1 <= len(p["text"]) <= 140
+            or not p["text"].isprintable()
+            or "<" in p["text"]
+            or ">" in p["text"]
+            or not re.fullmatch("[a-f0-9]{64}", p["snapshot"])
+        ):
+            raise ValueError("expected an exact short plain note and snapshot")
+        return []
     if k in FORMATS:
         fields(p, "filename sheet" if k == "pdf" else "filename")
         export_path(p["filename"], k)
@@ -186,6 +214,22 @@ def check(ops, nx, session, job):
     ):
         raise ValueError("display a metric work part")
     k = job["kind"]
+    if k == "script" and str(part.Tag) != job["params"]["part"]:
+        raise ValueError("wrong work part")
+    if k == "delete_note":
+        p = job["params"]
+        rows = note_rows(part)
+        if (
+            len(rows) > 30
+            or (p["id"], [p["text"]]) not in rows
+            or note_stamp(part, rows) != p["snapshot"]
+        ):
+            raise ValueError(
+                "select one unchanged single-line note from a complete list"
+            )
+        if session.UpdateManager.GetDeleteList():
+            raise ValueError("pending NX deletions")
+        return part.Tag, p["snapshot"]
     if k in NOTES or k == "pdf":
         sheet = part.DrawingSheets.CurrentDrawingSheet
         if sheet is None or sheet.Name != job["params"]["sheet"]:
@@ -279,10 +323,23 @@ def export(ops, nx, session, k, p):
         os.link(str(scratch), str(target))
 
 
-def apply(ops, nx, session, job):
+def apply(ops, nx, session, job, mark=None):
     check(ops, nx, session, job)
     part = session.Parts.Work
     k, p = job["kind"], job["params"]
+    if k == "delete_note":
+        if mark is None:
+            raise ValueError("undo mark required")
+        expected = [row for row in note_rows(part) if row[0] != p["id"]]
+        target = next(n for n in part.Notes if str(n.Tag) == p["id"])
+        manager = session.UpdateManager
+        if (
+            manager.AddObjectsToDeleteList([target])
+            or manager.DoUpdate(mark)
+            or note_rows(part) != expected
+        ):
+            raise RuntimeError("note deletion not confirmed")
+        return
     if k in FORMATS:
         export(ops, nx, session, k, p)
         return
@@ -314,7 +371,7 @@ def apply(ops, nx, session, job):
             if not math.isclose(expected, actual, rel_tol=0.001, abs_tol=1e-8):
                 raise RuntimeError("unexpected volume; aborting batch")
         except Exception as exc:
-            if k == "batch":
+            if k in ("batch", "script"):
                 error = RuntimeError(f"batch item {index} failed")
                 error.batch_index = index
                 raise error from exc
@@ -330,12 +387,12 @@ def read(ops, nx, session, method):
     ):
         raise ValueError("display a metric work part")
     if method == "nx_list_annotations":
-        notes = list(part.Notes)
+        notes = note_rows(part)
         return {
+            "snapshot": note_stamp(part, notes),
             "partial": len(notes) > 30,
             "notes": [
-                {"id": str(n.Tag), "text": " ".join(n.GetText())[:140]}
-                for n in notes[:30]
+                {"id": key, "text": " ".join(lines)[:140]} for key, lines in notes[:30]
             ],
         }
     if not method.startswith("query:") or len(method) > 1024:

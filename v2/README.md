@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第十批 · P4 本机诊断
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第十一批 · P4 本机诊断
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 135 个工具，含 125 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 143 个工具，含 133 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -26,7 +26,7 @@
 | drafting | 8 | 图纸、投影视图、视图读取和刷新、尺寸读取与实验性线性、半径和直径标注 |
 | rotary | 3 | 阶梯轴、管件、简化 V 带轮毛坯 |
 | analysis | 4 | 拓扑筛选、最小距离、边距和干涉分类 |
-| drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
+| drawings | 6 | 文字注释增删、粗糙度和标题文字、尺寸偏差比较 |
 | reports | 2 | 当前图纸 PDF、二进制 STL 和 STEP 入口 |
 | batch | 2 | 批量创建实体、查询本机任务历史 |
 | adapt | 2 | 发现安装、检查当前会话的 Python 接口 |
@@ -36,13 +36,15 @@
 | background | 3 | 单个长方体后台任务提交、状态与结果 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
 | guide | 2 | 本地调用示例和错误排查建议 |
+| scripts | 4 | 受限建模指令与任务回执 |
+| gui --root 安装目录 | 3 | Windows 窗口统计、可选 UIA 统计和确认后取消打开对话框 |
 
 ## 模块与边界
 
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 30 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 32 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -289,6 +291,40 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 - nx_create_projected_view 使用 nx_list_drafting_views 的 sheet_id、snapshot 和父视图标签 parent_view_id，传入纸内坐标 x、y。当前图纸须少于 50 个视图。提交后检查同一图纸是否只新增一个视图，方向、比例和重叠需人工复核。
 - nx_delete_body 使用 nx_measure 的 snapshot 和只含一个标签的 body_tags，至少保留一个实体。nx_delete_face 使用 nx_list_faces 的 snapshot、body_id、face_tags，只支持修补模式，选择同一实体的 1 至 8 个面，不能选中全部面。
 - 删除前后比较其余实体快照与片体标签。发现误删、其他实体快照改变或所选面仍在时尝试撤销。快照只包含部分几何信息，无法排除所有关联特征变化。核对特征树和模型后再单独保存。
+
+## 第十一批受限脚本、窗口和文字注释
+
+scripts 和 gui 默认关闭。以下流程需要在 Windows 与 NX 测试环境中验收。
+
+### 脚本与回执
+
+1. 使用 serve.py scripts。先在 NX 内播放 nxak2_journal.py，在 adapt 的 nx_live_capabilities 结果中读取 live.work_part_tag。核对当前毫米测试件。可用 session 的 nx_release 结束只读监听。
+2. 调用 nx_script_execute，传入字符串 expected_work_part_tag 和下面示例的 code。nx_exec 与 nx_gui_script 共享这一实现。请求只生成待确认任务，run_id 由服务生成。
+3. 在 NX 内播放 task_journal.py，核对零件和参数后确认。用 nx_script_report 查询 run_id。completed 时 verified_steps 表示通过新增实体数量与体积校验的步数。建模失败会尝试撤销整个批次，failed_item 可指示失败步骤。状态不明时不要自动重发。
+
+~~~python
+box(l=40, w=20, h=5, origin=[0,0,0])
+sphere(d=6, center=[50,10,5])
+~~~
+
+每次 1 至 12 条，最多 4096 个字符。支持 box、sphere、cylinder、cone、shaft、tube、vpulley 的具名常量参数。只解析调用结构，不支持导入、变量、循环、动态表达式或直接调用 NXOpen。V1 的任意 Python 脚本、同步执行、用户自定义断言与超时参数未迁移。
+
+### Windows 窗口检查
+
+在外部虚拟环境安装 pywin32 和 psutil。使用 UIA 统计时另装 pywinauto。示例命令如下。
+
+~~~powershell
+.\.venv\Scripts\python.exe -m pip install pywin32 psutil pywinauto
+.\.venv\Scripts\python.exe serve.py gui --root "D:\Siemens\NX1872"
+~~~
+
+- nx_gui_observe 只统计指定安装目录 NXBIN 或 UGII 下 ugraf.exe 的可见窗口。nx_gui_observe_pywinauto 在独立进程统计直接子控件数，每个窗口返回值上限为 100，超时 30 秒。不返回窗口标题或控件文本。
+- 仅识别唯一、前台、标题为“打开”或“Open”的标准对话框，同时检查所属进程、父窗口和按钮。符合条件时返回一次性 dialog_token，30 秒内可传给 nx_gui_cancel_open_dialog。本机确认后再次检查，最多发送一次取消消息。结果为 unknown 时请人工核对。自定义 NX 对话框可能无法识别。
+- Windows 逻辑只有模拟测试，尚未验证真实窗口层次和按钮。
+
+### 删除单行文字
+
+drawings 下先调用 nx_list_annotations。仅当 partial=false 时，用返回的 id 作为 annotation_id，连同精确 text 和 snapshot 调用 nx_delete_annotation，再在 NX 播放 task_journal.py 确认。工作部件最多 30 条文字，目标须为单行、可打印、无尖括号且不超过 140 个字符。检查已有待删除对象，核对其余文字是否保留。不能删除原生尺寸、形位公差或粗糙度符号。检查关联对象后再决定是否保存。
 
 ## 来源与迁移记录
 

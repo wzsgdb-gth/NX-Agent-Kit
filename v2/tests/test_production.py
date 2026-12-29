@@ -289,3 +289,84 @@ class Manufacturing(TestCase):
         with self.assertRaises(ValueError):
             submit("note", {"lines": ["<FIELD>"], "sheet": "PLATE", "x": 0, "y": 0})
         self.assertFalse(tj.ticket().exists())
+
+    def script_menu(self):
+        import scripts
+
+        tools = {}
+        scripts.register(NS(tool=lambda: lambda fn: tools.setdefault(fn.__name__, fn)))
+        return tools
+
+    def test_script_report(self):
+        menu = self.script_menu()
+        b = self.part.Features.CreateSphereBuilder.return_value
+        b.CommitFeature.side_effect = lambda: self.part.Bodies.append(
+            body(2, 36 * math.pi)
+        )
+        run = menu["nx_script_execute"]("sphere(d=6,center=[0,0,0])", "60")["run_id"]
+        self.execute()
+        result = menu["nx_script_report"](run)
+        self.assertEqual(result["verified_steps"], 1)
+        self.assertEqual(result["state"], "completed")
+        b.CommitFeature.assert_called_once()
+
+    def test_script_part_guard(self):
+        menu = self.script_menu()
+        menu["nx_exec"]("sphere(d=6,center=[0,0,0])", "61")
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_script_error(self):
+        menu = self.script_menu()
+        run = menu["nx_gui_script"]("sphere(d=6,center=[0,0,0])", "60")["run_id"]
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.assertEqual(menu["nx_script_report"](run)["failed_item"], 1)
+        self.session.UndoToMark.assert_called_once()
+
+    def delete_task(self):
+        self.part.Notes = [Mock(Tag=5), Mock(Tag=6)]
+        for note in self.part.Notes:
+            note.GetText.return_value = ["note" + str(note.Tag)]
+        self.session.UpdateManager.GetDeleteList.return_value = []
+        self.session.UpdateManager.AddObjectsToDeleteList.return_value = 0
+        data = pr.read(solid_ops, self.nx, self.session, "nx_list_annotations")
+        submit(
+            "delete_note", {"id": "5", "text": "note5", "snapshot": data["snapshot"]}
+        )
+
+    def test_delete_note(self):
+        self.delete_task()
+        first = self.part.Notes[0]
+
+        def update(_):
+            self.part.Notes.pop(0)
+            return 0
+
+        self.session.UpdateManager.DoUpdate.side_effect = update
+        self.execute()
+        self.session.UpdateManager.AddObjectsToDeleteList.assert_called_once_with(
+            [first]
+        )
+
+    def test_changed_note(self):
+        self.delete_task()
+        self.part.Notes[0].GetText.return_value = ["changed"]
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_existing_deletions(self):
+        self.delete_task()
+        self.session.UpdateManager.GetDeleteList.return_value = [Mock()]
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_bad_deletion(self):
+        self.delete_task()
+        self.session.UpdateManager.DoUpdate.return_value = 0
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()

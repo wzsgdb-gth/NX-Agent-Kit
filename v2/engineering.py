@@ -59,6 +59,7 @@ def capabilities(session):
         ),
         "embedded_python": sys.version.split()[0],
         "work_part": part is not None,
+        "work_part_tag": str(part.Tag) if part is not None else None,
         "members_present": checks,
         "execution_verified": False,
     }

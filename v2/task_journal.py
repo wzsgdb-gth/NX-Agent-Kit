@@ -460,6 +460,8 @@ def task_status(key):
     info = {"task_id": key, "state": state}
     if state == "failed" and isinstance(result.get("failed_item"), int):
         info["failed_item"] = result["failed_item"]
+    if state == "completed" and "verified_steps" in result:
+        info["verified_steps"] = result["verified_steps"]
     return info
 
 
@@ -483,6 +485,13 @@ def run(nx, session, approve, preview=None):
         temp = target.with_suffix(".tmp")
         with temp.open("x", encoding="utf8") as f:
             info = {"state": state}
+            job = data["job"]
+            if (
+                job.get("op") == "production"
+                and job.get("kind") == "script"
+                and state == "completed"
+            ):
+                info["verified_steps"] = len(job["params"]["ops"])
             if type(failed_item) is int and 1 <= failed_item <= 12:
                 info["failed_item"] = failed_item
             json.dump(info, f)
@@ -530,7 +539,7 @@ def execute(nx, session, approve, data, preview=None):
                 )
             elif op == "production":
                 load_component(production=True).apply(
-                    load_component(), nx, session, job
+                    load_component(), nx, session, job, mark
                 )
             elif op == "workshop":
                 load_component(workshop=True).apply(
@@ -619,6 +628,11 @@ def main(preview=None):
                 details = [
                     str(m.export_path(job["params"]["filename"], k)),
                     job["params"].get("sheet", "All work-part solids"),
+                ]
+            elif k == "delete_note":
+                details = [
+                    "DELETE plain note tag " + job["params"]["id"],
+                    job["params"]["text"],
                 ]
             elif k in m.NOTES:
                 details = ["Plain text only", str(job["params"])]

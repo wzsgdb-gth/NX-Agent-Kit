@@ -25,7 +25,18 @@ def create(role, root, db):
     menu = (
         StrictMenu
         if role
-        in ("compat", "files", "sketch", "drafting", "session", "direct", "motion")
+        in (
+            "compat",
+            "files",
+            "sketch",
+            "drafting",
+            "session",
+            "direct",
+            "motion",
+            "scripts",
+            "gui",
+            "drawings",
+        )
         else FastMCP
     )
     server = menu("nxak_v2_" + role)
@@ -63,6 +74,14 @@ def create(role, root, db):
             files(server)
         else:
             sketches(server)
+    elif role == "scripts":
+        import scripts
+
+        scripts.register(server)
+    elif role == "gui":
+        import gui
+
+        gui.register(server, root)
     elif role == "motion":
         import motion
 
@@ -238,6 +257,8 @@ if __name__ == "__main__":
             "guide",
             "session",
             "motion",
+            "scripts",
+            "gui",
             "adapt",
             "direct",
             "assembly",

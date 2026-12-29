@@ -135,6 +135,15 @@ def drawings(server, read):
         return read("nx_list_annotations")
 
     @server.tool()
+    def nx_delete_annotation(
+        annotation_id: str, text: str, snapshot: str
+    ) -> dict[str, object]:
+        """Stage deletion of one exact short plain note from a complete nx_list_annotations result. No dimensions or symbols."""
+        return submit(
+            "delete_note", {"id": annotation_id, "text": text, "snapshot": snapshot}
+        )
+
+    @server.tool()
     def nx_create_note(
         text: str, sheet_name: str, pos_x: float = 20.0, pos_y: float = 20.0
     ) -> dict[str, object]:

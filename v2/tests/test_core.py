@@ -1020,3 +1020,25 @@ class Core(unittest.TestCase):
                 )
 
         asyncio.run(run())
+
+    def test_script_menu(self):
+        async def run():
+            async with self.client("scripts") as client:
+                args = {
+                    "expected_work_part_tag": "123",
+                    "code": "sphere(d=6,center=[0,0,0])",
+                }
+                for extra in [{"code": "import sys"}, {"timeout_seconds": 15}]:
+                    self.assertTrue(
+                        (await client.call_tool("nx_exec", args | extra)).isError
+                    )
+                task = await client.call_tool("nx_script_execute", args)
+                key = task.structuredContent["run_id"]
+                report = await client.call_tool("nx_script_report", {"run_id": key})
+                self.assertEqual(
+                    report.structuredContent["state"], "pending_manual_review"
+                )
+            async with self.client("gui") as client:
+                self.assertTrue((await client.call_tool("nx_gui_observe", {})).isError)
+
+        asyncio.run(run())

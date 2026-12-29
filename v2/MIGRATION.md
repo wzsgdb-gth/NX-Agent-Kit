@@ -46,7 +46,7 @@
 | `nx_list_dimensions` | 工程图 | 无 | drafting · 前 50 个尺寸名与计算值，无公差 |
 | `nx_list_annotations` | 工程图 | 无 | drawings · 最多 30 条文字注释 |
 | `nx_create_radius_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, dim_name | drafting · 模拟，限圆边并核对预期值 |
-| `nx_delete_annotation` | 工程图 | annotation_id | 待迁移 |
+| `nx_delete_annotation` | 工程图 | annotation_id | drawings · 仅单行纯文字，手动确认 |
 | `nx_export_pdf` | 工程图 | path, sheet_name | reports · 只导出当前具名图纸 |
 | `nx_create_roughness` | 工程图 | pos_x, pos_y, value | drawings · 仅 Ra 注释，缺原生粗糙度符号 |
 | `nx_create_title_block` | 工程图 | pos_x, pos_y | drawings · 仅标题信息文字，缺图框与原生模板 |
@@ -57,14 +57,14 @@
 | `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | drafting · 模拟，限圆边并核对预期值 |
 | `nx_update_views` | 工程图 | 无 | drafting · 当前图纸过期视图，模拟 |
 | `nx_create_dimension` | 工程图 | view_id, body_id, first_edge_index, second_edge_index, pos_x, pos_y, measurement, upper_tolerance, lower_tolerance, dim_name | drafting · 实验性水平或竖直标注，要求 snapshot，无公差 |
-| `nx_script_execute` | 执行与后台任务 | code, run_id, expected_work_part_tag | 待迁移 |
-| `nx_script_report` | 执行与后台任务 | run_id | 待迁移 |
+| `nx_script_execute` | 执行与后台任务 | code, run_id, expected_work_part_tag | scripts · 受限建模指令，手动确认 |
+| `nx_script_report` | 执行与后台任务 | run_id | scripts · V2 任务回执 |
 | `nx_background_submit` | 执行与后台任务 | length, width, height | background · 模拟，仅新建长方体 |
 | `nx_background_status` | 执行与后台任务 | task_id | background · 模拟，仅新建长方体 |
 | `nx_background_result` | 执行与后台任务 | task_id | background · 模拟，仅新建长方体 |
-| `nx_gui_observe` | 界面 | 无 | 待迁移 |
-| `nx_gui_observe_pywinauto` | 界面 | 无 | 待迁移 |
-| `nx_gui_cancel_open_dialog` | 界面 | 无 | 待迁移 |
+| `nx_gui_observe` | 界面 | 无 | gui · 指定安装目录的窗口统计 |
+| `nx_gui_observe_pywinauto` | 界面 | 无 | gui · 可选 UIA 子控件数量 |
+| `nx_gui_cancel_open_dialog` | 界面 | 无 | gui · 仅标准对话框，本机确认 |
 | `nx_feature_health` | 模型检查 | 无 | inspect · 模拟，仅计数和抑制状态 |
 | `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | geometry · 体积绝对偏差，无质量 |
 | `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | analysis · 按包围盒中心坐标和边长筛选 |
@@ -91,7 +91,7 @@
 | `nx_helix` | 几何与参数 | pitch, diameter, turns | machining · 默认位置的螺旋线 |
 | `nx_expressions` | 几何与参数 | action, name, value | parameters · 仅列出可见表达式 |
 | `nx_delete_body` | 几何与参数 | body_tags | direct · 单个实体，模拟 |
-| `nx_gui_script` | 执行 | code | 待迁移 |
+| `nx_gui_script` | 执行 | code | scripts · 受限指令别名 |
 | `nx_sketch_new` | 草图 | 无 | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_arc` | 草图 | cx, cy, radius, start_deg, end_deg, sketch | sketch · 单弧弓形或扇形拉伸 |
@@ -108,7 +108,7 @@
 | `nx_cone` | 批处理与扩展建模 | d1, d2, h, origin, dir, operation, target | primitive · 新建圆锥或圆台，d1 > d2 ≥ 0 |
 | `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | primitive · 新建独立圆柱 |
 | `nx_edges` | 批处理与扩展建模 | body, limit | compat · 限量只读 |
-| `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | 待迁移 |
+| `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | scripts · 受限指令别名 |
 | `nx_export` | 批处理与扩展建模 | filename, format | reports · 二进制 STL 或 STEP，后者要求 snapshot |
 | `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | compat · 凸多边形新实体 |
 | `nx_fillet` | 批处理与扩展建模 | edges, r | compat · 边索引与快照 |
@@ -175,6 +175,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第十批
 
 新增 8 个同名入口，累计 125/133。其中 5 个 motion 入口用于本地开链运动学，未实现 NX Motion 原生建模和求解。投影视图和两种删除操作均待实机验证。参见[第十批运动计算与模型编辑](README.md#第十批运动计算与模型编辑)。
+
+## 第十一批
+
+对照清单的 133 个名称均已有入口。最后 8 项包括 3 个指向同一受限建模流程的脚本入口、回执查询、3 个窗口工具和单行注释删除。名称覆盖不代表功能等价或验证完成。尤其需要核对 NXOpen 实机绑定、Windows 窗口行为、本地运动计算与原生求解之间的差异。V1 通用 Python 脚本不能原样运行。详见[第十一批使用说明](README.md#第十一批受限脚本窗口和文字注释)。
 
 ## 工具之外的迁移范围
 
