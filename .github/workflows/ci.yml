@@ -34,15 +34,22 @@ jobs:
 
           root = pathlib.Path('.')
           # Upstream snapshots deliberately omit scripts, examples and templates.
-          skills = root / 'resources' / 'skills'
           snapshots = {}
-          for entry in json.loads((skills / 'manifest.json').read_text(encoding='utf-8')):
-              owner = urlsplit(entry['upstream']).path.split('/')[1]
-              base = (skills / owner).resolve()
-              for name, digest in entry['sha256'].items():
-                  snapshots[(base / name).resolve()] = (base, digest)
+          for kind in ('skills', 'mcp'):
+              folder = root / 'resources' / kind
+              for entry in json.loads((folder / 'manifest.json').read_text(encoding='utf-8')):
+                  if kind == 'skills':
+                      name = urlsplit(entry['upstream']).path.split('/')[1]
+                  else:
+                      name = entry['repo'].split('/')[1]
+                  base = (folder / name).resolve()
+                  for path, digest in entry['sha256'].items():
+                      snapshots[(base / path).resolve()] = (base, digest)
 
-          errors = []
+          def omitted(path, base, original):
+              return original and path.is_relative_to(base) and path not in snapshots
+
+          errors = [f'Missing snapshot file: {path}' for path in snapshots if not path.is_file()]
           checked = 0
           for md in sorted(root.rglob('*.md')):
               if any(part.startswith('.') and part not in {'.github', '.agents'} for part in md.parts):
@@ -60,7 +67,7 @@ jobs:
                   checked += 1
                   resolved = (md.parent / path_part).resolve()
                   if not resolved.exists():
-                      if original and resolved.is_relative_to(base) and resolved not in snapshots:
+                      if omitted(resolved, base, original):
                           print(f'Upstream only: {md} -> {target}')
                           continue
                       errors.append(f'{md}: missing target {target}')
@@ -71,6 +78,9 @@ jobs:
                   checked += 1
                   resolved = (md.parent / target).resolve()
                   if not resolved.exists():
+                      if omitted(resolved, base, original):
+                          print(f'Upstream only: {md} -> {target}')
+                          continue
                       errors.append(f'{md}: missing image {target}')
 
           print(f'Checked {checked} local Markdown links/images.')
