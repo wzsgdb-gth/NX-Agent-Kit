@@ -8,6 +8,16 @@ import time
 from pathlib import Path
 
 
+def solid_ops():
+    import importlib.util
+
+    source = Path(__file__).resolve().with_name("solid_ops.py")
+    spec = importlib.util.spec_from_file_location("nxak2_solids", str(source))
+    ops = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ops)
+    return ops
+
+
 def workspace():
     return Path.home() / ".nxak-v2" / "test-parts"
 
@@ -111,12 +121,50 @@ def profile(lines, circles):
     return edges, rings
 
 
+def revolution(job):
+    edges, rings = profile(job["lines"], job["circles"])
+    if rings or not edges:
+        raise ValueError("revolve requires one convex polygon without circles")
+    a, b = point(job["axis_start"]), point(job["axis_end"])
+    span = math.hypot(b[0] - a[0], b[1] - a[1])
+    angle = number(job["angle"], 0.01)
+    if span < 0.01 or angle > 360 or type(job["reverse"]) is not bool:
+        raise ValueError("invalid axis, angle or direction")
+    radii = [cross(a, b, x) / span for x, y in edges]
+    if min(radii) < 0 < max(radii):
+        raise ValueError("revolution axis crosses the profile")
+    # Integrate radius over a triangle fan, then multiply by the swept angle.
+    base = edges[0][0]
+    moment = 0.0
+    for x, y in edges[1:-1]:
+        area = abs(cross(base, x, y)) / 2
+        moment += area * sum(abs(cross(a, b, v)) for v in (base, x, y)) / (3 * span)
+    sign = -1 if job["reverse"] else 1
+    return (
+        [*a, 0.0],
+        [sign * (b[0] - a[0]) / span, sign * (b[1] - a[1]) / span, 0.0],
+        moment * math.radians(angle),
+    )
+
+
 def validate(job):
     if not isinstance(job, dict):
         raise TypeError("bad task")
     op = job.get("op")
-    if op in ("new", "open", "save") and set(job) == {"op", "path"}:
+    if op == "solid":
+        solid_ops().validate(job)
+    elif op in ("new", "open", "save") and set(job) == {"op", "path"}:
         part_path(job["path"])
+    elif op == "revolve" and set(job) == {
+        "op",
+        "lines",
+        "circles",
+        "axis_start",
+        "axis_end",
+        "angle",
+        "reverse",
+    }:
+        revolution(job)
     elif op == "extrude" and set(job) == {
         "op",
         "lines",
@@ -179,6 +227,29 @@ def solid(nx, part, job):
     for curve in curves:
         sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
     sketch.Update()
+    if job["op"] == "revolve":
+        origin, vector, expected = revolution(job)
+        uf = nx.UF.UFSession.GetUFSession()
+        uf.Modl.CreateRevolved(
+            [c.Tag for c in curves],
+            ["0", str(job["angle"])],
+            origin,
+            vector,
+            uf.Modl.FeatureSigns.NULLSIGN,
+        )
+        bodies = list(part.Bodies)
+        if (
+            len(bodies) != 1
+            or not bodies[0].IsSolidBody
+            or not math.isclose(
+                solid_ops().measure(uf, bodies[0])["volume_mm3"],
+                expected,
+                rel_tol=0.001,
+                abs_tol=1e-8,
+            )
+        ):
+            raise RuntimeError("revolved volume mismatch")
+        return
     section = part.Sections.CreateSection(0.001, 0.001, 0.5)
     loops = []
     if edges:
@@ -216,7 +287,9 @@ def solid(nx, part, job):
 
 def check_part(nx, session, job):
     part = session.Parts.Work
-    if job["op"] == "extrude":
+    if job["op"] == "solid":
+        return solid_ops().check(nx, session, job)
+    if job["op"] in ("extrude", "revolve"):
         if (
             part is None
             or part.PartUnits != nx.BasePart.Units.Millimeters
@@ -315,10 +388,15 @@ def execute(nx, session, approve, data):
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     op = job["op"]
-    if op == "extrude":
-        mark = session.SetUndoMark(nx.Session.MarkVisibility.Visible, "NXAK profile")
+    if op in ("extrude", "revolve", "solid"):
+        mark = session.SetUndoMark(
+            nx.Session.MarkVisibility.Visible, f"NXAK {job.get('kind', op)}"
+        )
         try:
-            solid(nx, session.Parts.Work, job)
+            if op == "solid":
+                solid_ops().apply(nx, session, job)
+            else:
+                solid(nx, session.Parts.Work, job)
         except Exception:
             session.UndoToMark(mark, None)
             raise
@@ -350,11 +428,31 @@ def execute(nx, session, approve, data):
 def main():
     import NXOpen
     import NXOpen.Features
+    import NXOpen.UF
 
     session = NXOpen.Session.GetSession()
 
     def approve(job):
-        if job["op"] == "extrude":
+        if job["op"] == "solid":
+            heading = f"{session.Parts.Work.Leaf}: {job['kind']} (mm)"
+            details = [f"{name}: {value}" for name, value in job["params"].items()]
+            if job["kind"] == "boolean":
+                details.append("The tool body will be consumed.")
+            elif job["kind"] == "hole":
+                details.append("Cut along -Z from upper bounding box minus offset.")
+            elif job["kind"] in ("blend", "chamfer"):
+                details.append("Zero-based edge indices. Confirm selection.")
+        elif job["op"] == "revolve":
+            edges, _ = profile(job["lines"], job["circles"])
+            origin, vector, expected = revolution(job)
+            heading = (
+                f"{session.Parts.Work.Leaf}: XY revolve (mm), {job['angle']} degrees"
+            )
+            details = [
+                f"Axis origin {origin}, direction {vector}",
+                f"Expected volume {expected:.4f} mm3",
+            ] + [f"Line {a} to {b}" for a, b in edges]
+        elif job["op"] == "extrude":
             edges, rings = profile(job["lines"], job["circles"])
             details = [f"Line {a} to {b}" for a, b in edges]
             details += [f"Circle {c} diameter {r * 2}" for c, r in rings]

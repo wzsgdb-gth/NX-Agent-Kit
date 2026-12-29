@@ -75,9 +75,23 @@ def main():
     bridge = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bridge)
     session = NXOpen.Session.GetSession()
+
+    def dispatch(method):
+        if method == "nx_measure" or method.startswith("nx_list_edges:"):
+            import NXOpen.UF
+
+            source = file.with_name("solid_ops.py")
+            module_spec = importlib.util.spec_from_file_location(
+                "nxak2_geometry", str(source)
+            )
+            ops = importlib.util.module_from_spec(module_spec)
+            module_spec.loader.exec_module(ops)
+            return ops.inspect(NXOpen, session, method)
+        return inspect_session(session, method)
+
     bridge.host(
         bridge.state_path("default"),
-        lambda method: inspect_session(session, method),
+        dispatch,
         seconds=30,
     )
 

@@ -16,7 +16,7 @@
 | `nx_list_sketches` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_bodies` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_features` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
-| `nx_list_edges` | 模型查询 | body_id | 待迁移 |
+| `nx_list_edges` | 模型查询 | body_id | geometry · 前 80 条边的索引、标签、端点 |
 | `nx_list_faces` | 模型查询 | body_id | 待迁移 |
 | `nx_create_sketch` | 草图 | plane, name | sketch · 仅 XY 内存草稿，暂不命名 |
 | `nx_sketch_line` | 草图 | sketch_id, start, end | sketch · 有序凸轮廓 |
@@ -25,17 +25,17 @@
 | `nx_sketch_arc` | 草图 | sketch_id, center, radius, start_angle, end_angle | 待迁移 |
 | `nx_finish_sketch` | 草图 | sketch_id | sketch · 校验并冻结草稿 |
 | `nx_extrude` | 实体建模 | sketch_id, distance, reverse, start_offset, operation, target_body_id | sketch · 手动确认，仅创建新实体 |
-| `nx_hole` | 实体建模 | body_id, center, diameter, depth, start_offset | 待迁移 |
+| `nx_hole` | 实体建模 | body_id, center, diameter, depth, start_offset | edit · 从包围盒上沿向 −Z 切圆孔，要求 snapshot |
 | `nx_counterbore_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, counterbore_diameter, counterbore_depth, start_offset | 待迁移 |
 | `nx_countersink_hole` | 实体建模 | body_id, center, hole_diameter, hole_depth, countersink_diameter, countersink_angle, start_offset | 待迁移 |
 | `nx_shell` | 实体建模 | body_id, thickness, remove_face_index, inward | 待迁移 |
-| `nx_edge_blend` | 实体建模 | body_id, radius, edge_indices | 待迁移 |
-| `nx_chamfer` | 实体建模 | body_id, offset, edge_indices | 待迁移 |
-| `nx_unite` | 实体建模 | target_body_id, tool_body_ids | 待迁移 |
-| `nx_revolve` | 实体建模 | sketch_id, axis_start, axis_end, angle, reverse | 待迁移 |
-| `nx_mirror` | 实体建模 | body_id, plane, offset | 待迁移 |
-| `nx_linear_pattern` | 实体建模 | body_id, direction, count, spacing, reverse | 待迁移 |
-| `nx_circular_pattern` | 实体建模 | body_id, axis, center, count, angle, reverse | 待迁移 |
+| `nx_edge_blend` | 实体建模 | body_id, radius, edge_indices | edit · 定半径圆角，必填选边和 snapshot |
+| `nx_chamfer` | 实体建模 | body_id, offset, edge_indices | edit · 对称倒角，必填选边和 snapshot |
+| `nx_unite` | 实体建模 | target_body_id, tool_body_ids | edit · 单个工具体，要求 snapshot |
+| `nx_revolve` | 实体建模 | sketch_id, axis_start, axis_end, angle, reverse | sketch · 单一凸多边形轮廓，独立实体 |
+| `nx_mirror` | 实体建模 | body_id, plane, offset | copy · 主平面及其偏移，要求 snapshot |
+| `nx_linear_pattern` | 实体建模 | body_id, direction, count, spacing, reverse | copy · 移动副本，要求 snapshot |
+| `nx_circular_pattern` | 实体建模 | body_id, axis, center, count, angle, reverse | copy · 旋转副本，要求 snapshot |
 | `nx_undo` | 会话 | 无 | 待迁移 |
 | `nx_fit_view` | 会话 | 无 | 待迁移 |
 | `nx_release` | 会话 | 无 | 待迁移 |
@@ -66,7 +66,7 @@
 | `nx_gui_observe_pywinauto` | 界面 | 无 | 待迁移 |
 | `nx_gui_cancel_open_dialog` | 界面 | 无 | 待迁移 |
 | `nx_feature_health` | 模型检查 | 无 | inspect · 模拟，仅计数和抑制状态 |
-| `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | 待迁移 |
+| `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | geometry · 体积绝对偏差，无质量 |
 | `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | 待迁移 |
 | `nx_set_color` | 显示 | color, body_id, all_bodies, all_faces | 待迁移 |
 | `nx_motion_setup` | 运动仿真 | 无 | 待迁移 |
@@ -102,11 +102,11 @@
 | `nx_sketch_solve` | 草图 | sketch | 待迁移 |
 | `nx_sketch_close` | 草图 | sketch | 待迁移 |
 | `nx_batch` | 批处理与扩展建模 | ops, stop_on_error | 待迁移 |
-| `nx_boolean` | 批处理与扩展建模 | target, tool, operation | 待迁移 |
-| `nx_box` | 批处理与扩展建模 | l, w, h, origin, center, operation, target | 待迁移 · 已有手动长方体实验 |
+| `nx_boolean` | 批处理与扩展建模 | target, tool, operation | edit · 两个实体，要求 snapshot，仅单实体结果 |
+| `nx_box` | 批处理与扩展建模 | l, w, h, origin, center, operation, target | primitive · 新建独立长方体，支持中心定位 |
 | `nx_legacy_chamfer` | 批处理与扩展建模 | edges, offset | 待迁移 |
-| `nx_cone` | 批处理与扩展建模 | d1, d2, h, origin, dir, operation, target | 待迁移 |
-| `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | 待迁移 |
+| `nx_cone` | 批处理与扩展建模 | d1, d2, h, origin, dir, operation, target | primitive · 新建圆锥或圆台，d1 > d2 ≥ 0 |
+| `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | primitive · 新建独立圆柱 |
 | `nx_edges` | 批处理与扩展建模 | body, limit | 待迁移 |
 | `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | 待迁移 |
 | `nx_export` | 批处理与扩展建模 | filename, format | 待迁移 |
@@ -116,7 +116,7 @@
 | `nx_import` | 批处理与扩展建模 | path, save_to, overwrite, fit | 待迁移 |
 | `nx_inspect` | 批处理与扩展建模 | 无 | 待迁移 |
 | `nx_loft` | 批处理与扩展建模 | profiles, body, arc_segments, ellipse_segments, operation, target | 待迁移 |
-| `nx_measure` | 批处理与扩展建模 | tags | 待迁移 |
+| `nx_measure` | 批处理与扩展建模 | tags | geometry · 体积、面积、包围盒及拓扑计数，无质量 |
 | `nx_new_part` | 批处理与扩展建模 | label | 待迁移 |
 | `nx_legacy_open_part` | 批处理与扩展建模 | filename | 待迁移 |
 | `nx_params` | 批处理与扩展建模 | feature | 待迁移 |
@@ -126,7 +126,7 @@
 | `nx_set_param` | 批处理与扩展建模 | feature, values, origin, dir | 待迁移 |
 | `nx_shaft` | 批处理与扩展建模 | segments, axis_point, operation, target | 待迁移 |
 | `nx_legacy_shell` | 批处理与扩展建模 | thickness, body, remove, tolerance | 待迁移 |
-| `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | 待迁移 |
+| `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | primitive · 新建独立球体 |
 | `nx_thicken` | 批处理与扩展建模 | thickness, body, faces, reverse, tolerance | 待迁移 |
 | `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | 待迁移 |
 | `nx_legacy_undo` | 批处理与扩展建模 | count | 待迁移 |
@@ -142,10 +142,14 @@
 
 ## 第二批调用差异
 
-files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并确认。草图标识仅用于当前 MCP 进程中的草稿。完成草图不会立刻更改 NX。只有 nx_extrude 提交后才会准备生成草图与拉伸。圆孔通过内轮廓生成，独立的 nx_hole 尚未实现。任务回执仅反映 Journal 执行结果。详见 [四孔底板验收步骤](README.md#四孔底板验收步骤)。
+files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并确认。草图标识仅用于当前 MCP 进程中的草稿。完成草图不会立刻更改 NX。调用 nx_extrude 或 nx_revolve 后才会准备拉伸或旋转任务。内圆可以随草图拉伸一起形成通孔。任务回执仅反映 Journal 执行结果。详见 [四孔底板验收步骤](README.md#四孔底板验收步骤)。
+
+## 第三批调用差异
+
+第三批为 16 个 V1 入口提供受限实现，尚未在真实 NX 验收。各服务的名称、选择方式和验证样例见 [实体建模与测量](README.md#实体建模与测量)。创建基础实体与布尔运算分开提交。修改既有实体前必须取得当前会话的 snapshot。阵列按独立副本处理。测量结果不能代替拓扑检查。
 
 ## 工具之外的迁移范围
 
 - 独立核对安装检测、Journal 学习、历史记录、适配器导出与启动器。
 - 保留 V1 专业技能、知识库和外部 MCP 管理器，V2 尚未接入。
-- 后续先校验工作部件、单位、对象身份和撤销，再逐项接入草图、拉伸、孔、布尔运算与导出。脚本执行、后台任务和界面操作单独评估权限。
+- 后续先校验工作部件、单位、对象身份和撤销，再补齐草图约束、独立孔特征、复杂布尔运算与导出。脚本执行、后台任务和界面操作单独评估权限。

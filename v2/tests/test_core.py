@@ -403,3 +403,139 @@ class Core(unittest.TestCase):
                 await call("discard_draft", key)
 
         asyncio.run(run())
+
+    def test_primitive_stdio(self):
+        async def run():
+            async with self.client("primitive") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {"nx_box", "nx_cone", "nx_cylinder", "nx_sphere"},
+                )
+                self.assertTrue(
+                    (
+                        await client.call_tool(
+                            "nx_cylinder", {"d": 10, "h": 5, "dir": [0, 0, 0]}
+                        )
+                    ).isError
+                )
+                self.assertTrue(
+                    (
+                        await client.call_tool(
+                            "nx_sphere", {"d": 6, "operation": "subtract"}
+                        )
+                    ).isError
+                )
+                task = await client.call_tool(
+                    "nx_box", {"l": 100, "w": 60, "h": 20, "center": True}
+                )
+                self.assertEqual(task.structuredContent["expected_mm3"], 120000)
+                self.assertFalse(task.structuredContent["model_modified"])
+
+        asyncio.run(run())
+
+    def test_measure_and_edit_stdio(self):
+        async def run():
+            stop = threading.Event()
+
+            def dispatch(method):
+                if method == "nx_measure":
+                    return {
+                        "snapshot": "a" * 64,
+                        "bodies": [{"id": "1", "volume_mm3": 100.0}],
+                    }
+                if method == "nx_list_edges:1":
+                    return {"snapshot": "a" * 64, "edges": [{"index": 0, "tag": "2"}]}
+                raise ValueError("bad selection")
+
+            async with self.client("geometry") as client:
+                worker = threading.Thread(
+                    target=channel.host,
+                    args=(self.live, dispatch, 10, stop),
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    for _ in range(100):
+                        if self.live.exists() and self.live.stat().st_size:
+                            break
+                        await asyncio.sleep(0.02)
+                    result = await client.call_tool("nx_measure", {})
+                    self.assertEqual(
+                        result.structuredContent["total_volume_mm3"], 100.0
+                    )
+                    check = await client.call_tool(
+                        "nx_check_body", {"body_id": "1", "expected_volume": 101}
+                    )
+                    self.assertFalse(check.structuredContent["within_tolerance"])
+                    edge = await client.call_tool("nx_list_edges", {"body_id": "1"})
+                    snapshot = edge.structuredContent["snapshot"]
+                finally:
+                    stop.set()
+                    worker.join(2)
+            async with self.client("edit") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {
+                        "nx_unite",
+                        "nx_boolean",
+                        "nx_edge_blend",
+                        "nx_chamfer",
+                        "nx_hole",
+                    },
+                )
+                task = await client.call_tool(
+                    "nx_chamfer",
+                    {
+                        "body_id": "1",
+                        "offset": 2,
+                        "edge_indices": [0],
+                        "snapshot": snapshot,
+                    },
+                )
+                self.assertEqual(task.structuredContent["kind"], "chamfer")
+
+        asyncio.run(run())
+
+    def test_copy_and_revolve_stdio(self):
+        async def run():
+            async with self.client("copy") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {"nx_mirror", "nx_linear_pattern", "nx_circular_pattern"},
+                )
+                task = await client.call_tool(
+                    "nx_linear_pattern",
+                    {
+                        "body_id": "1",
+                        "direction": "X",
+                        "count": 1,
+                        "spacing": 10,
+                        "snapshot": "a" * 64,
+                    },
+                )
+                self.assertTrue(task.isError)
+            async with self.client("sketch") as client:
+                draft = await client.call_tool("nx_create_sketch", {})
+                key = draft.structuredContent["sketch_id"]
+                await client.call_tool(
+                    "nx_sketch_rectangle",
+                    {
+                        "sketch_id": key,
+                        "corner1": {"x": 0, "y": 2},
+                        "corner2": {"x": 10, "y": 4},
+                    },
+                )
+                await client.call_tool("nx_finish_sketch", {"sketch_id": key})
+                task = await client.call_tool(
+                    "nx_revolve",
+                    {
+                        "sketch_id": key,
+                        "axis_start": {"x": 0, "y": 0},
+                        "axis_end": {"x": 1, "y": 0},
+                    },
+                )
+                self.assertAlmostEqual(
+                    task.structuredContent["expected_mm3"], 376.99111843, places=6
+                )
+
+        asyncio.run(run())

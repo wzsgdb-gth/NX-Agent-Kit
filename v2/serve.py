@@ -45,6 +45,17 @@ def create(role, root, db):
             files(server)
         else:
             sketches(server)
+    elif role == "copy":
+        from solid_tools import copies
+
+        copies(server)
+    elif role in ("primitive", "edit"):
+        from solid_tools import edits, primitives
+
+        if role == "primitive":
+            primitives(server)
+        else:
+            edits(server)
     elif role == "model":
         from box_journal import prepare_box
 
@@ -59,7 +70,7 @@ def create(role, root, db):
 
         server.add_tool(nx_sorting_cycle_plan)
         server.add_tool(nx_roller_conveyor_plan)
-    elif role in ("runtime", "inspect"):
+    elif role in ("runtime", "inspect", "geometry"):
 
         def read(name):
             try:
@@ -72,6 +83,11 @@ def create(role, root, db):
                 raise RuntimeError("NX read failed: " + reply["error"])
             return reply["result"]
 
+        if role == "geometry":
+            from solid_tools import geometry
+
+            geometry(server, read)
+            return server
         if role == "inspect":
             from nxak2_journal import INSPECT
 
@@ -115,7 +131,19 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "role",
-        choices=["api", "runtime", "inspect", "plan", "model", "files", "sketch"],
+        choices=[
+            "api",
+            "runtime",
+            "inspect",
+            "plan",
+            "model",
+            "files",
+            "sketch",
+            "geometry",
+            "primitive",
+            "copy",
+            "edit",
+        ],
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument(

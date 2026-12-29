@@ -1,0 +1,457 @@
+"""NX-side metric geometry and fixed builders, Python 3.7. No MCP dependencies."""
+
+import hashlib
+import json
+import math
+import os
+import re
+from contextlib import contextmanager
+
+SHAPES = ("box", "cylinder", "cone", "sphere")
+MODES = ("unite", "subtract", "intersect")
+COPIES = ("linear", "circular", "mirror")
+FINISH = ("chamfer", "blend")
+
+
+def tag(value):
+    if not isinstance(value, str) or not re.fullmatch("[1-9][0-9]{0,19}", value):
+        raise ValueError("expected a decimal session tag")
+    return value
+
+
+def scalar(value, low=-100000):
+    if type(value) not in (int, float) or not low <= value <= 100000:
+        raise ValueError("invalid dimension")
+    return value
+
+
+def vector(values):
+    if not isinstance(values, list) or len(values) != 3:
+        raise ValueError("expected a three-component vector")
+    return [scalar(x) for x in values]
+
+
+def axis(values):
+    direction = vector(values)
+    size = math.sqrt(sum(x * x for x in direction))
+    if size < 1e-9:
+        raise ValueError("zero direction")
+    return [x / size for x in direction]
+
+
+def validate(job):
+    if set(job) != {"op", "kind", "params", "snapshot"} or job["op"] != "solid":
+        raise ValueError("bad solid task")
+    k = job["kind"]
+    p = job["params"]
+    fields = {
+        "linear": "target axis count spacing reverse",
+        "circular": "target center axis count angle reverse",
+        "mirror": "target plane shift",
+        "box": "origin l w h",
+        "sphere": "center d",
+        "cylinder": "origin dir d h",
+        "cone": "origin dir d1 d2 h",
+        "boolean": "target tool operation",
+        "hole": "target x y d depth offset",
+        "blend": "target indices size",
+        "chamfer": "target indices size",
+    }
+    if k not in fields or not isinstance(p, dict) or set(p) != set(fields[k].split()):
+        raise ValueError("unsupported parameters")
+    for name, value in p.items():
+        if name in ("origin", "center"):
+            vector(value)
+        elif name == "dir":
+            axis(value)
+        elif name == "axis":
+            if value not in ("X", "Y", "Z"):
+                raise ValueError("invalid axis")
+        elif name == "plane":
+            if value not in ("XY", "XZ", "YZ"):
+                raise ValueError("invalid plane")
+        elif name == "count":
+            if type(value) is not int or not 2 <= value <= 32:
+                raise ValueError("count must be 2..32 including source")
+        elif name == "reverse":
+            if type(value) is not bool:
+                raise TypeError("expected boolean")
+        elif name == "angle":
+            if scalar(value, 0.01) > 360:
+                raise ValueError("angle must be at most 360 degrees")
+        elif name in ("x", "y", "shift"):
+            scalar(value)
+        elif name in ("target", "tool"):
+            tag(value)
+        elif name == "operation":
+            if value not in MODES:
+                raise ValueError("unsupported boolean")
+        elif name == "indices":
+            if (
+                not isinstance(value, list)
+                or not 1 <= len(value) <= 32
+                or any(type(i) is not int or not 0 <= i < 80 for i in value)
+                or len(value) != len(set(value))
+            ):
+                raise ValueError("choose 1..32 distinct zero-based edge indices")
+        else:
+            scalar(value, 0 if name in ("offset", "d2") else 0.01)
+    if k == "cone" and p["d2"] >= p["d1"]:
+        raise ValueError("base diameter must exceed top diameter")
+    if k == "boolean" and p["target"] == p["tool"]:
+        raise ValueError("choose distinct solids")
+    if k in SHAPES:
+        if job["snapshot"] is not None:
+            raise ValueError("unexpected selection")
+    elif not isinstance(job["snapshot"], str) or not re.fullmatch(
+        "[0-9a-f]{64}", job["snapshot"]
+    ):
+        raise ValueError("missing selection snapshot")
+
+
+def bodies(part):
+    result = {str(b.Tag): b for b in part.Bodies if b.IsSolidBody}
+    if len(result) > 32:
+        raise ValueError("test limit: 32 solids")
+    return result
+
+
+def measure(uf, body):
+    bounds = list(uf.ModlGeneral.AskBoundingBox(body.Tag))
+    # UF units 3 use centimetres. Convert area and volume to mm² and mm³.
+    values = uf.Modeling.AskMassProps3d(
+        [body.Tag], 1, 1, 3, 1.0, 1, [0.9999] + [0.0] * 10
+    )[0]
+    area, volume = values[0] * 100.0, values[1] * 1000.0
+    if (
+        len(bounds) != 6
+        or not all(math.isfinite(v) for v in bounds + [area, volume])
+        or min(area, volume) <= 0
+        or any(bounds[i] > bounds[i + 3] for i in range(3))
+    ):
+        raise ValueError("invalid measurement")
+    edges = list(body.GetEdges())
+    return {
+        "id": str(body.Tag),
+        "bounds_mm": bounds,
+        "area_mm2": area,
+        "volume_mm3": volume,
+        "face_count": len(body.GetFaces()),
+        "edge_count": len(edges),
+    }
+
+
+def snapshot(part, uf, selection, readings=None):
+    records = []
+    for key, body in sorted(selection.items()):
+        m = measure(uf, body) if readings is None else readings[key]
+        records.append(
+            (
+                key,
+                round(m["volume_mm3"], 6),
+                round(m["area_mm2"], 6),
+                [round(n, 6) for n in m["bounds_mm"]],
+                [str(e.Tag) for e in body.GetEdges()],
+                [str(f.Tag) for f in body.GetFaces()],
+            )
+        )
+    data = [os.getpid(), str(part.Tag), records]
+    return hashlib.sha256(json.dumps(data, separators=(",", ":")).encode()).hexdigest()
+
+
+def inspect(nx, session, method):
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+        or part.Tag != session.Parts.Display.Tag
+    ):
+        raise ValueError("display the metric work part")
+    uf = nx.UF.UFSession.GetUFSession()
+    selected = bodies(part)
+    if method == "nx_measure":
+        readings = {key: measure(uf, b) for key, b in selected.items()}
+        return {
+            "part_id": str(part.Tag),
+            "bodies": list(readings.values()),
+            "snapshot": snapshot(part, uf, selected, readings),
+        }
+    if not method.startswith("nx_list_edges:"):
+        raise ValueError("unknown inspection")
+    key = tag(method.split(":")[1])
+    if method != "nx_list_edges:" + key:
+        raise ValueError("invalid selection")
+    edges = list(selected[key].GetEdges())
+    rows = []
+    for i, e in enumerate(edges[:80]):
+        rows.append(
+            {
+                "index": i,
+                "tag": str(e.Tag),
+                "vertices_mm": [[v.X, v.Y, v.Z] for v in e.GetVertices()],
+            }
+        )
+    return {
+        "body_id": key,
+        "edges": rows,
+        "partial": len(edges) > 80,
+        "snapshot": snapshot(part, uf, selected),
+    }
+
+
+def check(nx, session, job):
+    validate(job)
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("expected displayed metric work part")
+    selection = bodies(part)
+    uf = nx.UF.UFSession.GetUFSession()
+    current = snapshot(part, uf, selection)
+    if job["kind"] in SHAPES:
+        if len(selection) >= 32:
+            raise ValueError("too many bodies")
+    else:
+        if current != job["snapshot"]:
+            raise ValueError("stale selection, measure again")
+        p = job["params"]
+        for field in ("target", "tool"):
+            if field in p and p[field] not in selection:
+                raise ValueError("missing solid")
+        if job["kind"] in COPIES and len(selection) + p.get("count", 2) - 1 > 32:
+            raise ValueError("result would exceed 32 solids")
+        if job["kind"] in FINISH and max(p["indices"]) >= len(
+            selection[p["target"]].GetEdges()
+        ):
+            raise ValueError("missing edge")
+    return part.Tag, current
+
+
+@contextmanager
+def builder(part, nx, name):
+    factory = getattr(part.Features, "Create" + name + "Builder")
+    instance = factory(
+        getattr(nx.Features, "Feature" if name == "BlockFeature" else name).Null
+    )
+    try:
+        yield instance
+    finally:
+        instance.Destroy()
+
+
+def length(v):
+    return format(v, ".12f").rstrip("0").rstrip(".")
+
+
+def create(nx, part, k, p):
+    pt = nx.Point3d(*p["center" if k == "sphere" else "origin"])
+    with builder(
+        part,
+        nx,
+        {
+            "box": "BlockFeature",
+            "cylinder": "Cylinder",
+            "cone": "Cone",
+            "sphere": "Sphere",
+        }[k],
+    ) as b:
+        if k == "box":
+            b.SetOriginAndLengths(pt, *(length(p[n]) for n in ("l", "w", "h")))
+        elif k == "sphere":
+            b.CenterPoint.SetCoordinates(pt)
+            b.Diameter.RightHandSide = length(p["d"])
+        else:
+            direction = nx.Vector3d(*axis(p["dir"]))
+            b.Height.RightHandSide = length(p["h"])
+            if k == "cylinder":
+                b.Origin = pt
+                b.Direction = direction
+                b.Diameter.RightHandSide = length(p["d"])
+            else:
+                b.Axis.Point.SetCoordinates(pt)
+                b.Axis.Direction = part.Directions.CreateDirection(
+                    pt, direction, nx.SmartObject.UpdateOption.WithinModeling
+                )
+                b.BaseDiameter.RightHandSide = length(p["d1"])
+                b.TopDiameter.RightHandSide = length(p["d2"])
+        b.CommitFeature()
+
+
+def volume(k, p):
+    if k == "box":
+        return p["l"] * p["w"] * p["h"]
+    if k == "sphere":
+        return math.pi * p["d"] ** 3 / 6
+    if k == "cylinder":
+        return math.pi * p["d"] ** 2 * p["h"] / 4
+    return math.pi * p["h"] * (p["d1"] ** 2 + p["d1"] * p["d2"] + p["d2"] ** 2) / 12
+
+
+def combine(nx, part, a, b, operation):
+    tool = part.Features.CreateBooleanBuilderUsingCollector(
+        nx.Features.BooleanFeature.Null
+    )
+    try:
+        tool.Operation = getattr(
+            nx.Features.Feature.BooleanType, operation.capitalize()
+        )
+        tool.Targets.Add(a)
+        tool.Tools.Add(b)
+        tool.CommitFeature()
+    finally:
+        tool.Destroy()
+
+
+def finish(nx, part, body, k, p):
+    edges = list(body.GetEdges())
+    collector = part.ScCollectors.CreateCollector()
+    rule = part.ScRuleFactory.CreateRuleEdgeDumb([edges[i] for i in p["indices"]])
+    collector.ReplaceRules([rule], False)
+    with builder(part, nx, "Chamfer" if k == "chamfer" else "EdgeBlend") as b:
+        if k == "chamfer":
+            b.SmartCollector = collector
+            b.OffsetMethod = (
+                nx.Features.ChamferBuilder.OffsetMethodType.SymmetricOffsets
+            )
+            b.FirstOffset = length(p["size"])
+        else:
+            b.AddChainset(collector, length(p["size"]))
+        b.CommitFeature()
+
+
+def apply(nx, session, job):
+    check(nx, session, job)
+    part = session.Parts.Work
+    uf = nx.UF.UFSession.GetUFSession()
+    before = bodies(part)
+    k, p = job["kind"], job["params"]
+    if k in SHAPES:
+        create(nx, part, k, p)
+        after = bodies(part)
+        if not before.keys() < after.keys() or len(after) != len(before) + 1:
+            raise RuntimeError("expected one additional solid")
+        added = after[next(iter(after.keys() - before.keys()))]
+        if not math.isclose(
+            measure(uf, added)["volume_mm3"], volume(k, p), rel_tol=0.001, abs_tol=1e-8
+        ):
+            raise RuntimeError("unexpected primitive volume")
+        return
+    target = before[p["target"]]
+    original = measure(uf, target)
+    old = original["volume_mm3"]
+    if k in COPIES:
+        duplicate(nx, part, uf, target, k, p)
+        after = bodies(part)
+        if (
+            not before.keys() < after.keys()
+            or len(after) - len(before) != p.get("count", 2) - 1
+        ):
+            raise RuntimeError("missing copy")
+        for key in after.keys() - before.keys():
+            if not math.isclose(
+                measure(uf, after[key])["volume_mm3"], old, rel_tol=0.001
+            ):
+                raise RuntimeError("copy volume mismatch")
+        return
+    other = set(before) - {p["target"]}
+    if k in FINISH:
+        finish(nx, part, target, k, p)
+    else:
+        if k == "hole":
+            z = original["bounds_mm"][5] - p["offset"]
+            create(
+                nx,
+                part,
+                "cylinder",
+                {
+                    "origin": [p["x"], p["y"], z],
+                    "dir": [0, 0, -1],
+                    "d": p["d"],
+                    "h": p["depth"],
+                },
+            )
+            tmp = bodies(part)
+            if not before.keys() < tmp.keys() or len(tmp) != len(before) + 1:
+                raise RuntimeError("missing cutter")
+            cutter = tmp[next(iter(tmp.keys() - before.keys()))]
+            mode = "subtract"
+        else:
+            mode = p["operation"]
+            cutter = before[p["tool"]]
+            other.remove(p["tool"])
+        tool_volume = measure(uf, cutter)["volume_mm3"]
+        combine(nx, part, target, cutter, mode)
+    after = bodies(part)
+    if not other < after.keys() or len(after) != len(other) + 1:
+        raise RuntimeError("unexpected body count")
+    result = after[next(iter(after.keys() - other))]
+    new = measure(uf, result)["volume_mm3"]
+    if k in FINISH:
+        ok = not math.isclose(new, old, rel_tol=1e-10)
+    elif mode == "subtract":
+        ok = 0 < new < old and old - new <= tool_volume * 1.001
+    elif mode == "unite":
+        ok = max(old, tool_volume) * 0.999 <= new < old + tool_volume - 1e-9
+    else:
+        ok = 0 < new <= min(old, tool_volume) * 1.001
+    if not ok:
+        raise RuntimeError("unexpected result volume")
+
+
+def offsets(p):
+    n = p["count"]
+    sign = -1 if p["reverse"] else 1
+    if "spacing" in p:
+        step = p["spacing"]
+    else:
+        step = p["angle"] / (n if p["angle"] == 360 else n - 1)
+    return [sign * i * step for i in range(1, n)]
+
+
+def duplicate(nx, part, uf, source, kind, p):
+    update = nx.SmartObject.UpdateOption.WithinModeling
+    if kind == "mirror":
+        normal = [float(c not in p["plane"]) for c in "XYZ"]
+        location = nx.Point3d(*(n * p["shift"] for n in normal))
+        anchor = part.Points.CreatePoint(location)
+        normal_dir = part.Directions.CreateDirection(
+            location, nx.Vector3d(*normal), update
+        )
+        plane = part.Features.CreateDatumPlaneBuilder(
+            nx.Features.DatumPlaneFeature.Null
+        )
+        try:
+            plane.SetPointAndDirection(anchor, normal_dir)
+            entities = list(plane.Commit().GetEntities())
+        finally:
+            plane.Destroy()
+        if len(entities) != 1:
+            raise RuntimeError("ambiguous mirror datum")
+        uf.Modeling.CreateMirrorBody(source.Tag, entities[0].Tag)
+        return
+    vector = [float(c == p["axis"]) for c in "XYZ"]
+    if kind == "circular":
+        rotation = part.Axes.CreateAxis(
+            nx.Point3d(*p["center"]), nx.Vector3d(*vector), update
+        )
+    for distance in offsets(p):
+        copy = part.BaseFeatures.CreateMoveObjectBuilder(nx.Features.MoveObject.Null)
+        try:
+            copy.MoveObjectResult = copy.MoveObjectResultOptions.CopyOriginal
+            copy.ObjectToMoveObject.Add(source)
+            motion = copy.TransformMotion
+            if kind == "linear":
+                motion.Option = motion.Options.DeltaXyz
+                motion.DeltaX, motion.DeltaY, motion.DeltaZ = [
+                    distance * x for x in vector
+                ]
+            else:
+                motion.Option = motion.Options.Angle
+                motion.AngularAxis = rotation
+                motion.Angle.RightHandSide = length(distance)
+            copy.Commit()
+        finally:
+            copy.Destroy()

@@ -5,7 +5,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from task_journal import number, part_path, point, profile, stage, task_status
+from task_journal import (
+    number,
+    part_path,
+    point,
+    profile,
+    revolution,
+    stage,
+    task_status,
+)
 
 
 class XY(BaseModel):
@@ -111,7 +119,7 @@ def sketches(server):
 
     @server.tool()
     def nx_finish_sketch(sketch_id: str) -> dict[str, object]:
-        """Validate and freeze a closed local draft. Next call nx_extrude."""
+        """Validate and freeze a closed local draft. Next call nx_extrude or nx_revolve."""
         item = draft(sketch_id)
         profile(item["lines"], item["circles"])
         item["finished"] = True
@@ -142,6 +150,30 @@ def sketches(server):
         )
         del drafts[sketch_id]
         return result
+
+    @server.tool()
+    def nx_revolve(
+        sketch_id: str,
+        axis_start: XY,
+        axis_end: XY,
+        angle: float = 360.0,
+        reverse: bool = False,
+    ) -> dict[str, object]:
+        """Stage a convex polygon revolved about an XY axis outside or on the boundary."""
+        item = draft(sketch_id, True)
+        job = {
+            "op": "revolve",
+            "axis_start": axis_start.model_dump(),
+            "axis_end": axis_end.model_dump(),
+            "angle": angle,
+            "reverse": reverse,
+            "lines": item["lines"],
+            "circles": item["circles"],
+        }
+        expected = revolution(job)[2]
+        result = stage(job)
+        del drafts[sketch_id]
+        return {**result, "expected_mm3": expected}
 
     @server.tool()
     def discard_draft(sketch_id: str) -> dict[str, object]:
