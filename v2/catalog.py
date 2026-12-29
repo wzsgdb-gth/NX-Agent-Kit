@@ -8,7 +8,7 @@ from xml.parsers import expat
 MAX_DOC = 96 * 1024 * 1024
 
 
-def xml_members(raw):
+def xml_members(raw, include=None):
     reader = expat.ParserCreate()
     names = set()
 
@@ -18,7 +18,11 @@ def xml_members(raw):
     def collect(tag, attrs):
         if tag == "member":
             key = attrs.get("name", "").strip()
-            if 2 < len(key) <= 2048 and key[1] == ":":
+            if (
+                2 < len(key) <= 2048
+                and key[1] == ":"
+                and (include is None or include(key))
+            ):
                 names.add(key)
 
     reader.StartDoctypeDeclHandler = reject

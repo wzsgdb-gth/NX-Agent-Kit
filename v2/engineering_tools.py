@@ -21,9 +21,12 @@ def register(server, role, read, root):
             return report(root)
 
         @server.tool()
-        def nx_live_capabilities() -> dict[str, object]:
-            """Compare a running test journal with selected installation. Presence is not execution."""
-            return report(root, live=True)
+        def nx_live_capabilities(
+            diagnose_role: Literal["model", "sketch", "direct", "assembly"]
+            | None = None,
+        ) -> dict[str, object]:
+            """Check live Python members. Optionally inspect one role’s local .NET XML hints. Neither proves execution."""
+            return report(root, live=True, diagnose_role=diagnose_role)
     elif role == "assembly":
 
         @server.tool()

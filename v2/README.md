@@ -111,6 +111,30 @@ py -3.12 -m venv .venv
 - 备份在用户主目录下的 .nxak-v2/recovery，文件名就是 backup_id。备份包含原始明文配置，可能含密钥，请限制目录访问权限，勿上传。替换使用同目录临时文件，文件权限可能改变，尤其要检查 Windows 目录继承权限。
 - 回读失败时尝试恢复原始字节。auto_restored 表示已恢复，recovery_required 表示需手动核对。回退会检查备份完整性、路径和修复后内容，文件已被编辑时拒绝覆盖。替换前会再次比较内容，但无法锁住其他写入程序。手动回退无需启动 NX 或选定安装目录。
 
+### 按服务检查 API 差异（P4 第四批）
+
+例如，旧版能拉伸，新版找不到创建拉伸的接口。先把要排查的安装作为 --root，能工作的安装作为 --compare-root。下面第一条离线比较两套文档。第二条检查目标安装的文档与活动 Python 会话，可同时加 --compare-root。
+
+~~~powershell
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX2312" --diagnose-api sketch --compare-root "D:\Siemens\NX1872"
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX2312" --diagnose-api sketch --live
+~~~
+
+MCP 客户端可调用 nx_live_capabilities 并传入 `{"diagnose_role":"sketch"}`。可选 model、sketch、direct、assembly。省略参数时仍按原流程探测，不解析 XML 正文。跨安装比较仅在本地命令行提供，无需重建索引。诊断不写配置、不执行建模，也不会据此启用服务。
+
+查看 api_diagnostics.members 中各成员的证据。
+
+| 字段或结果 | 如何处理 |
+|---|---|
+| python 为 missing，dotnet_matches 大于零 | 核对 Python 绑定、所属对象和安装版本。不同类可能有同名成员 |
+| python 为 unknown 或 unavailable | 前者表示成员探测未确认，检查授权和绑定。后者先排查 Journal 连接 |
+| installation_mismatch 或 no_work_part | 先切换到目标安装或打开测试件，再探测 |
+| delta 为 different_ids | 对照 target_only 和 reference_only，使用 dev_api_detail 核对完整限定名和重载 |
+| same_ids 或 no_matches | 分别表示两边同名声明集合一致、两边均未命中。均不能证明 Python 兼容性 |
+| inconclusive | 至少一侧没有 XML、没有可识别的成员或扫描不完整。先检查 target_xml 和 reference_xml |
+
+扫描范围是 NXBIN/Managed 下 NXOpen 开头的 XML，只比较 NXOpen 命名空间下与关键成员末段同名的 .NET 方法和属性 ID。每组最多展示两条样例，每条截取前 180 个字符。文档覆盖范围不同也会产生差异。HXX 仅提供类型线索。Python 的 present 仅表示属性可见，调用签名和实际行为仍需在测试件验证。
+
 ### 多版本隔离与诊断
 
 新配置把 --root 传给 runtime 和所选 NX 服务。V2 使用安装目录规范化路径的摘要核对只读会话与待确认任务。task_journal.py、preview_journal.py 和 box_journal.py 在执行前检查 NX 的 UGII_BASE_DIR。安装不匹配时拒绝执行，首次检查失败会保留请求。若在确认期间发生变化，停止执行并检查回执。目录标识不能区分同一安装下的两个会话，也不能检测原路径覆盖升级。请始终核对工作部件。

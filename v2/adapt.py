@@ -9,6 +9,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+import api_diagnostics
 import doctor
 import recovery
 from catalog import documents
@@ -64,9 +65,20 @@ def describe(root):
     }
 
 
-def report(root=None, live=False):
+def report(root=None, live=False, diagnose_role=None, compare_root=None):
     choices = discover(root)
     selected = choices[0] if len(choices) == 1 else None
+    reference = None
+    if diagnose_role is not None or compare_root is not None:
+        if diagnose_role not in REQUIRED or not selected:
+            raise ValueError(
+                "API diagnosis requires a role and one selected installation"
+            )
+        if compare_root is not None:
+            refs = discover(compare_root)
+            if len(refs) != 1 or refs[0] == selected:
+                raise ValueError("choose a different valid reference installation")
+            reference = refs[0]
     try:
         mcp_version = version("mcp")
     except PackageNotFoundError:
@@ -103,6 +115,10 @@ def report(root=None, live=False):
         except (KeyError, ValueError, OSError, EOFError, TypeError, AttributeError):
             result["live"] = "unavailable"
     result["plan"] = doctor.plan(result, REQUIRED)
+    if diagnose_role:
+        result["api_diagnostics"] = api_diagnostics.diagnose(
+            result, selected, diagnose_role, REQUIRED[diagnose_role], reference
+        )
     return result
 
 
@@ -187,7 +203,32 @@ def main():
         "--rollback", type=Path, help="restore an unchanged repaired profile"
     )
     parser.add_argument("--backup-id")
+    parser.add_argument(
+        "--diagnose-api",
+        choices=sorted(REQUIRED),
+        help="inspect selected .NET member IDs and optional live Python evidence",
+    )
+    parser.add_argument(
+        "--compare-root", type=Path, help="reference NX installation for --diagnose-api"
+    )
     args = parser.parse_args()
+    if args.compare_root and not args.diagnose_api:
+        parser.error("--compare-root requires --diagnose-api")
+    if args.diagnose_api and any(
+        (
+            args.write,
+            args.repair,
+            args.check,
+            args.enable,
+            args.background,
+            args.verify,
+            args.guide,
+            args.rollback,
+        )
+    ):
+        parser.error(
+            "use --diagnose-api independently with optional --root, --live and --compare-root"
+        )
     if args.apply and not args.repair:
         parser.error("--apply requires --repair")
     if args.repair and (args.write or args.check):
@@ -223,9 +264,15 @@ def main():
             )
             raise SystemExit(2)
         return
-    result = report(args.root, args.live or bool(args.enable))
+    result = {}
     failed = False
     try:
+        result = report(
+            args.root,
+            args.live or bool(args.enable),
+            args.diagnose_api,
+            args.compare_root,
+        )
         if (
             args.repair
             or args.write
