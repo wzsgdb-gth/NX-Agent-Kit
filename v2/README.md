@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第五批
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第六批 · P4 初版
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 81 个工具，含 74 个与 V1 同名的入口及 7 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 99 个工具，含 89 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -12,7 +12,7 @@
 | plan | 2 | 分拣推杆节拍、滚筒转速与轨迹 |
 | model | 1 | 在本机准备待确认的测试长方体尺寸 |
 | files | 4 | 新建、打开、保存测试件，查询任务回执 |
-| sketch | 8 | XY 草稿、拉伸和旋转 |
+| sketch | 12 | XY 草稿、局部约束和尺寸、拉伸和旋转 |
 | primitive | 4 | 长方体、圆柱、球、圆锥或圆台 |
 | geometry | 3 | 实体测量、体积偏差、边索引 |
 | edit | 5 | 布尔、合并、孔、倒角和圆角 |
@@ -28,18 +28,22 @@
 | drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
 | reports | 2 | 当前图纸 PDF、二进制 STL 和 STEP 入口 |
 | batch | 2 | 批量创建实体、查询本机任务历史 |
+| adapt | 2 | 发现安装、检查当前会话的 Python 接口 |
+| direct | 4 | 基准平面、平面修剪、移动面 |
+| assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
+| background | 3 | 单个长方体后台任务提交、状态与结果 |
 
 ## 模块与边界
 
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 22 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 26 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
 
-这是自建的 NX 连接层，依赖 MCP SDK 和西门子 NXOpen。没有移植 V1 的第三方桥接器，也没有加载第三方技能或知识库。暂不支持无人值守建模、CAM、常驻监听或完整 V1 工具兼容。
+这是自建的 NX 连接层，依赖 MCP SDK 和西门子 NXOpen。没有移植 V1 的第三方桥接器，也没有加载第三方技能或知识库。仅固定长方体提供后台实验，暂不支持通用无人值守建模、CAM、常驻监听或完整 V1 工具兼容。
 
 ## 准备与离线测试
 
@@ -51,7 +55,25 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部七个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
+测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部九个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
+
+## P4 本机适配初版
+
+在 v2 目录安装依赖后，先运行第一条命令。第二条演示指定安装目录并新建客户端配置。第三条需先按下节在 NX 测试件中播放 nxak2_journal.py，在会话窗口内执行。
+
+~~~powershell
+.\.venv\Scripts\python.exe adapt.py
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --write nxak2.local.json
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --live --enable sketch --write nxak2.sketch.local.json
+~~~
+
+扫描 UGII_BASE_DIR、UGII_ROOT_DIR 和 Program Files 下 Siemens 的 NX 开头目录。仅发现一套安装时可省略 --root，多套安装需指定。目录版本号仅供参考。配置文件包含绝对路径，请保存在本机，不要上传。已有文件不会被覆盖。按客户端格式导入 mcpServers，默认仅添加 adapt、runtime 和有 XML 或 HXX 时的 api。每套安装单独建索引，首次检索前运行 dev_api_index。
+
+--live 写配置前核对会话中 UGII_BASE_DIR 对应的安装标识。--enable 可重复选择 model、sketch、direct、assembly，要求匹配安装且部分关键成员存在。该检查无法确认全部方法签名、许可证或操作结果。verified_actions 保持为空。生成配置不会修改客户端设置、执行建模或改写本地源码。
+
+给本机 Agent 的提示词
+
+> 调用 dev_discover_nx 和 nx_live_capabilities。分开列出安装线索、会话中可见的成员和实测结果。若会话不匹配，停止写操作。只启用本次任务必需的服务，遇到版本差异先检索本机 API，保留错误信息，勿自动重试写操作。
 
 ## 实机只读自检
 
@@ -83,7 +105,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 ```
 
 - 文档服务依次调用 dev_environment、dev_api_index、dev_api_search。环境结果含本机安装路径，发给外部模型前请留意隐私。默认读取 NXBIN/Managed 下的 NXOpen*.xml 与 UGOPEN/NXOpen 下的 *.hxx。只使用可信安装目录。单文件最大 96 MiB。
-- 索引保存在用户目录的 .nxak-v2/docs.sqlite。切换安装或升级后手动重建。重建失败可能保留旧数据。搜索每次最多 25 条，HXX 只做启发式匹配，结果不能证明 Python 调用可用。
+- 未指定 --db 时，索引保存在用户目录的 .nxak-v2/docs.sqlite。切换安装或升级后手动重建。重建失败可能保留旧数据。搜索每次最多 25 条，HXX 只做启发式匹配，结果不能证明 Python 调用可用。
 - 运行服务需要在播放 Journal 后及时调用 nx_status、nx_part_info。使用 Agent 时不要同时运行 probe.py，二者会争用会话。
 
 ## 使用新增服务
@@ -203,6 +225,13 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 
 - 读图纸文字用 nx_list_annotations。nx_create_note、nx_create_roughness、nx_create_title_block 只生成文字注释，须指定当前图纸名。Ra 文字没有原生粗糙度符号及其关联，标题文字没有标准图框。check_dimension_tolerance 读取 nx_list_dimensions 返回的计算值，按给定公称值和上下偏差比较，单位与读取值一致。它不写公差，也不检验实物。
 - reports 中的 nx_export_pdf 按 sheet_name 核对当前图纸，nx_export 选择 stl 时输出工作零件的全部实体，选择 step 时转入第四批 STEP 流程。只允许测试目录下未占用的简单文件名。PDF 检查文件头和结束标记，二进制 STL 检查三角形记录长度和数值。目标文件系统需要支持硬链接。导出后请再次打开，人工核对页数、图纸范围、网格、单位和比例。文件格式检查不保证几何或文字正确。
+
+## 第六批实验工具
+
+- 草稿示例。用 nx_sketch_rectangle 建 40 × 30 mm 矩形，将 sketch_id 作为 sketch 传给 nx_sketch_add_dimension，指定 kind=horizontal、ref1=0、value=80。用 nx_sketch_status 查顶点，给第 2 号边指定 40 应报冲突并保持宽度 80。nx_sketch_solve 重算闭合凸轮廓，nx_sketch_add_constraint 支持水平或垂直。线段和内圆分别从 0 编号，内圆尺寸用 diameter。约束仅在进程内有效，不生成 NX 原生约束或自由度报告。
+- direct 通过 nx_datum_plane 准备基准平面。执行后用 nx_list_planes 读取最多 32 个平面。nx_trim 仅支持用一个基准平面修剪单个实体，使用 nx_measure 快照，务必在副本核对保留侧。nx_move_face 使用 nx_list_faces 的快照和 1 至 16 个面标签进行平移。
+- assembly 的 nx_tree 最多返回 60 个组件，深度上限 12。nx_list_attributes 列出至多 30 个工作部件标量字符串属性，nx_set_attribute 需要对应快照。注意组件名称和属性可能含敏感数据。nx_motion_status 和 nx_motion_preflight 仅检查运动对象集合，不创建机构或求解运动。direct 和 assembly 的写任务均需在 NX 内播放 task_journal.py 并确认。
+- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，仅在空会话新建一个毫米长方体。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。结果保存在用户主目录 .nxak-v2/jobs/任务号/block.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
 
 ## 来源与迁移记录
 

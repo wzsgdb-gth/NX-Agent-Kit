@@ -70,7 +70,14 @@ def create(role, root, db):
 
         server.add_tool(nx_sorting_cycle_plan)
         server.add_tool(nx_roller_conveyor_plan)
+    elif role == "background":
+        import background
+
+        background.register(server, root)
     elif role in (
+        "adapt",
+        "assembly",
+        "direct",
         "rotary",
         "batch",
         "drawings",
@@ -98,6 +105,11 @@ def create(role, root, db):
                 raise RuntimeError("NX read failed: " + reply["error"])
             return reply["result"]
 
+        if role in ("adapt", "assembly", "direct"):
+            import engineering_tools
+
+            engineering_tools.register(server, role, read, root)
+            return server
         if role in ("rotary", "batch", "drawings", "reports", "analysis"):
             import production_tools as menus
 
@@ -185,6 +197,10 @@ if __name__ == "__main__":
         "role",
         choices=[
             "api",
+            "adapt",
+            "direct",
+            "assembly",
+            "background",
             "rotary",
             "batch",
             "drawings",

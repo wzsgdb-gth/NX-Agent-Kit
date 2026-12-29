@@ -673,3 +673,54 @@ class Core(unittest.TestCase):
                     worker.join(2)
 
         asyncio.run(run())
+
+    def test_adaptation_menus(self):
+        async def run():
+            async with self.client("adapt") as client:
+                result = await client.call_tool("dev_discover_nx", {})
+                self.assertEqual(result.structuredContent["verified_actions"], [])
+            async with self.client("background") as client:
+                self.assertTrue(
+                    (await client.call_tool("nx_background_submit", {})).isError
+                )
+            async with self.client("assembly") as client:
+                self.assertEqual(len((await client.list_tools()).tools), 5)
+            async with self.client("direct") as client:
+                args = {"origin": [0, 0, 0], "normal": [0, 0, 0]}
+                self.assertTrue(
+                    (await client.call_tool("nx_datum_plane", args)).isError
+                )
+                args["normal"][2] = 1
+                self.assertIn(
+                    "task_id",
+                    (await client.call_tool("nx_datum_plane", args)).structuredContent,
+                )
+
+        asyncio.run(run())
+
+    def test_dimension_rollback_stdio(self):
+        async def run():
+            async with self.client("sketch") as client:
+                key = (
+                    await client.call_tool("nx_create_sketch", {})
+                ).structuredContent["sketch_id"]
+                await client.call_tool(
+                    "nx_sketch_rectangle",
+                    {
+                        "sketch_id": key,
+                        "corner1": {"x": 0, "y": 0},
+                        "corner2": {"x": 40, "y": 30},
+                    },
+                )
+                args = {"sketch": key, "kind": "horizontal", "ref1": 0, "value": 80}
+                self.assertFalse(
+                    (await client.call_tool("nx_sketch_add_dimension", args)).isError
+                )
+                args.update(ref1=2, value=40)
+                self.assertTrue(
+                    (await client.call_tool("nx_sketch_add_dimension", args)).isError
+                )
+                result = await client.call_tool("nx_sketch_solve", {"sketch": key})
+                self.assertEqual(result.structuredContent["vertices"][2]["x"], 80)
+
+        asyncio.run(run())

@@ -329,6 +329,12 @@ class Solids(TestCase):
                 )
                 self.assertEqual(distance["result"]["distance_mm"], 2)
                 self.assertIn("error", channel.query(live, 'query:{"op":"save"}'))
+                self.assertFalse(
+                    channel.query(live, "nx_live_capabilities")["result"][
+                        "execution_verified"
+                    ]
+                )
+                self.assertIn("error", channel.query(live, "nx_set_attribute"))
                 rows = channel.query(live, "nx_measure")["result"]
                 self.assertEqual(rows["bodies"][0]["volume_mm3"], 120000)
                 edges = channel.query(live, "nx_list_edges:1")["result"]

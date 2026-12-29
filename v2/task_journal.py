@@ -8,14 +8,16 @@ import time
 from pathlib import Path
 
 
-def load_component(workshop=False, production=False):
+def load_component(workshop=False, production=False, engineering=False):
     import importlib.util
 
     source = (
         Path(__file__)
         .resolve()
         .with_name(
-            "production.py"
+            "engineering.py"
+            if engineering
+            else "production.py"
             if production
             else "workshop.py"
             if workshop
@@ -161,7 +163,9 @@ def validate(job):
     if not isinstance(job, dict):
         raise TypeError("bad task")
     op = job.get("op")
-    if op == "production":
+    if op == "engineering":
+        load_component(engineering=True).validate(load_component(), job)
+    elif op == "production":
         load_component(production=True).validate(load_component(), job)
     elif op == "workshop":
         load_component(workshop=True).validate(job)
@@ -308,6 +312,10 @@ def solid(nx, part, job):
 
 def check_part(nx, session, job):
     part = session.Parts.Work
+    if job["op"] == "engineering":
+        return load_component(engineering=True).check(
+            load_component(), nx, session, job
+        )
     if job["op"] == "production":
         return load_component(production=True).check(load_component(), nx, session, job)
     if job["op"] == "workshop":
@@ -420,12 +428,16 @@ def execute(nx, session, approve, data):
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     op = job["op"]
-    if op in ("extrude", "revolve", "solid", "workshop", "production"):
+    if op in ("extrude", "revolve", "solid", "workshop", "production", "engineering"):
         mark = session.SetUndoMark(
             nx.Session.MarkVisibility.Visible, f"NXAK {job.get('kind', op)}"
         )
         try:
-            if op == "production":
+            if op == "engineering":
+                load_component(engineering=True).apply(
+                    load_component(), nx, session, job
+                )
+            elif op == "production":
                 load_component(production=True).apply(
                     load_component(), nx, session, job
                 )
@@ -473,7 +485,10 @@ def main():
     session = NXOpen.Session.GetSession()
 
     def approve(job):
-        if job["op"] == "production":
+        if job["op"] == "engineering":
+            heading = f"{session.Parts.Work.Leaf}: {job['kind']}"
+            details = [f"{k}: {v}" for k, v in job["params"].items()]
+        elif job["op"] == "production":
             m = load_component(production=True)
             k = job["kind"]
             heading = f"{session.Parts.Work.Leaf}: {k} (mm)"

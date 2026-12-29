@@ -383,6 +383,9 @@ class Workshop(TestCase):
                 "nx_sheet_bodies",
                 "check_dimension_tolerance",
                 "nx_task_history",
+                "nx_live_capabilities",
+                "dev_discover_nx",
+                "nx_list_planes",
             },
         )
         self.assertEqual(old - found, set())

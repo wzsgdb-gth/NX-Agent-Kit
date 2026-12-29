@@ -66,6 +66,10 @@ def sketches(server):
             "model_modified": False,
         }
 
+    from draft_solver import attach
+
+    attach(server, drafts, draft, summary)
+
     @server.tool()
     def nx_create_sketch(plane: Literal["XY"] = "XY") -> dict[str, object]:
         """Begin an in-memory XY draft, not yet an NX object. Units mm."""
@@ -81,7 +85,8 @@ def sketches(server):
         lines = draft(sketch_id)["lines"]
         a, b = start.model_dump(), end.model_dump()
         if (
-            draft(sketch_id)["circles"]
+            draft(sketch_id).get("rules")
+            or draft(sketch_id)["circles"]
             or len(lines) >= 64
             or point(a) == point(b)
             or (lines and lines[-1][1] != a)
@@ -104,6 +109,9 @@ def sketches(server):
         lines = [[pts[i], pts[(i + 1) % 4]] for i in range(4)]
         profile(lines, [])
         item["lines"] = lines
+        item["rules"] = {
+            (i, "vertical_line" if i % 2 else "horizontal_line"): 0.0 for i in range(4)
+        }
         return summary(sketch_id)
 
     @server.tool()
