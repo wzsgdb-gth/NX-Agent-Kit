@@ -23,7 +23,41 @@ class XY(BaseModel):
     y: float
 
 
+def session_tools(server):
+    from channel import query, state_path
+    from task_journal import receipt
+
+    @server.tool()
+    def nx_release() -> dict[str, object]:
+        """End only the current read-only Journal listener. Leaves NX and files open."""
+        reply = query(state_path("default"), "nx_release")
+        if "error" in reply:
+            raise RuntimeError("listener cannot release")
+        return reply["result"]
+
+    @server.tool()
+    def nx_undo(task_id: str) -> dict[str, object]:
+        """Request rollback during preview_journal.py only. Check the receipt after NX approval."""
+        receipt(task_id)
+        reply = query(state_path("preview"), "undo:" + task_id)
+        if "error" in reply:
+            raise ValueError("not the current preview task")
+        return reply["result"]
+
+    @server.tool()
+    def nx_legacy_undo(task_id: str, count: Literal[1] = 1) -> dict[str, object]:
+        """One active preview only. Never accesses older undo marks."""
+        return nx_undo(task_id)
+
+
 def files(server):
+    @server.tool()
+    def nx_close_part(path: str, save: Literal[False] = False) -> dict[str, object]:
+        """Stage closing only an unmodified, saved standalone test part. No discard or save."""
+        if not part_path(path).is_file():
+            raise ValueError("missing test part")
+        return stage({"op": "close", "path": path})
+
     @server.tool()
     def nx_task_status(task_id: str) -> dict[str, object]:
         """Read the local receipt for a files or sketch task. Never retry writes automatically."""

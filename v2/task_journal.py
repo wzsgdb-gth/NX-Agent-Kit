@@ -212,7 +212,7 @@ def validate(job):
         load_component(workshop=True).validate(job)
     elif op == "solid":
         load_component().validate(job)
-    elif op in ("new", "open", "save") and set(job) == {"op", "path"}:
+    elif op in ("new", "open", "save", "close") and set(job) == {"op", "path"}:
         part_path(job["path"])
     elif op == "revolve" and set(job) == {
         "op",
@@ -392,7 +392,7 @@ def check_part(nx, session, job):
             or any(True for _ in part.Bodies)
         ):
             raise ValueError("use a metric test part without bodies")
-    elif job["op"] == "save":
+    elif job["op"] in ("save", "close"):
         if (
             part is None
             or not part.FullPath
@@ -408,6 +408,18 @@ def check_part(nx, session, job):
         return None
     if session.Parts.Display.Tag != part.Tag:
         raise ValueError("display and work part differ")
+    if job["op"] == "close":
+        path = part_path(job["path"])
+        if (
+            not path.is_file()
+            or part.IsModified
+            or part.ComponentAssembly.RootComponent is not None
+        ):
+            raise ValueError("close requires an unmodified standalone test part")
+        if [obj.Tag for obj in session.Parts] != [part.Tag]:
+            raise ValueError("close only when this is the sole loaded part")
+        stats = path.stat()
+        return part.Tag, stats.st_size, stats.st_mtime_ns
     return part.Tag
 
 
@@ -428,6 +440,9 @@ def task_status(key):
             "completed",
             "failed",
             "cancelled",
+            "rolled_back",
+            "review_unavailable",
+            "rollback_uncertain",
             "expired",
         ):
             raise ValueError("invalid receipt")
@@ -448,11 +463,16 @@ def task_status(key):
     return info
 
 
-def run(nx, session, approve):
+PREVIEW_OPS = ("solid", "extrude", "revolve", "engineering")
+
+
+def run(nx, session, approve, preview=None):
     path = ticket()
     if path.is_symlink() or path.stat().st_size > 32768:
         raise ValueError("invalid ticket")
     data = json.loads(path.read_text(encoding="utf8"))
+    if preview is not None and data["job"].get("op") not in PREVIEW_OPS:
+        raise ValueError("use task_journal.py for this job")
     target = receipt(data["id"])
     target.parent.mkdir(exist_ok=True, mode=0o700)
     with target.open("x", encoding="utf8") as f:
@@ -472,17 +492,24 @@ def run(nx, session, approve):
         finish("expired")
         raise ValueError("expired ticket")
     try:
-        done = execute(nx, session, approve, data)
+        done = execute(nx, session, approve, data, preview)
     except Exception as exc:
         finish("failed", getattr(exc, "batch_index", None))
         raise
+    if done in ("rolled_back", "review_unavailable", "rollback_uncertain"):
+        finish(done)
+        return False
     finish("completed" if done else "cancelled")
     return done
 
 
-def execute(nx, session, approve, data):
+def execute(nx, session, approve, data, preview=None):
     job = data["job"]
     validate(job)
+    if preview is not None and job["op"] not in PREVIEW_OPS:
+        raise ValueError(
+            "preview supports only standalone modeling and engineering jobs"
+        )
     tag = check_part(nx, session, job)
     if not approve(job):
         return False
@@ -492,6 +519,7 @@ def execute(nx, session, approve, data):
         raise RuntimeError("work part changed")
     op = job["op"]
     if op in ("extrude", "revolve", "solid", "workshop", "production", "engineering"):
+        preview_part = session.Parts.Work.Tag if preview is not None else None
         mark = session.SetUndoMark(
             nx.Session.MarkVisibility.Visible, f"NXAK {job.get('kind', op)}"
         )
@@ -515,9 +543,35 @@ def execute(nx, session, approve, data):
         except Exception:
             session.UndoToMark(mark, None)
             raise
+        if preview is not None:
+            # While the synchronous Journal owns the NX thread no later user edit can enter.
+            try:
+                requested = preview(data["id"])
+            except Exception:  # noqa: BLE001 - the modeling operation already succeeded
+                return "review_unavailable"
+            if requested:
+                try:
+                    if (
+                        session.Parts.Work.Tag != preview_part
+                        or session.Parts.Display.Tag != preview_part
+                    ):
+                        return "rollback_uncertain"
+                    session.UndoToMark(mark, None)
+                except Exception:  # noqa: BLE001 - do not attempt a second undo
+                    return "rollback_uncertain"
+                return "rolled_back"
     else:
         dest = part_path(job["path"])
-        if op == "new":
+        if op == "close":
+            part = session.Parts.Work
+            part.Close(
+                nx.BasePart.CloseWholeTree.FalseValue,
+                nx.BasePart.CloseModified.UseResponses,
+                None,
+            )
+            if any(obj.Tag == tag[0] for obj in session.Parts):
+                raise RuntimeError("test part still open")
+        elif op == "new":
             dest.parent.mkdir(mode=0o700, exist_ok=True)
             session.Parts.NewDisplay(str(dest), nx.Part.Units.Millimeters)
         elif op == "open":
@@ -540,7 +594,7 @@ def execute(nx, session, approve, data):
     return True
 
 
-def main():
+def main(preview=None):
     import NXOpen
     import NXOpen.Features
     import NXOpen.UF
@@ -583,7 +637,7 @@ def main():
                 details.append(
                     str(load_component(workshop=True).step_path(job["params"]["path"]))
                 )
-            if job["kind"] in ("dimension", "sheet", "radial"):
+            if job["kind"] in ("dimension", "sheet", "radial", "refresh"):
                 from NXOpen import Annotations, Drawings
 
                 if not Annotations or not Drawings:
@@ -631,8 +685,15 @@ def main():
             details = [
                 "Save changes to this file?"
                 if job["op"] == "save"
+                else "Close this saved test part without saving?"
+                if job["op"] == "close"
                 else "Use this test part?"
             ]
+        if preview is not None:
+            details.insert(
+                0,
+                "Preview: 20s undo window after execution. Without confirmed undo, changes remain.",
+            )
         for i in range(0, len(details), 8):
             question = (
                 "Continue review?" if i + 8 < len(details) else "Execute this task?"
@@ -647,7 +708,7 @@ def main():
                 return False
         return True
 
-    run(NXOpen, session, approve)
+    run(NXOpen, session, approve, preview)
 
 
 if __name__ == "__main__":

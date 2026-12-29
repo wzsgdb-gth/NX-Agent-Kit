@@ -22,7 +22,11 @@ class StrictMenu(FastMCP):
 
 
 def create(role, root, db):
-    menu = StrictMenu if role in ("compat", "files", "sketch", "drafting") else FastMCP
+    menu = (
+        StrictMenu
+        if role in ("compat", "files", "sketch", "drafting", "session")
+        else FastMCP
+    )
     server = menu("nxak_v2_" + role)
     if role == "api":
         index = Catalog(root, db)
@@ -58,6 +62,10 @@ def create(role, root, db):
             files(server)
         else:
             sketches(server)
+    elif role == "session":
+        from task_tools import session_tools
+
+        session_tools(server)
     elif role == "guide":
         from guide import dev_api_errors, dev_api_examples
 
@@ -223,6 +231,7 @@ if __name__ == "__main__":
             "api",
             "compat",
             "guide",
+            "session",
             "adapt",
             "direct",
             "assembly",

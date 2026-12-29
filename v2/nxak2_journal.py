@@ -12,6 +12,8 @@ INSPECT = (*LISTS, "nx_feature_health", "nx_toolbox", "nx_capabilities")
 
 
 def inspect_session(session, method):
+    if method == "nx_release":
+        return {"release_requested": True, "model_modified": False}
     if method not in ("nx_status", "nx_part_info", *INSPECT):
         raise ValueError("unknown read operation")
     part = session.Parts.Work

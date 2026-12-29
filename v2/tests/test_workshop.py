@@ -464,3 +464,37 @@ class Workshop(TestCase):
         with self.assertRaises(ValueError):
             self.execute()
         b.Commit.assert_not_called()
+
+    def stage_refresh(self):
+        sheet = self.part.DrawingSheets.CurrentDrawingSheet
+        sheet.Tag = 88
+        info = self.read("nx_list_drafting_views")
+        self.stage("refresh", {"sheet": info["sheet_id"]}, info["snapshot"])
+        return sheet
+
+    def test_refresh(self):
+        sheet = self.stage_refresh()
+        self.execute()
+        self.part.DraftingViews.UpdateViews.assert_called_once_with(
+            self.nx.Drawings.DraftingViewCollection.ViewUpdateOption.OutOfDate, sheet
+        )
+
+    def test_refresh_switched_sheet(self):
+        sheet = self.stage_refresh()
+
+        def switch(_):
+            sheet.Tag = 9
+            return True
+
+        with self.assertRaises(ValueError):
+            self.execute(switch)
+        self.part.DraftingViews.UpdateViews.assert_not_called()
+
+    def test_refresh_view_changed(self):
+        sheet = self.stage_refresh()
+        self.part.DraftingViews.UpdateViews.side_effect = lambda *_: (
+            sheet.GetDraftingViews.return_value.clear()
+        )
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()

@@ -1,17 +1,18 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第八批 · P4 本机诊断
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第九批 · P4 本机诊断
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 122 个工具，含 112 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 127 个工具，含 117 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
 | api --root 安装目录 | 5 | 环境、索引、检索、重载标识和同级成员 |
 | runtime | 2 | 会话状态、工作零件统计 |
+| session | 3 | 释放只读连接、请求撤销当前预览 |
 | inspect | 7 | 集合探测、草图、几何体、特征、图纸和特征异常 |
 | plan | 2 | 分拣推杆节拍、滚筒转速与轨迹 |
 | model | 1 | 在本机准备待确认的测试长方体尺寸 |
-| files | 7 | 新建、打开、保存测试件，查询任务回执 |
+| files | 8 | 新建、打开、保存和关闭测试件，查询任务回执 |
 | sketch | 18 | XY 草稿、弓形和扇形、局部约束和尺寸、拉伸和旋转 |
 | primitive | 4 | 长方体、圆柱、球、圆锥或圆台 |
 | geometry | 3 | 实体测量、体积偏差、边索引 |
@@ -22,7 +23,7 @@
 | parameters | 3 | 读取特征表达式、修改数值常量 |
 | display | 4 | 实体或面着色、标准视图和适合窗口 |
 | exchange | 2 | 测试目录内的 STEP 导入导出 |
-| drafting | 6 | 图纸、视图读取、尺寸读取与实验性线性、半径和直径标注 |
+| drafting | 7 | 图纸、视图读取和刷新、尺寸读取与实验性线性、半径和直径标注 |
 | rotary | 3 | 阶梯轴、管件、简化 V 带轮毛坯 |
 | analysis | 4 | 拓扑筛选、最小距离、边距和干涉分类 |
 | drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
@@ -40,7 +41,7 @@
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 28 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 29 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -57,7 +58,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部九个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
+测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部十个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
 
 ## P4 本机适配初版
 
@@ -252,6 +253,19 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 1. sketch 服务调用 nx_create_sketch。将返回的 sketch_id 传给 nx_sketch_arc，另传 center 为 {"x":0,"y":0}、radius 为 10、start_angle 为 0、end_angle 为 90、closure 为 sector。旧名 nx_sketch_add_arc 用 sketch、cx、cy、radius、start_deg、end_deg 和 closure。
 2. 角度以度为单位，从正 X 轴逆时针计算，终角减起角须在 0 和 360 之间。sector 用两条半径封闭，chord 用弦封闭。仅支持空草稿内单个固定轮廓，不支持混合曲线、约束求解或旋转。NX 内用原生圆弧创建截面。调用 nx_finish_sketch 后用 nx_extrude 拉伸 5 mm。上述扇形预期体积约 392.6991 mm³，改用弓形则约 142.6991 mm³。体积检查相对容差为 0.1%，绝对容差为 1e-8 mm³，失败时尝试撤销。
 3. 在当前工程图用 nx_list_drafting_views 获取 view_id，用 geometry 的 nx_list_edges 获取 body_id 对应的边索引和 snapshot。对圆边调用 nx_create_radius_dimension 或 nx_create_diameter_dimension，传入 view_id、body_id、edge_index、pos_x、pos_y、snapshot、expected_mm。最后一项为独立核对的预期半径或直径。新标注必须恰好一个，计算值不符则尝试撤销。不支持自定义名称和公差。圆边拾取和径向标注构建器的 Python 接口需在本机核对，失败后先检查图纸和回执。
+
+## 第九批会话和图纸操作
+
+按需启动 serve.py session。默认 runtime 工具数量不变。nx_release 要求当前只读 Journal 结束监听，不退出 NX，也不关闭零件。此操作不影响独立的预览窗口。
+
+### 撤销当前预览任务
+
+1. 准备一项 solid、extrude、revolve 或 engineering 任务并记录 task_id。仅在需要交互撤销时播放 preview_journal.py，保持 channel.py 和 task_journal.py 在同目录。普通 task_journal.py 不增加等待时间。
+2. 在 NX 确认后执行建模。成功后同步等待约 20 秒，期间 NX 前台被占用。通过 session 服务调用 nx_undo，传入刚才的 task_id。nx_legacy_undo 只支持相同任务和 count=1。请求仅在当前窗口有效，不能撤销历史任务或手动编辑。
+3. requested 表示已收到请求。还要在 NX 对话框确认撤销。未请求、超时或拒绝时保留已执行的修改。最后用 files 的 nx_task_status 核对回执。rolled_back 表示撤销调用正常返回，completed 表示保留修改。review_unavailable 表示建模后无法完成预览交互，rollback_uncertain 表示无法确认撤销结果。异常时检查模型，不重发写任务。
+4. files 的 nx_close_part 要求传入测试目录中的简单 .prt 文件名 path，仅支持 save=false。只能关闭已保存、未修改、单独加载的非装配工作部件，须与显示部件相同。先保存并确认回执，再独立提交关闭任务。全程不会主动丢弃未保存的修改。
+5. drafting 的 nx_list_drafting_views 会返回 sheet_id 和 snapshot。将两者传给 nx_update_views，用普通 task_journal.py 确认刷新当前图纸中过期的视图。仅接受含 1 至 50 个视图的图纸，刷新前后核对图纸和视图标签。标签一致无法证明视图内容正确，需在 NX 核对。
+6. assembly 的 nx_motion_preflight 将读取失败的集合列入 unavailable，对应数量为 null。仅确认空集合时才列入 missing。尚未执行运动求解。
 
 ## 来源与迁移记录
 

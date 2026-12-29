@@ -325,6 +325,7 @@ class Core(unittest.TestCase):
                         "nx_new_part",
                         "nx_legacy_open_part",
                         "nx_save",
+                        "nx_close_part",
                         "nx_create_part",
                         "nx_open_part",
                         "nx_save_part",
@@ -579,7 +580,7 @@ class Core(unittest.TestCase):
                     "nx_set_param",
                     {"feature": "123", "values": {"p1": 5}, "snapshot": "b" * 64},
                 ),
-                ("drafting", 6, "nx_create_drawing_sheet", {}),
+                ("drafting", 7, "nx_create_drawing_sheet", {}),
             ]
             for role, count, tool, args in cases:
                 async with self.client(role) as client:
@@ -879,5 +880,86 @@ class Core(unittest.TestCase):
                 self.assertEqual(
                     task.structuredContent["state"], "pending_manual_review"
                 )
+
+        asyncio.run(run())
+
+    def test_preview_window(self):
+        import preview_journal as preview
+
+        ast.parse(
+            (ROOT / "preview_journal.py").read_text(encoding="utf8"),
+            feature_version=(3, 7),
+        )
+
+        async def run():
+            async with self.client("session") as client:
+                key = "b" * 32
+                state = self.live.with_name("live-preview.json")
+                result = []
+
+                def listen():
+                    result.append(preview.review(channel, key, lambda x: x == key, 8))
+
+                from unittest.mock import patch
+
+                with patch.object(Path, "home", return_value=self.home):
+                    worker = threading.Thread(target=listen, daemon=True)
+                    worker.start()
+                    try:
+                        for _ in range(100):
+                            if state.exists() and state.stat().st_size:
+                                break
+                            await asyncio.sleep(0.02)
+                        self.assertTrue(
+                            (
+                                await client.call_tool("nx_undo", {"task_id": "a" * 32})
+                            ).isError
+                        )
+                        self.assertTrue(
+                            (
+                                await client.call_tool(
+                                    "nx_legacy_undo", {"task_id": key, "count": 2}
+                                )
+                            ).isError
+                        )
+                        reply = await client.call_tool("nx_undo", {"task_id": key})
+                        self.assertEqual(reply.structuredContent["state"], "requested")
+                    finally:
+                        worker.join(9)
+                    self.assertEqual(result, [True])
+                    self.assertFalse(state.exists())
+                    self.assertTrue(
+                        (await client.call_tool("nx_undo", {"task_id": key})).isError
+                    )
+
+        asyncio.run(run())
+
+    def test_session_release(self):
+        async def run():
+            async with self.client("session") as client:
+                stop = threading.Event()
+                worker = threading.Thread(
+                    target=channel.host,
+                    args=(
+                        self.live,
+                        lambda name: inspect_session(self.session, name),
+                        8,
+                        stop,
+                    ),
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    for _ in range(100):
+                        if self.live.exists() and self.live.stat().st_size:
+                            break
+                        await asyncio.sleep(0.02)
+                    reply = await client.call_tool("nx_release", {})
+                    self.assertTrue(reply.structuredContent["release_requested"])
+                    worker.join(1)
+                    self.assertFalse(self.live.exists())
+                finally:
+                    stop.set()
+                    worker.join(2)
 
         asyncio.run(run())

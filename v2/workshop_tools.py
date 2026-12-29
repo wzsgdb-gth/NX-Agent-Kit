@@ -216,6 +216,11 @@ def drafting(server, read):
         return read("nx_list_drafting_views")
 
     @server.tool()
+    def nx_update_views(sheet_id: str, snapshot: str) -> dict[str, object]:
+        """Stage refresh of out-of-date views on the current sheet from nx_list_drafting_views."""
+        return submit("refresh", {"sheet": sheet_id}, snapshot)
+
+    @server.tool()
     def nx_list_dimensions() -> dict[str, object]:
         """Read up to 50 dimension tags and computed values, without tolerance metadata."""
         return read("nx_list_dimensions")

@@ -113,7 +113,10 @@ def host(path, dispatch, seconds=30, stop=None):
                         except Exception as exc:  # noqa: BLE001 - redact NX exception details
                             reply = {"id": rid, "error": type(exc).__name__}
                         transmit(client, key, b"reply" + nonce + rid.encode(), reply)
-                        if req["method"] == "nx_part_info" and "result" in reply:
+                        if (
+                            req["method"] in ("nx_part_info", "nx_release")
+                            and "result" in reply
+                        ):
                             return
                     except (OSError, EOFError, ValueError, TypeError, RecursionError):
                         continue

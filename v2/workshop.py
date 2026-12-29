@@ -21,6 +21,7 @@ FIELDS = {
     "face_color": "target faces color",
     "view": "orient",
     "param": "target values",
+    "refresh": "sheet",
     "sheet": "name size projection scale model_view",
     "radial": "target view index x y measurement expected",
     "dimension": "target view first second x y measurement",
@@ -110,7 +111,7 @@ def validate(job):
     k, p = job["kind"], job["params"]
     if k not in FIELDS or not isinstance(p, dict) or set(p) != set(FIELDS[k].split()):
         raise ValueError("unexpected operation or arguments")
-    if "target" in p or k == "export_step":
+    if "target" in p or k in ("export_step", "refresh"):
         if not isinstance(job["snapshot"], str) or not DIGEST.fullmatch(
             job["snapshot"]
         ):
@@ -118,7 +119,7 @@ def validate(job):
     elif job["snapshot"] is not None:
         raise ValueError("unexpected selection")
     for key, v in p.items():
-        if key in ("target", "view"):
+        if key in ("target", "view", "sheet"):
             tag(v)
         elif key in ("x", "y"):
             number(v)
@@ -274,6 +275,18 @@ def drawing_views(part):
     return list(part.DrawingSheets.CurrentDrawingSheet.GetDraftingViews())
 
 
+def view_state(part):
+    sheet = part.DrawingSheets.CurrentDrawingSheet
+    if sheet is None:
+        raise ValueError("open a drawing sheet first")
+    views = drawing_views(part)
+    sheet_id = str(sheet.Tag)
+    digest = stamp(
+        [os.getpid(), str(part.Tag), sheet_id, sorted(str(v.Tag) for v in views)]
+    )
+    return sheet_id, views, digest
+
+
 def read(ops, nx, session, method):
     part = session.Parts.Work
     if (
@@ -289,8 +302,10 @@ def read(ops, nx, session, method):
     if method == "nx_sheet_bodies":
         return sheet_data(part)
     if method == "nx_list_drafting_views":
-        views = drawing_views(part)
+        sheet_id, views, digest = view_state(part)
         return {
+            "sheet_id": sheet_id,
+            "snapshot": digest,
             "views": [{"id": str(v.Tag), "name": str(v.Name)[:48]} for v in views[:50]],
             "partial": len(views) > 50,
         }
@@ -340,7 +355,11 @@ def check(ops, nx, session, job):
     ):
         raise ValueError("select a displayed metric part")
     state = None
-    if k == "param":
+    if k == "refresh":
+        sheet_id, views, state = view_state(part)
+        if p["sheet"] != sheet_id or not 1 <= len(views) <= 50:
+            raise ValueError("select current sheet with 1..50 views")
+    elif k == "param":
         report = feature_data(part, p["target"])
         state = report["snapshot"]
         if not set(p["values"]) <= {
@@ -671,6 +690,13 @@ def apply(ops, nx, session, job, mark):
             view.Orient(
                 getattr(nx.View.Canned, VIEWS[p["orient"]]), nx.View.ScaleAdjustment.Fit
             )
+    elif k == "refresh":
+        sheet = part.DrawingSheets.CurrentDrawingSheet
+        part.DraftingViews.UpdateViews(
+            nx.Drawings.DraftingViewCollection.ViewUpdateOption.OutOfDate, sheet
+        )
+        if view_state(part)[2] != job["snapshot"]:
+            raise RuntimeError("sheet or view set changed during refresh")
     elif k in ("sheet", "dimension", "radial"):
         drawing(nx, part, k, p)
     elif k in ("import_step", "export_step"):

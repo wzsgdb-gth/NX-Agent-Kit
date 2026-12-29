@@ -265,3 +265,85 @@ class Tasks(TestCase):
             with self.assertRaises(RuntimeError):
                 self.execute()
         self.session.UndoToMark.assert_called_once()
+
+    def test_preview_undo_once(self):
+        key = tj.stage(self.job)["task_id"]
+        self.assertFalse(
+            tj.run(self.nx, self.session, lambda _: True, lambda k: k == key)
+        )
+        self.session.UndoToMark.assert_called_once_with(
+            self.session.SetUndoMark.return_value, None
+        )
+        self.assertEqual(tj.task_status(key)["state"], "rolled_back")
+
+    def test_preview_keep(self):
+        key = tj.stage(self.job)["task_id"]
+        self.assertTrue(tj.run(self.nx, self.session, lambda _: True, lambda _: False))
+        self.session.UndoToMark.assert_not_called()
+        self.assertEqual(tj.task_status(key)["state"], "completed")
+
+    def test_preview_bad_session(self):
+        key = tj.stage(self.job)["task_id"]
+
+        def switched(_):
+            self.session.Parts.Display.Tag = 2
+            return True
+
+        self.assertFalse(tj.run(self.nx, self.session, lambda _: True, switched))
+        self.session.UndoToMark.assert_not_called()
+        self.assertEqual(tj.task_status(key)["state"], "rollback_uncertain")
+
+    def test_preview_failure_does_not_retry(self):
+        key = tj.stage(self.job)["task_id"]
+        self.session.UndoToMark.side_effect = RuntimeError("NX error")
+        tj.run(self.nx, self.session, lambda _: True, lambda _: True)
+        self.session.UndoToMark.assert_called_once()
+        self.assertEqual(tj.task_status(key)["state"], "rollback_uncertain")
+
+    def test_preview_unavailable(self):
+        key = tj.stage(self.job)["task_id"]
+        tj.run(self.nx, self.session, lambda _: True, Mock(side_effect=OSError))
+        self.assertEqual(tj.task_status(key)["state"], "review_unavailable")
+        self.ex.CommitFeature.assert_called_once()
+
+    def close_task(self):
+        from unittest.mock import MagicMock
+
+        tj.workspace().mkdir(exist_ok=True, parents=True)
+        path = tj.part_path("saved.prt")
+        path.touch()
+        self.part.FullPath = str(path)
+        self.part.IsModified = False
+        self.part.ComponentAssembly.RootComponent = None
+        self.session.Parts = MagicMock(Work=self.part, Display=self.part)
+        self.loaded = [self.part]
+        self.session.Parts.__iter__.return_value = self.loaded
+        self.part.Close.side_effect = lambda *_: self.loaded.clear()
+        return tj.stage({"op": "close", "path": "saved.prt"})["task_id"]
+
+    def test_preview_rejects_close_without_consuming(self):
+        key = self.close_task()
+        with self.assertRaises(ValueError):
+            tj.run(self.nx, self.session, lambda _: True, lambda _: True)
+        self.assertEqual(tj.task_status(key)["state"], "pending_manual_review")
+        self.assertTrue(self.execute())
+        self.part.Close.assert_called_once()
+        self.part.Save.assert_not_called()
+
+    def test_close_edited_after_confirmation(self):
+        self.close_task()
+
+        def edit(_):
+            self.part.IsModified = True
+            return True
+
+        with self.assertRaises(ValueError):
+            self.execute(edit)
+        self.part.Close.assert_not_called()
+
+    def test_close_with_other_parts(self):
+        self.close_task()
+        self.loaded.append(SimpleNamespace(Tag=2))
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.part.Close.assert_not_called()

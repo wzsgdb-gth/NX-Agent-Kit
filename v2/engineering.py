@@ -116,15 +116,23 @@ def read(nx, session, method):
     if method == "nx_motion_status" or method == "nx_motion_preflight":
         manager = part.MotionManager
         groups = {
-            "links": manager.Links,
-            "joints": manager.Joints,
-            "drivers": manager.JointDrivers,
-            "solutions": manager.MotionSolutions,
+            "links": "Links",
+            "joints": "Joints",
+            "drivers": "JointDrivers",
+            "solutions": "MotionSolutions",
         }
-        result = {name: sum(1 for _ in items) for name, items in groups.items()}
+        result = {}
+        unavailable = []
+        for name, member in groups.items():
+            try:
+                result[name] = sum(1 for _ in getattr(manager, member))
+            except Exception:  # noqa: BLE001 - missing binding or license is not an empty collection
+                result[name] = None
+                unavailable.append(name)
+        result["unavailable"] = unavailable
         if method == "nx_motion_preflight":
             result["missing"] = [
-                key for key in ("links", "joints", "drivers") if not result[key]
+                key for key in ("links", "joints", "drivers") if result[key] == 0
             ]
             result["solver_verified"] = False
         return result

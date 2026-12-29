@@ -252,3 +252,10 @@ class Local(TestCase):
         config = adapt.config(self.root, guide=True)["mcpServers"]
         self.assertEqual(config["nxak2_guide"]["args"][1:], ["guide"])
         self.assertNotIn("nxak2_background", config)
+
+    def test_partial_motion(self):
+        self.part.MotionManager = NS(Links=[1], Joints=[])
+        data = eng.read(self.nx, self.session, "nx_motion_preflight")
+        self.assertEqual(data["missing"], ["joints"])
+        self.assertEqual(data["unavailable"], ["drivers", "solutions"])
+        self.assertIsNone(data["drivers"])

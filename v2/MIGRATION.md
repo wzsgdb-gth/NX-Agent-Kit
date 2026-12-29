@@ -11,7 +11,7 @@
 | `nx_create_part` | 文件 | path, units | files · 仅测试目录，毫米制 |
 | `nx_open_part` | 文件 | path | files · 仅测试目录 |
 | `nx_save_part` | 文件 | 无 | files · 必须额外传 path 核对目标 |
-| `nx_close_part` | 文件 | save | 待迁移 |
+| `nx_close_part` | 文件 | save | files · 仅单独加载且未修改的已保存测试件 |
 | `nx_export_step` | 文件 | path | exchange · 已保存测试件，要求 snapshot，AP214 |
 | `nx_list_sketches` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_bodies` | 模型查询 | 无 | inspect · 模拟，最多 50 项 |
@@ -36,9 +36,9 @@
 | `nx_mirror` | 实体建模 | body_id, plane, offset | copy · 主平面及其偏移，要求 snapshot |
 | `nx_linear_pattern` | 实体建模 | body_id, direction, count, spacing, reverse | copy · 移动副本，要求 snapshot |
 | `nx_circular_pattern` | 实体建模 | body_id, axis, center, count, angle, reverse | copy · 旋转副本，要求 snapshot |
-| `nx_undo` | 会话 | 无 | 待迁移 |
+| `nx_undo` | 会话 | 无 | session · 仅当前预览任务 |
 | `nx_fit_view` | 会话 | 无 | display · 确认后适合窗口 |
-| `nx_release` | 会话 | 无 | 待迁移 |
+| `nx_release` | 会话 | 无 | session · 结束只读监听 |
 | `nx_create_drawing_sheet` | 工程图 | name, size, projection, scale, model_view | drafting · 实验性 A3/A4 横向图纸及基本视图 |
 | `nx_create_projected_view` | 工程图 | x, y, parent_view_id, name | 待迁移 |
 | `nx_list_drawing_sheets` | 工程图 | 无 | inspect · 模拟，最多 50 项 |
@@ -55,7 +55,7 @@
 | `nx_measure_distance` | 测量 | body_id, edge_index_1, edge_index_2 | analysis · 同一实体的两条边 |
 | `nx_create_note` | 工程图 | text, pos_x, pos_y | drawings · 指定当前图纸名，纯文字 |
 | `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | drafting · 模拟，限圆边并核对预期值 |
-| `nx_update_views` | 工程图 | 无 | 待迁移 |
+| `nx_update_views` | 工程图 | 无 | drafting · 当前图纸过期视图，模拟 |
 | `nx_create_dimension` | 工程图 | view_id, body_id, first_edge_index, second_edge_index, pos_x, pos_y, measurement, upper_tolerance, lower_tolerance, dim_name | drafting · 实验性水平或竖直标注，要求 snapshot，无公差 |
 | `nx_script_execute` | 执行与后台任务 | code, run_id, expected_work_part_tag | 待迁移 |
 | `nx_script_report` | 执行与后台任务 | run_id | 待迁移 |
@@ -129,7 +129,7 @@
 | `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | primitive · 新建独立球体 |
 | `nx_thicken` | 批处理与扩展建模 | thickness, body, faces, reverse, tolerance | surface · 整片加厚，要求 nx_sheet_bodies 快照 |
 | `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | rotary · 旋转截面创建独立管件 |
-| `nx_legacy_undo` | 批处理与扩展建模 | count | 待迁移 |
+| `nx_legacy_undo` | 批处理与扩展建模 | count | session · 当前预览且仅一步 |
 | `nx_view` | 批处理与扩展建模 | action, orient, fit, fraction, scale | display · 标准方向及适合窗口，无 zoom |
 | `nx_vpulley` | 批处理与扩展建模 | pitch_d, bore, grooves, angle, hub_d, hub_w, key_w, key_h, light_holes, light_d, light_r, filename | rotary · 简化带轮毛坯，改用外径，无键槽和轮毂 |
 | `dev_environment` | 文档 | 无 | api · 指定根目录 |
@@ -167,6 +167,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第八批
 
 新增 4 个受限入口，累计 112/133 项同名。圆弧须显式选择闭合方式。径向标注须指定当前快照和预期尺寸。详见[第八批圆弧与标注](README.md#第八批圆弧与标注)。
+
+## 第九批
+
+新增 5 个受限入口，累计 117/133。撤销需要预览 Journal、任务编号和 NX 确认。关闭文件和刷新视图使用普通任务 Journal。参见[第九批会话和图纸操作](README.md#第九批会话和图纸操作)。
 
 ## 工具之外的迁移范围
 
