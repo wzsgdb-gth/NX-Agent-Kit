@@ -1,0 +1,233 @@
+import ast
+import asyncio
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from contextlib import asynccontextmanager
+from pathlib import Path
+from types import SimpleNamespace as NS
+from xml.parsers.expat import ExpatError
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+import channel
+from catalog import Catalog, cpp_types, xml_members
+from nxak2_journal import inspect_session
+
+ROOT = Path(__file__).resolve().parents[1]
+XML = b'<doc><members><member name="M:Demo.Add(Int32)"/><member name="M:Demo.Add(Double)"/></members></doc>'
+
+
+class Core(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.live = self.home / ".nxak-v2/live-default.json"
+        self.root = self.home / "测试 NX"
+        self.xml = self.root / "NXBIN/Managed/NXOpen.xml"
+        self.xml.parent.mkdir(parents=True)
+        self.xml.write_bytes(XML)
+        self.index = Catalog(self.root, self.home / "docs.db")
+        self.session = NS(Parts=NS(Work=NS(Bodies=[1], Features=[2, 3])))
+
+    def test_docs(self):
+        header = self.root / "UGOPEN/NXOpen/Demo.hxx"
+        header.parent.mkdir(parents=True)
+        header.write_bytes(b"class EXPORT Sample final {};")
+        self.assertEqual(self.index.rebuild(), {"files": 2, "symbols": 3})
+        self.assertEqual(len(self.index.search("add")["matches"]), 2)
+        data = self.index.search("sample")
+        self.assertFalse(data["python_verified"])
+        self.assertEqual(data["matches"][0]["kind"], "cpp-type-hint")
+
+    def test_comments(self):
+        self.assertEqual(
+            cpp_types(b'// class Ghost;\n/* struct Ghost; */ "class Fake;"'), []
+        )
+
+    def test_dtd(self):
+        with self.assertRaises(ValueError):
+            xml_members(b"<!DOCTYPE doc><doc/>")
+
+    def test_rollback(self):
+        self.index.rebuild()
+        for raw, exc in [(b"<bad>", ExpatError), (b"<empty/>", ValueError)]:
+            self.xml.write_bytes(raw)
+            with self.assertRaises(exc):
+                self.index.rebuild()
+            self.assertEqual(len(self.index.search("add")["matches"]), 2)
+
+    def test_selection(self):
+        self.index.rebuild()
+        with self.assertRaises(ValueError):
+            Catalog(self.home, self.index.db).search("Add")
+
+    def test_limit(self):
+        self.index.rebuild()
+        for q, n in [("", 1), ("x", 26), ("x", 0)]:
+            with self.assertRaises(ValueError):
+                self.index.search(q, n)
+        self.assertEqual(self.index.search("%")["matches"], [])
+
+    def test_no_work_part(self):
+        self.session.Parts.Work = None
+        self.assertEqual(
+            inspect_session(self.session, "nx_part_info"),
+            {"connected": True, "work_part": False},
+        )
+
+    def test_no_write(self):
+        with self.assertRaises(ValueError):
+            inspect_session(None, "execute")
+
+    def test_state_exclusive(self):
+        self.live.parent.mkdir()
+        self.live.write_text("occupied")
+        with self.assertRaises(FileExistsError):
+            channel.host(self.live, None, 0)
+        self.assertEqual(self.live.read_text(), "occupied")
+
+    def test_expiry(self):
+        channel.host(self.live, None, 0.02)
+        self.assertFalse(self.live.exists())
+
+    def test_limits(self):
+        for raw, exc in [
+            (struct.pack("!I", 32769), ValueError),
+            (b"\0" * 4, ValueError),
+            (b"\0", EOFError),
+        ]:
+            a, b = socket.socketpair()
+            with a, b:
+                a.sendall(raw)
+                a.shutdown(socket.SHUT_WR)
+                with self.assertRaises(exc):
+                    channel.receive(b, b"k", b"")
+
+    def test_authentication(self):
+        for key, context in [(b"bad", b"nonce"), (b"k", b"other")]:
+            a, b = socket.socketpair()
+            with a, b:
+                channel.transmit(a, b"k", b"nonce", {"x": 1})
+                with self.assertRaises(ValueError):
+                    channel.receive(b, key, context)
+
+    def test_syntax(self):
+        for name in ("nxak2_journal.py", "channel.py"):
+            ast.parse((ROOT / name).read_text(encoding="utf8"), feature_version=(3, 7))
+
+    @asynccontextmanager
+    async def client(self, role):
+        args = [str(ROOT / "serve.py"), role]
+        if role == "api":
+            args += ["--root", str(self.root)]
+        config = StdioServerParameters(
+            command=sys.executable,
+            args=args,
+            env={"HOME": str(self.home), "USERPROFILE": str(self.home)},
+        )
+        async with stdio_client(config) as streams, ClientSession(*streams) as client:
+            await client.initialize()
+            yield client
+
+    def test_api_stdio(self):
+        async def run():
+            async with self.client("api") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {"dev_environment", "dev_api_index", "dev_api_search"},
+                )
+                self.assertTrue((await client.call_tool("nx_status", {})).isError)
+                self.assertFalse(
+                    (await client.call_tool("dev_environment", {})).isError
+                )
+                self.assertEqual(
+                    (await client.call_tool("dev_api_index", {})).structuredContent[
+                        "symbols"
+                    ],
+                    2,
+                )
+                result = await client.call_tool("dev_api_search", {"query": "add"})
+                self.assertEqual(len(result.structuredContent["matches"]), 2)
+
+        asyncio.run(run())
+
+    def test_runtime_stdio(self):
+        async def run():
+            async with self.client("runtime") as client:
+                self.assertEqual(
+                    {t.name for t in (await client.list_tools()).tools},
+                    {"nx_status", "nx_part_info"},
+                )
+                self.assertTrue((await client.call_tool("nx_status", {})).isError)
+                stop = threading.Event()
+                worker = threading.Thread(
+                    target=channel.host,
+                    args=(
+                        self.live,
+                        lambda name: inspect_session(self.session, name),
+                        10,
+                        stop,
+                    ),
+                    daemon=True,
+                )
+                worker.start()
+                try:
+                    for _ in range(100):
+                        if self.live.exists() and self.live.stat().st_size:
+                            break
+                        await asyncio.sleep(0.02)
+                    self.assertTrue(
+                        (await client.call_tool("nx_status", {})).structuredContent[
+                            "connected"
+                        ]
+                    )
+                    reply = await client.call_tool("nx_part_info", {})
+                    self.assertEqual(
+                        reply.structuredContent,
+                        {
+                            "connected": True,
+                            "work_part": True,
+                            "body_count": 1,
+                            "feature_count": 2,
+                        },
+                    )
+                finally:
+                    stop.set()
+                    worker.join(2)
+                self.assertFalse(worker.is_alive())
+                self.assertFalse(self.live.exists())
+
+        asyncio.run(run())
+
+    def test_probe(self):
+        from probe import check
+
+        async def run():
+            async with self.client("runtime") as client:
+                with self.assertRaises(TimeoutError):
+                    await check(client, self.live, 0)
+                self.live.parent.mkdir()
+                self.live.touch()
+                with self.assertRaises(RuntimeError):
+                    await check(client, self.live, 1)
+                self.live.unlink()
+
+                async def start():
+                    await asyncio.sleep(0.2)
+                    await asyncio.to_thread(
+                        channel.host,
+                        self.live,
+                        lambda method: inspect_session(self.session, method),
+                        3,
+                    )
+
+                await asyncio.gather(check(client, self.live, 2), start())
+                self.assertFalse(self.live.exists())
+
+        asyncio.run(run())
