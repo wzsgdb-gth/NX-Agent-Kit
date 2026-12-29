@@ -1,0 +1,32 @@
+# Select one kind. Dimensions in mm. Output is always a new directory.
+kind = "enclosure"
+board = "controller.kicad_pcb" # relative to CLI spec or absolute for MCP
+wall = 2
+clearance = 0.5
+standoff = 5
+headroom = 12 # from board top to lid underside
+screw = "M3" # through bolts, separate nuts
+lid = "screws" # or loose
+# Optional component envelopes (XY size in board axes), ports and print rule
+components = [{reference="J1", size=[8,5,3], port="front"}]
+min_wall = 1.2
+# Other kinds, each in its own file:
+# kind="pcb" width=80 height=50 thickness=1.6 holes=[[5,5,3.4]]
+# kind="backplate" board="controller.kicad_pcb" thickness=3 screw="M3"
+# kind="plate" size=[60,40,3]
+# kind="bracket" size=[60,40,30] wall=3 rib=2
+# kind="shaft" steps=[[12,20],[8,15]] # diameter,length
+# kind="bearing_mount" size=[40,40,10] bore=22
+# kind="fastener" screw="M3" length=15 # simplified shank and round head, supply head=[diameter,height]
+# kind="gear" teeth=24 thickness=5 module=1.5 bore=6 backlash=0.1
+# Optional plate/bracket features measured from bottom left, Z from bottom:
+# features=[{op="hole",at=[10,10],screw="M3"},{op="pocket",at=[20,10],size=[8,6,1]},{op="boss",at=[40,20],diameter=8,height=4}]
+# kind="assembly" parts=[{name="a",file="a.step",at=[0,0,0]},{name="b",file="b.step",at=[0,0,2]}]
+# PCB options, mm from lower left. Place each key on its own TOML line.
+# headers=[{reference="J1",at=[10,5],pitch=2.54,nets=["A","B"]}]
+# tracks=[{net="A",points=[[10,5],[10,20]],width=0.25}]
+# keepouts=[[24,8,8,5]] # x,y,width,height on both copper layers
+
+# For PCB + enclosure builds, request cadproof_schema format=device.
+# Assembly motion: motion={part="b",delta=[20,0,0],samples=21}
+# Optional PCB routing in place of explicit tracks: autoroute={width=0.25,clearance=0.25,zone="GND"}

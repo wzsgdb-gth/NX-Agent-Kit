@@ -26,3 +26,15 @@
 - [Tong-cloud3/nx-mechanical-engineering-skills](https://github.com/Tong-cloud3/nx-mechanical-engineering-skills/tree/d36f45395831be388a1861b230b5bf2c8997aa72) · [MIT](resources/skills/Tong-cloud3/LICENSE)
 - [lyq5123/nx-skills](https://github.com/lyq5123/nx-skills/tree/4f8d8771ecdc2b6b2964cc96ddc33550d9efe056) · [MIT](resources/skills/lyq5123/LICENSE)
 - [BaratiLab/mechanical-engineering-skills](https://github.com/BaratiLab/mechanical-engineering-skills/tree/119b1a946e2ea43784f5d045057b59757a1a7dd1) · [MIT](resources/skills/BaratiLab/LICENSE)
+
+
+## MCP 与辅助工具源码选集
+
+[本地目录](resources/mcp/README.md) · [固定版本与文件摘要](resources/mcp/manifest.json)。文件按各上游许可原样节选。EngGate 的 [依赖声明](resources/mcp/EngGate/third-party/README.md) 随附。未包含 PartSpec 在线模型和外部应用程序。
+
+- [TKSBG/DimSift](https://github.com/TKSBG/DimSift/tree/628ffc314e117384e2d7f56c66659f38ecb1223f) · [Apache-2.0](resources/mcp/DimSift/LICENSE)
+- [aishasalim/cadproof](https://github.com/aishasalim/cadproof/tree/4fba3d7486ef3599f10e7e9aa48de13a2bac90ec) · [MIT](resources/mcp/cadproof/LICENSE)
+- [rrrrrremy/partspec-mcp](https://github.com/rrrrrremy/partspec-mcp/tree/4803777eeda49b720bbe14e2f37aee4c33d20ca4) · [MIT](resources/mcp/partspec-mcp/LICENSE)
+- [TKSBG/zwcad-mechanical-mcp](https://github.com/TKSBG/zwcad-mechanical-mcp/tree/6cae83a2f08a1d88e166b7b85de066494d9227dc) · [Apache-2.0](resources/mcp/zwcad-mechanical-mcp/LICENSE)
+- [neka-nat/freecad-mcp](https://github.com/neka-nat/freecad-mcp/tree/771b7f10184c67bca6d1b1fad293408f0260dec7) · [MIT](resources/mcp/freecad-mcp/LICENSE)
+- [TKSBG/EngGate](https://github.com/TKSBG/EngGate/tree/14e0743a2d627c9c53081ed1ccb5cd0f8e82493d) · [Apache-2.0](resources/mcp/EngGate/LICENSE)

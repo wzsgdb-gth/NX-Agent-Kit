@@ -1,0 +1,59 @@
+kind = "device"
+name = "Four-wire adapter"
+
+[pcb]
+width = 68
+height = 46
+thickness = 1.6
+holes = [[5,5,3.4], [63,5,3.4], [5,41,3.4], [63,41,3.4]]
+headers = [
+  { reference="J1", at=[29,4], pitch=2.54, nets=["GND","A","B","C"] },
+  { reference="J2", at=[29,42], pitch=2.54, nets=["GND","C","B","A"] }
+]
+keepouts = [[27,18,16,10]]
+autoroute = {width=0.25,clearance=0.25,zone="GND"}
+
+[case]
+wall = 2
+clearance = 0.5
+standoff = 5
+headroom = 12
+screw = "M3"
+lid = "screws"
+header_height = 9
+ports = { J1="front", J2="back" }
+
+[fdm]
+line_width = 0.45
+perimeters = 4
+
+# Illustrative inputs, replace with your measurements and quotes.
+[cost]
+units = 10
+setup = 20
+pcb_each = 3
+hardware_each = 2
+materials = [
+  {name="Stock A",density_g_cm3=1.24,price_kg=25},
+  {name="Stock B",density_g_cm3=1.25,price_kg=21}
+]
+
+[[analysis.thermal]]
+name = "Example load"
+ambient_c = 25
+power_w = 2
+resistance_k_w = 10
+max_c = 65
+capacity_j_k = 6
+seconds = 60
+
+[[analysis.beam]]
+name = "Separate support estimate"
+support = "cantilever"
+length = 100
+width = 20
+height = 10
+load_n = 100
+yield_mpa = 300
+e_gpa = 200
+safety_factor = 3

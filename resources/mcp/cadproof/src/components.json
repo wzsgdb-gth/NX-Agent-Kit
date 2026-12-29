@@ -1,0 +1,6 @@
+{
+  "pico": {"xy":[21,51],"model":"Raspberry Pi Pico","source":"https://pip-assets.raspberrypi.com/categories/610-raspberry-pi-pico/documents/RP-008308-DS-1-pico-product-brief.pdf"},
+  "nano": {"xy":[18,45],"model":"Arduino Nano A000005","source":"https://docs.arduino.cc/resources/datasheets/A000005-datasheet.pdf"},
+  "wroom32e": {"xy":[18,25.5],"model":"ESP32-WROOM-32E","source":"https://www.espressif.com/sites/default/files/documentation/esp32-wroom-32e_esp32-wroom-32ue_datasheet_en.pdf"},
+  "header254": {"pitch":2.54,"body_depth":2.54,"model":"Generic single-row header, nominal envelope"}
+}

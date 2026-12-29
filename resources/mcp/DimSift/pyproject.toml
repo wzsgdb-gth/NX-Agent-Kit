@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dimsift"
+version = "0.3.1"
+description = "Inspect vector drawing PDFs for line-on-text and text-on-text collisions, locally."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "AUTHORS.md", "CITATION.cff"]
+authors = [{name = "TKSBG"}, {name = "DimSift contributors"}]
+dependencies = ["pypdfium2>=5.13,<6","Pillow>=10.3"]
+keywords = ["engineering-drawing", "pdf", "CAD", "manufacturing", "inspection"]
+classifiers = ["Programming Language :: Python :: 3", "Topic :: Scientific/Engineering :: Visualization"]
+
+[project.urls]
+Repository = "https://github.com/TKSBG/DimSift"
+Demo = "https://tksbg.github.io/DimSift/"
+Issues = "https://github.com/TKSBG/DimSift/issues"
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.20,<2"]
+geometry = ["cadquery-ocp>=7.9,<7.10"]
+dev = ["reportlab>=4.2,<5"]
+
+[project.scripts]
+dimsift = "dimsift.cli:main"
+
+[tool.setuptools]
+packages = ["dimsift", "dimsift.tolerance"]
+
+[tool.setuptools.package-data]
+dimsift = ["report.html"]

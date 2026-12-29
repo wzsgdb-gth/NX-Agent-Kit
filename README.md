@@ -190,7 +190,7 @@ flowchart TD
 
 改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求加载。已有知识库可以直接引用本地路径，无需搬迁或上传。
 
-[按任务检索](resources/skills/README.md#按需检索离线) · [浏览本地 Skills 和知识资料](resources/skills/README.md) · 5 个上游项目、55 份技能正文、165 条标准与手册题录。下载本仓库即可离线查阅。配套脚本、外部 MCP 和第三方软件按需获取。**默认不加载，未验证与 NX 的兼容性。**
+[按任务检索](resources/skills/README.md#按需检索离线) · [浏览本地 Skills 和知识资料](resources/skills/README.md) · 5 个上游项目、55 份技能正文、165 条标准与手册题录。下载本仓库即可离线查阅。未收录的配套脚本、第三方软件和依赖按需获取。**默认不加载，未验证与 NX 的兼容性。**
 
 ### 机械工程 Skills（含本地专业知识库）
 
@@ -203,6 +203,8 @@ flowchart TD
 | [BaratiLab Mechanical Engineering Skills](https://github.com/BaratiLab/mechanical-engineering-skills) | 计算设计、晶格结构与增材制造 |
 
 ### 第三方 MCP 工具与辅助服务
+
+[按任务查找本地 MCP 源码](resources/mcp/README.md) · 已收录 5 个 MCP 服务或连接器及 1 个进程管理工具的源码选集，默认不安装、不启动。需要完整上游项目时再使用下载脚本。
 
 | 项目 | 用途与依赖 |
 |---|---|
@@ -231,7 +233,7 @@ python tools/external-sources/fetch.py --all
 目标功能：[例如检查轴套工程图是否遗漏孔位尺寸]
 
 先读 NX-Agent-Kit 的 AGENTS.md 和 docs/EXTERNAL-SKILLS.md，检查本机 NX 版本、Python 和 Agent 配置。
-先读 tools/external-sources/AGENT.md。用 python resources/skills/lookup.py "任务关键词" 选出相关技能，只读需要的章节。缺少脚本时查 .local/external-sources/，按需只下载指定项目。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
+先读 tools/external-sources/AGENT.md。MCP 只查 resources/mcp/README.md 中匹配任务的项目；Skill 用 python resources/skills/lookup.py "任务关键词" 选出相关技能，只读需要的章节。缺少脚本时查 .local/external-sources/，按需只下载指定项目。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
 如果是 Skill，只改编目标功能需要的内容，按需关联本地知识库并记录资料来源。涉及 NX 操作时，查本机 NXOpen 文档并验证实际接口。
 如果是 MCP，按上游说明隔离安装，备份后合并客户端配置，保留已有服务。涉及外传数据、付费或提权时先问我。
 不要修改 NX 安装目录、原始项目代码或生产零件，不要推送到远程仓库。

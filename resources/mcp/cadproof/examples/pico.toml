@@ -1,0 +1,26 @@
+# Raspberry Pi Pico R3. Download the original STEP with examples/fetch_pico.py.
+kind = "step_case"
+board = "../target/pico.step"
+wall = 2
+lid_thickness = 2
+clearance = 1.6
+standoff = 4
+headroom = 6
+opening_width = 12
+opening_height = 7
+opening_offset = 0
+
+# Fixed across revisions. Plug and process limits are example inputs in mm.
+[requirements]
+sha256 = "ea5c693afee3de73e9fcaab1892a5ed44bf789438b9b1e5906e9c4f9859cab8b"
+rotate_x = 90
+mount_diameter = 2.1
+mount_count = 4
+bolt_diameter = 2
+post_bore = 2.3
+min_wall = 1.2
+min_lid_gap = 0.5
+# Rear (+Y) connector face center relative to PCB lower left underside.
+port = [10.5, 52.3, 2.26]
+plug = [10, 6]
+max_recess = 3

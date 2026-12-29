@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you used DimSift, please cite this software and include the version."
+type: software
+title: "DimSift"
+authors:
+  - name: "TKSBG"
+    website: "https://github.com/TKSBG"
+  - name: "DimSift contributors"
+version: "0.3.1"
+license: Apache-2.0
+repository-code: "https://github.com/TKSBG/DimSift"
+url: "https://tksbg.github.io/DimSift/"

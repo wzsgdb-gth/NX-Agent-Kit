@@ -1,0 +1,33 @@
+{
+  "name": "partspec-mcp",
+  "version": "0.3.0",
+  "description": "Stdio MCP proxy for PartSpec — free CAD STEP models, semantic part.json datums, and parametric generators for AI agents.",
+  "type": "module",
+  "license": "MIT",
+  "mcpName": "dev.partspec/partspec",
+  "keywords": [
+    "mcp",
+    "cad",
+    "step",
+    "engineering",
+    "hardware",
+    "robotics",
+    "partspec"
+  ],
+  "homepage": "https://partspec.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rrrrrremy/partspec-mcp.git",
+    "directory": "packages/partspec-mcp-npm"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "bin": {
+    "partspec-mcp": "bin/partspec-mcp.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ]
+}

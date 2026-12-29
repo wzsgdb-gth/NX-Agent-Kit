@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software in research, please cite the version you used."
+type: software
+title: "EngGate"
+authors:
+  - family-names: "TKSBG"
+    website: "https://github.com/TKSBG"
+version: "0.1.1"
+repository-code: "https://github.com/TKSBG/EngGate"
+url: "https://github.com/TKSBG/EngGate"
+license: Apache-2.0
+abstract: "Windows stdio gateway for on-demand MCP servers and stateful CAD sessions."
