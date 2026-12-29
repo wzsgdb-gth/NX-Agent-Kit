@@ -77,6 +77,11 @@ def main():
     bridge = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(bridge)
     session = NXOpen.Session.GetSession()
+    spec = importlib.util.spec_from_file_location(
+        "nxak2_engineering", str(file.with_name("engineering.py"))
+    )
+    engineering = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(engineering)
 
     def dispatch(method):
         if method in (
@@ -88,12 +93,7 @@ def main():
         ) or method.startswith("nx_tree:"):
             import NXOpen.UF
 
-            spec = importlib.util.spec_from_file_location(
-                "nxak2_engineering", str(file.with_name("engineering.py"))
-            )
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module.read(NXOpen, session, method)
+            return engineering.read(NXOpen, session, method)
         extra = method in (
             "nx_sheet_bodies",
             "nx_expressions",
@@ -137,6 +137,7 @@ def main():
         bridge.state_path("default"),
         dispatch,
         seconds=30,
+        installation_id=engineering.installation_id(),
     )
 
 

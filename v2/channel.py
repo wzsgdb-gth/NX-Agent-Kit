@@ -58,8 +58,10 @@ def state_path(profile):
     return Path.home() / ".nxak-v2" / ("live-" + profile + ".json")
 
 
-def query(path, name):
+def query(path, name, expected=None):
     data = json.loads(Path(path).read_text(encoding="utf8"))
+    if expected is not None and data.get("installation_id") != expected:
+        raise ValueError("wrong or unidentified NX installation")
     key = bytes.fromhex(data["secret"])
     if len(key) != 32:
         raise ValueError("invalid key")
@@ -73,7 +75,7 @@ def query(path, name):
         return reply
 
 
-def host(path, dispatch, seconds=30, stop=None):
+def host(path, dispatch, seconds=30, stop=None, installation_id=None):
     """Runs on the caller thread. No shared worker or persistent listener."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -81,7 +83,13 @@ def host(path, dispatch, seconds=30, stop=None):
     with socket.socket() as listener:
         listener.bind((HOST, 0))
         listener.listen(3)
-        record = json.dumps({"port": listener.getsockname()[1], "secret": key.hex()})
+        record = json.dumps(
+            {
+                "port": listener.getsockname()[1],
+                "secret": key.hex(),
+                "installation_id": installation_id,
+            }
+        )
         fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
         try:
             with os.fdopen(fd, "w") as info:

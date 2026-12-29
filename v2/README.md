@@ -1,4 +1,4 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第十一批 · P4 本机诊断
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第十一批 · P4 配置检查与修复
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
@@ -63,7 +63,7 @@ py -3.12 -m venv .venv
 
 测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部十个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
 
-## P4 本机适配初版
+## P4 本机适配
 
 在 v2 目录安装依赖后，先运行第一条命令。第二条演示指定安装目录并新建客户端配置。第三条需先按下节在 NX 测试件中播放 nxak2_journal.py，在会话窗口内执行。
 
@@ -77,14 +77,37 @@ py -3.12 -m venv .venv
 
 --live 写配置前核对会话中 UGII_BASE_DIR 对应的安装标识。--enable 可重复选择 model、sketch、direct、assembly，要求匹配安装且部分关键成员存在。该检查无法确认全部方法签名、许可证或操作结果。verified_actions 保持为空。生成配置不会修改客户端设置、执行建模或改写本地源码。
 
+### 检查旧配置并生成修复版
+
+先选定 NX 安装目录和所需服务。以下命令按顺序展示只检查、另存修复版和再次复查。请把文件名与安装目录改成本机实际值。
+
+~~~powershell
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --check nxak2.local.json
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --check nxak2.local.json --write nxak2.repaired.json
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --check nxak2.repaired.json --verify
+~~~
+
+- 每次使用相同的 --guide、--background、--enable 等开关。未选中的 nxak2_ 条目会计入 extra_nxak2。使用 --enable 时仍需要匹配的活动 Journal 和工作部件。检查只支持不超过 1 MiB 的本地 mcpServers JSON 文件，拒绝重复键。
+- --check 比较服务名、解释器、启动参数和额外字段，不执行旧配置中的命令。audit.status 为 match 表示所选 V2 条目一致，drift 表示存在差异。其他服务和顶层字段只统计数量。单独检查失败时退出码为 2。
+- --check 与 --write 同时使用时，程序先按本次参数重新生成独立的 V2 配置，再逐个启动生成的服务并检查 MCP 握手与关键工具名称，每个服务超时设为 20 秒。全部通过才新建文件，并回读检查 output_check。旧文件、第三方服务和客户端设置不会被修改。新文件仅含本次生成的 V2 条目，不要用它覆盖混合配置。
+- --verify 也能单独运行。它始终验证本次生成的服务，既不调用工具也不启动 NX。verification.ok 只证明服务能列出关键工具。仍需按下节执行实机检查。--write 单独使用时检查写入结果，不做启动测试。
+
+### 多版本隔离与诊断
+
+新配置把 --root 传给 runtime 和所选 NX 服务。V2 使用安装目录规范化路径的摘要核对只读会话与待确认任务。task_journal.py、preview_journal.py 和 box_journal.py 在执行前检查 NX 的 UGII_BASE_DIR。安装不匹配时拒绝执行，首次检查失败会保留请求。若在确认期间发生变化，停止执行并检查回执。目录标识不能区分同一安装下的两个会话，也不能检测原路径覆盖升级。请始终核对工作部件。
+
+升级时整套替换 V2 文件、重启 MCP 进程并重新播放 Journal。旧版无标识会话不能接受绑定后的读取。为兼容手工配置，未指定 --root 的服务和既有未绑定任务仍按原规则运行。多版本电脑请重新生成配置并核查旧待办。adapt 的会话诊断允许检查不匹配的安装，用于报告差异。
+
+dev_discover_nx 和 nx_live_capabilities 的 plan.findings 提供排查步骤。plan.roles 中 missing 表示成员未找到，unknown 表示未能确认。candidate 仅表示本次探测的关键成员可见。检测不会自动安装依赖、改写 NXOpen 调用或重试建模。
+
 给本机 Agent 的提示词
 
-> 调用 dev_discover_nx 和 nx_live_capabilities。分开列出安装线索、会话中可见的成员和实测结果。若会话不匹配，停止写操作。只启用本次任务必需的服务，遇到版本差异先检索本机 API，保留错误信息，勿自动重试写操作。
+> 先调用 dev_discover_nx，按 plan.findings 处理。用 adapt.py --check 比较本机配置。需要修复时另存独立配置，确认 verification.ok 和 output_check，再调用 nx_live_capabilities。分开列出安装线索、会话中可见的成员和实测结果。若会话不匹配，停止写操作。只启用本次任务必需的服务，遇到版本差异先检索本机 API，保留错误信息，勿自动重试写操作。
 
 ## 实机只读自检
 
 1. 关闭其他测试客户端。在空闲 NX 会话打开测试件副本，先保存工作。
-2. 在本目录运行 `.\.venv\Scripts\python.exe probe.py`，等终端提示后，90 秒内在 NX 通过 Alt+F8 播放本目录的 `nxak2_journal.py`。保留同目录的 channel.py。
+2. 在本目录运行 `.\.venv\Scripts\python.exe probe.py`，等终端提示后，90 秒内在 NX 通过 Alt+F8 播放本目录的 `nxak2_journal.py`。保留同目录的 channel.py 和 engineering.py。
 3. 脚本依次调用 nx_status 和 nx_part_info。对照 NX 核对数量。没有工作零件时只能确认连通。若失败，记录版本及去敏错误，不要上传会话文件。
 
 Journal 在前台同步等待，期间界面可能暂时无响应。成功返回零件信息后立即退出，否则接收窗口约 30 秒，进行中的请求可能延长等待。再次读取需要重新播放。退出时会清理会话文件。若异常中断，先确认旧 Journal 已结束，再移除残留的 `%USERPROFILE%\.nxak-v2\live-default.json`。
@@ -104,7 +127,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
     },
     "nxak2_runtime": {
       "command": "D:/NX-Agent-Kit/v2/.venv/Scripts/python.exe",
-      "args": ["D:/NX-Agent-Kit/v2/serve.py", "runtime"]
+      "args": ["D:/NX-Agent-Kit/v2/serve.py", "runtime", "--root", "D:/Siemens/NX1872"]
     }
   }
 }
@@ -116,7 +139,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 
 ## 使用新增服务
 
-复制上面的 runtime 配置，将服务名改为 nxak2_inspect、nxak2_plan 或 nxak2_model，并把最后一个参数 runtime 改成对应的 inspect、plan 或 model。用完关闭不需要的服务。
+复制上面的 runtime 配置，将服务名改为 nxak2_inspect、nxak2_plan 或 nxak2_model，并把第二个参数 runtime 改成对应的 inspect、plan 或 model。用完关闭不需要的服务。
 
 - inspect 使用同一个只读 Journal。先查询集合和特征，最后再调用 nx_part_info，因为它会结束监听。集合探测仅确认属性存在。清单只返回前 50 项，超出会标记 partial。名称最多 32 个可打印字符，标识仅在当前会话使用。结果可能包含内部命名，请注意隐私。nx_feature_health 中缺失的诊断为 null，不能当成零错误或完整质量检验。
 - plan 不启动 NX。分拣计算从包裹前缘触发计时，以中心到达时完全伸出为目标。若 feasible 为 false，时间表只表示目标。滚筒按无滑移计算，传动比为电机与滚筒转速绝对值之比。两项均未模拟接触、加速度或驱动能力。
@@ -130,7 +153,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 
 ## 四孔底板验收步骤
 
-仅用于本地测试。按上面的 runtime 示例分别配置 nxak2_files 和 nxak2_sketch，最后一个参数分别填 files 和 sketch。两个服务共享一个待确认任务。无需启动只读桥。每次需要 NX 执行时，在 NX 里按 Alt+F8 播放本目录的 task_journal.py，核对目标零件、单位和参数，逐页确认。可在任何一页取消。
+仅用于本地测试。按上面的 runtime 示例分别配置 nxak2_files 和 nxak2_sketch，第二个参数分别填 files 和 sketch。两个服务共享一个待确认任务。无需启动只读桥。每次需要 NX 执行时，在 NX 里按 Alt+F8 播放本目录的 task_journal.py，核对目标零件、单位和参数，逐页确认。可在任何一页取消。
 
 1. 用 nx_create_part 提交 path 为 plate01.prt 的新件任务并播放 Journal。只接受简单文件名，目录固定为 `%USERPROFILE%\.nxak-v2\test-parts`。新建只用毫米，已有文件会被拒绝。也可以手动打开无几何体的毫米制测试件来单测拉伸。
 2. 在同一 sketch 服务中调用 nx_create_sketch，记录返回的 sketch_id。以下绘制、完成和拉伸均传这个 ID。调用 nx_sketch_rectangle，corner1 为 `{"x":0,"y":0}`，corner2 为 `{"x":100,"y":60}`。
@@ -147,7 +170,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 
 ## 实体建模与测量
 
-按 runtime 配置示例复制所需服务，将服务名和最后一个启动参数分别改为对应名称，例如 nxak2_geometry 和 geometry。只启用需要的组。保留本目录内的 solid_ops.py，两个 Journal 都会从同目录加载它。
+按 runtime 配置示例复制所需服务，将服务名和第二个启动参数分别改为对应名称，例如 nxak2_geometry 和 geometry。只启用需要的组。保留本目录内的 solid_ops.py，两个 Journal 都会从同目录加载它。
 
 ### 实机验收示例
 
@@ -170,7 +193,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 
 ## 第四批实验工具
 
-复制上文的 runtime 配置，将最后一个参数改成需要的服务名，并给每个服务独立命名。额外保留同目录中的 workshop.py、workshop_tools.py 和 solid_ops.py。按需启用，安装步骤不变。每个读取请求需要正在运行的 nxak2_journal.py。每次写入都单独提交、结束只读监听、在 NX 播放 task_journal.py 并确认。可通过 files 服务中的 nx_task_status 查询回执。以下流程在模拟环境验收，真实 NX 版本、模块许可、枚举及单位须在本机核对。
+复制上文的 runtime 配置，将第二个参数改成需要的服务名，并给每个服务独立命名。额外保留同目录中的 workshop.py、workshop_tools.py 和 solid_ops.py。按需启用，安装步骤不变。每个读取请求需要正在运行的 nxak2_journal.py。每次写入都单独提交、结束只读监听、在 NX 播放 task_journal.py 并确认。可通过 files 服务中的 nx_task_status 查询回执。以下流程在模拟环境验收，真实 NX 版本、模块许可、枚举及单位须在本机核对。
 
 ### 沉孔与曲面
 
@@ -303,8 +326,8 @@ scripts 和 gui 默认关闭。以下流程需要在 Windows 与 NX 测试环境
 3. 在 NX 内播放 task_journal.py，核对零件和参数后确认。用 nx_script_report 查询 run_id。completed 时 verified_steps 表示通过新增实体数量与体积校验的步数。建模失败会尝试撤销整个批次，failed_item 可指示失败步骤。状态不明时不要自动重发。
 
 ~~~python
-box(l=40, w=20, h=5, origin=[0,0,0])
-sphere(d=6, center=[50,10,5])
+box(l=40, w=20, h=5, origin=[0, 0, 0])
+sphere(d=6, center=[50, 10, 5])
 ~~~
 
 每次 1 至 12 条，最多 4096 个字符。支持 box、sphere、cylinder、cone、shaft、tube、vpulley 的具名常量参数。只解析调用结构，不支持导入、变量、循环、动态表达式或直接调用 NXOpen。V1 的任意 Python 脚本、同步执行、用户自定义断言与超时参数未迁移。

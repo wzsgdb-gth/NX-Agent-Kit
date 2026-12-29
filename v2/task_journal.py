@@ -5,6 +5,7 @@ import math
 import re
 import secrets
 import time
+from contextvars import ContextVar
 from pathlib import Path
 
 
@@ -241,13 +242,24 @@ def validate(job):
         raise ValueError("unsupported task")
 
 
+bound_installation = ContextVar("nxak_installation", default=None)
+
+
+def verify_installation(data):
+    if "installation_id" in data:
+        load_component(engineering=True).require_installation(data["installation_id"])
+
+
 def stage(job):
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = secrets.token_hex(16)
+    payload = {"created": time.time(), "job": job, "id": key}
+    if bound_installation.get() is not None:
+        payload["installation_id"] = bound_installation.get()
     encoded = json.dumps(
-        {"created": time.time(), "job": job, "id": key},
+        payload,
         allow_nan=False,
         separators=(",", ":"),
     ).encode("utf8")
@@ -473,6 +485,7 @@ def run(nx, session, approve, preview=None):
     if path.is_symlink() or path.stat().st_size > 32768:
         raise ValueError("invalid ticket")
     data = json.loads(path.read_text(encoding="utf8"))
+    verify_installation(data)
     if preview is not None and data["job"].get("op") not in PREVIEW_OPS:
         raise ValueError("use task_journal.py for this job")
     target = receipt(data["id"])
@@ -524,6 +537,7 @@ def execute(nx, session, approve, data, preview=None):
         return False
     if not 0 <= time.time() - data["created"] <= 900:
         raise ValueError("ticket expired during review")
+    verify_installation(data)
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     op = job["op"]

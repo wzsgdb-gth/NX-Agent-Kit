@@ -8,16 +8,26 @@ import sys
 from pathlib import Path
 
 
-def capabilities(session):
-    part = session.Parts.Work
-    root = os.environ.get("UGII_BASE_DIR")
-    ident = (
+def installation_id(root=None):
+    if root is None:
+        root = os.environ.get("UGII_BASE_DIR")
+    return (
         None
         if not root
         else hashlib.sha256(
             os.path.normcase(str(Path(root).resolve())).encode()
         ).hexdigest()[:16]
     )
+
+
+def require_installation(expected):
+    if not expected or expected != installation_id():
+        raise ValueError("NX installation does not match this task")
+
+
+def capabilities(session):
+    part = session.Parts.Work
+    ident = installation_id()
     paths = [
         "Features.CreateBlockFeatureBuilder",
         "Features.CreateExtrudeBuilder",

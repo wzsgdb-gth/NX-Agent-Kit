@@ -21,13 +21,18 @@ def dimensions(data):
     return tuple(format(v, ".12f").rstrip("0").rstrip(".") for v in values)
 
 
-def prepare_box(l: float, w: float, h: float) -> dict:
+def prepare_box(l: float, w: float, h: float, expected=None) -> dict:
     data = {"l": l, "w": w, "h": h}
     dimensions(data)
     path = pending()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open("x", encoding="utf8") as f:
-        json.dump(data, f)
+        json.dump(
+            data
+            if expected is None
+            else {"installation_id": expected, "dimensions": data},
+            f,
+        )
     return {
         "state": "pending_manual_review",
         "dimensions_mm": data,
@@ -45,10 +50,24 @@ def apply_box(nx, session, path, approve):
         raise ValueError("select a metric test part without bodies")
     if path.stat().st_size > 1024:
         raise ValueError("invalid request")
-    lengths = dimensions(json.loads(path.read_text(encoding="utf8")))
+    data = json.loads(path.read_text(encoding="utf8"))
+    binding = None
+    if isinstance(data, dict) and set(data) == {"installation_id", "dimensions"}:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location(
+            "nxak2_engineering",
+            str(Path(__file__).resolve().with_name("engineering.py")),
+        )
+        binding = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(binding)
+        binding.require_installation(data["installation_id"])
+    lengths = dimensions(data["dimensions"] if binding else data)
     path.unlink()
     if not approve(lengths):
         return False
+    if binding:
+        binding.require_installation(data["installation_id"])
     if session.Parts.Work.Tag != part.Tag or any(True for _ in part.Bodies):
         raise RuntimeError("work part changed")
     mark = session.SetUndoMark(nx.Session.MarkVisibility.Visible, "NXAK test block")

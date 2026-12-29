@@ -22,7 +22,13 @@ def review(bridge, key, confirm, seconds=20):
         requested.set()
         return {"task_id": key, "state": "requested", "requires_nx_confirmation": True}
 
-    bridge.host(bridge.state_path("preview"), dispatch, seconds=seconds, stop=requested)
+    bridge.host(
+        bridge.state_path("preview"),
+        dispatch,
+        seconds=seconds,
+        stop=requested,
+        installation_id=sibling("engineering").installation_id(),
+    )
     return requested.is_set() and confirm(key)
 
 

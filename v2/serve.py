@@ -7,9 +7,22 @@ from mcp.server.fastmcp import FastMCP
 
 from catalog import Catalog
 from channel import query, state_path
+from engineering import installation_id
+from task_journal import bound_installation
 
 
-class StrictMenu(FastMCP):
+class BoundMenu(FastMCP):
+    expected = None
+
+    async def call_tool(self, name, arguments):
+        token = bound_installation.set(self.expected)
+        try:
+            return await super().call_tool(name, arguments)
+        finally:
+            bound_installation.reset(token)
+
+
+class StrictMenu(BoundMenu):
     """Reject unexpected V1 arguments before FastMCP drops extra fields."""
 
     async def call_tool(self, name, arguments):
@@ -37,9 +50,10 @@ def create(role, root, db):
             "gui",
             "drawings",
         )
-        else FastMCP
+        else BoundMenu
     )
     server = menu("nxak_v2_" + role)
+    server.expected = installation_id(root) if root else None
     if role == "api":
         index = Catalog(root, db)
 
@@ -89,7 +103,7 @@ def create(role, root, db):
     elif role == "session":
         from task_tools import session_tools
 
-        session_tools(server)
+        session_tools(server, server.expected)
     elif role == "guide":
         from guide import dev_api_errors, dev_api_examples
 
@@ -114,7 +128,7 @@ def create(role, root, db):
             length: float, width: float, height: float
         ) -> dict[str, object]:
             """Stage one block in mm for manual approval in NX. Does not execute or save."""
-            return prepare_box(length, width, height)
+            return prepare_box(length, width, height, server.expected)
     elif role == "plan":
         from planning import nx_roller_conveyor_plan, nx_sorting_cycle_plan
 
@@ -147,7 +161,7 @@ def create(role, root, db):
 
         def read(name):
             try:
-                reply = query(state_path("default"), name)
+                reply = query(state_path("default"), name, server.expected)
             except (ValueError, OSError, EOFError, KeyError, TypeError):
                 raise RuntimeError(
                     "Live journal unavailable or rejected. Check selected session."

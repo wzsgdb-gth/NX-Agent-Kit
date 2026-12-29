@@ -1,16 +1,18 @@
 """Local NX installation discovery and minimal, non-destructive MCP configuration."""
 
 import argparse
-import hashlib
+import asyncio
 import json
 import os
 import re
 import sys
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+import doctor
 from catalog import documents
 from channel import query, state_path
+from engineering import installation_id as identifier
 
 REQUIRED = {
     "model": ["Features.CreateBlockFeatureBuilder"],
@@ -49,12 +51,6 @@ def discover(root=None, env=None):
     return sorted({path.resolve() for path in candidates if installed(path)})
 
 
-def identifier(root):
-    return hashlib.sha256(os.path.normcase(str(root.resolve())).encode()).hexdigest()[
-        :16
-    ]
-
-
 def describe(root):
     docs = {p.suffix.lower() for p in documents(root)}
     hint = re.fullmatch(r"NX[ _-]?(\d+(?:[.]\d+)*)", root.name, re.IGNORECASE)
@@ -70,9 +66,13 @@ def describe(root):
 def report(root=None, live=False):
     choices = discover(root)
     selected = choices[0] if len(choices) == 1 else None
+    try:
+        mcp_version = version("mcp")
+    except PackageNotFoundError:
+        mcp_version = None
     result = {
         "python": sys.version.split()[0],
-        "mcp": version("mcp"),
+        "mcp": mcp_version,
         "installations": [describe(r) for r in choices],
         "selection": "unique" if selected else "ambiguous" if choices else "missing",
         "live": "not_requested",
@@ -90,7 +90,7 @@ def report(root=None, live=False):
             result["session_matches_selection"] = bool(
                 selected and caps.get("installation_id") == identifier(selected)
             )
-            if result["session_matches_selection"]:
+            if result["session_matches_selection"] and caps.get("work_part") is True:
                 result["candidate_roles"] = [
                     role
                     for role, members in REQUIRED.items()
@@ -101,6 +101,7 @@ def report(root=None, live=False):
                 ]
         except (KeyError, ValueError, OSError, EOFError, TypeError, AttributeError):
             result["live"] = "unavailable"
+    result["plan"] = doctor.plan(result, REQUIRED)
     return result
 
 
@@ -109,6 +110,15 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     if len(choices) != 1:
         raise ValueError("select exactly one valid NX installation with --root")
     path = choices[0]
+    if (
+        probe
+        and "installations" in probe
+        and (
+            probe["selection"] != "unique"
+            or probe["installations"][0]["installation_id"] != identifier(path)
+        )
+    ):
+        raise ValueError("installation selection changed, rescan before configuring")
     script = str(Path(__file__).resolve().with_name("serve.py"))
     roles = ["adapt", "runtime"]
     if guide:
@@ -133,7 +143,7 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     servers = {}
     for role in roles:
         args = [script, role]
-        if role not in ("runtime", "guide"):
+        if role != "guide":
             args.extend(["--root", str(path)])
         if role == "api":
             db = Path.home() / ".nxak-v2" / ("docs-" + identifier(path) + ".sqlite")
@@ -148,6 +158,16 @@ def main():
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--write", type=Path)
     parser.add_argument(
+        "--check",
+        type=Path,
+        help="compare selected V2 entries without executing the supplied file",
+    )
+    parser.add_argument(
+        "--verify",
+        action="store_true",
+        help="initialize generated MCP servers and list tools without invoking them",
+    )
+    parser.add_argument(
         "--guide", action="store_true", help="include local V2 examples and error hints"
     )
     parser.add_argument("--background", action="store_true")
@@ -156,18 +176,44 @@ def main():
     )
     args = parser.parse_args()
     result = report(args.root, args.live or bool(args.enable))
-    print(json.dumps(result, ensure_ascii=False, indent=2))
-    if args.write:
-        try:
+    failed = False
+    try:
+        if args.write or args.check or args.verify or args.enable or args.background:
             if args.live and result.get("session_matches_selection") is not True:
                 raise ValueError("NX session missing or installation mismatch")
+            if result["mcp"] is None:
+                raise ValueError(
+                    "install V2 requirements in the external Python environment"
+                )
             data = config(
                 args.root, args.background, args.enable, result, guide=args.guide
             )
-            with args.write.open("x", encoding="utf8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-        except (ValueError, OSError) as exc:
-            parser.error(str(exc))
+            if args.check:
+                result["audit"] = doctor.audit(args.check, data)
+                failed = result["audit"]["status"] != "match" and not args.write
+            if args.verify or (args.check and args.write):
+                result["verification"] = asyncio.run(doctor.verify(data))
+                if not result["verification"]["ok"]:
+                    raise ValueError(
+                        "generated profile failed MCP handshake, nothing written"
+                    )
+            if args.write:
+                with args.write.open("x", encoding="utf8") as f:
+                    json.dump(data, f, ensure_ascii=False, indent=2)
+                result["output_check"] = doctor.audit(args.write, data)["status"]
+                failed = result["output_check"] != "match"
+    except FileExistsError:
+        result["error"] = "output exists, choose a new filename"
+        failed = True
+    except OSError:
+        result["error"] = "cannot access local profile, check directory and permissions"
+        failed = True
+    except ValueError as exc:
+        result["error"] = str(exc)
+        failed = True
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    if failed:
+        raise SystemExit(2)
 
 
 if __name__ == "__main__":

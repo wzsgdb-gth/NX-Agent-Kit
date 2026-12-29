@@ -23,14 +23,14 @@ class XY(BaseModel):
     y: float
 
 
-def session_tools(server):
+def session_tools(server, expected=None):
     from channel import query, state_path
     from task_journal import receipt
 
     @server.tool()
     def nx_release() -> dict[str, object]:
         """End only the current read-only Journal listener. Leaves NX and files open."""
-        reply = query(state_path("default"), "nx_release")
+        reply = query(state_path("default"), "nx_release", expected)
         if "error" in reply:
             raise RuntimeError("listener cannot release")
         return reply["result"]
@@ -39,7 +39,7 @@ def session_tools(server):
     def nx_undo(task_id: str) -> dict[str, object]:
         """Request rollback during preview_journal.py only. Check the receipt after NX approval."""
         receipt(task_id)
-        reply = query(state_path("preview"), "undo:" + task_id)
+        reply = query(state_path("preview"), "undo:" + task_id, expected)
         if "error" in reply:
             raise ValueError("not the current preview task")
         return reply["result"]
