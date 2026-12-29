@@ -28,6 +28,8 @@
 
 ## 为什么是 NX-Agent-Kit
 
+NX-Agent-Kit 的开发初衷，是通过 MCP 服务与 NX Open 通信桥接，为尚未原生支持 MCP 的旧版本 Siemens NX（UG）提供 AI Agent 接入能力，让用户无需升级现有 NX 版本，也能探索 AI 驱动的机械设计与自动化工作流。
+
 传统的 UG 二次开发插件往往绑定固定版本、需要 C++/C# 编译环境，换一台电脑或换一个 NX 版本就难以运行。**NX-Agent-Kit 采用纯 Python + 本机自适配架构，无需编译插件**，让用户把“版本差异适配”交给本机 AI Agent 完成：
 
 ### 核心优势
