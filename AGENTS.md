@@ -1,5 +1,9 @@
 # NX Agent Kit 本机适配
 
+## 扩展任务边界
+
+用户可自行选择、组合、改编、替换或停用 Skills 和第三方 MCP，也可以交给本机 Agent 整理、诊断和修复。改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求配置加载。底层框架保持不变。扩展任务不得修改 `agent.py`、`src/`、`third_party/`、内置 MCP 服务、通信桥、接口契约或权限检查，也不得通过修改或激活框架副本来绕过此限制。优先通过独立适配器对接公开接口。若必须改动核心才能继续，停止该项并说明缺少的接口，保留其他可用功能。下文的框架副本维护流程不适用于此类任务。
+
 ## 首次配置
 
 先读 .agents/skills/nx-local/SKILL.md 和 docs/AGENT-SETUP.md。审阅脚本后先运行 `.\setup.ps1 -CheckOnly`，按检测结果继续。客户端加载 nx_api 和 nx_runtime 后，调用 dev_environment 核对所选安装。独立任务优先后台，当前工作部件走实时桥，见 docs/RUNTIME.md。只安装或运行现有工具时，无需创建适配副本。
