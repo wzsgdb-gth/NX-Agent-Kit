@@ -1,0 +1,159 @@
+{
+  "projection": 1,
+  "caution_gap": 6,
+  "features": [
+    "shoulder",
+    "bolt-circle"
+  ],
+  "dimensions": [
+    "length",
+    "outside",
+    "pitch",
+    "hole-dia"
+  ],
+  "candidates": [
+    {
+      "name": "crowded",
+      "inner": [
+        290,
+        185
+      ],
+      "reserved": [
+        {
+          "id": "title",
+          "box": [
+            145,
+            0,
+            290,
+            40
+          ]
+        }
+      ],
+      "views": [
+        {
+          "id": "front",
+          "at": [
+            85,
+            100
+          ],
+          "size": [
+            112,
+            54
+          ],
+          "scale": 1,
+          "box": [
+            12,
+            55,
+            160,
+            152
+          ],
+          "features": [
+            "shoulder"
+          ],
+          "dimensions": [
+            "length",
+            "outside"
+          ]
+        },
+        {
+          "id": "end",
+          "parent": "front",
+          "relation": "left",
+          "at": [
+            212,
+            96
+          ],
+          "size": [
+            54,
+            54
+          ],
+          "scale": 1,
+          "box": [
+            152,
+            34,
+            259,
+            147
+          ],
+          "features": [
+            "bolt-circle"
+          ],
+          "dimensions": [
+            "pitch"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "aligned",
+      "inner": [
+        290,
+        185
+      ],
+      "reserved": [
+        {
+          "id": "title",
+          "box": [
+            145,
+            0,
+            290,
+            40
+          ]
+        }
+      ],
+      "views": [
+        {
+          "id": "front",
+          "at": [
+            85,
+            100
+          ],
+          "size": [
+            112,
+            54
+          ],
+          "scale": 1,
+          "box": [
+            12,
+            55,
+            160,
+            152
+          ],
+          "features": [
+            "shoulder"
+          ],
+          "dimensions": [
+            "length",
+            "outside"
+          ]
+        },
+        {
+          "id": "end",
+          "parent": "front",
+          "relation": "left",
+          "at": [
+            230,
+            100
+          ],
+          "size": [
+            54,
+            54
+          ],
+          "scale": 1,
+          "box": [
+            178,
+            50,
+            280,
+            152
+          ],
+          "features": [
+            "bolt-circle"
+          ],
+          "dimensions": [
+            "pitch",
+            "hole-dia"
+          ]
+        }
+      ]
+    }
+  ]
+}

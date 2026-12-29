@@ -1,0 +1,48 @@
+{
+  "tool": "assembly_variation",
+  "data": {
+    "geometry": {
+      "hole": 12,
+      "rod": 11.9
+    },
+    "stations": [
+      {
+        "id": "P1",
+        "bore_xy": [
+          0,
+          0
+        ],
+        "rod_xy": [
+          0.04,
+          0
+        ]
+      },
+      {
+        "id": "P2",
+        "bore_xy": [
+          64,
+          0
+        ],
+        "rod_xy": [
+          64.06,
+          0
+        ]
+      }
+    ],
+    "free_xy": true,
+    "poses": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0.15
+      ]
+    ],
+    "radial_error": 0.004,
+    "min_radial": 0.003
+  }
+}

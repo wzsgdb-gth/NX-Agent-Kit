@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Please cite the version of GB Mechanical Skills you used."
+title: "GB Mechanical Skills"
+type: software
+authors:
+  - family-names: "TKSBG"
+    website: "https://github.com/TKSBG"
+  - name: "GB Mechanical Skills contributors"
+repository-code: "https://github.com/TKSBG/GB-Mechanical-Skills"
+url: "https://tksbg.github.io/GB-Mechanical-Skills/"
+version: "0.2.1"
+license: Apache-2.0
+abstract: "Mechanical drawing workflows for STEP projection, standards lookup, drawing review, machining plans and first-article inspection."

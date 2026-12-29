@@ -1,0 +1,18 @@
+{
+  "tool": "gdt",
+  "data": {
+    "kind": "parallelism",
+    "datums": [
+      "A"
+    ],
+    "expected_datums": [
+      "A"
+    ],
+    "tolerance": 0.02,
+    "common": true,
+    "surfaces": [
+      [0.01, 0.02, 0.01],
+      [0.04, 0.03, 0.04]
+    ]
+  }
+}

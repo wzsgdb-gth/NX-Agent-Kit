@@ -1,0 +1,22 @@
+{
+  "tool": "gdt",
+  "data": {
+    "kind": "position",
+    "datums": [
+      "A",
+      "C",
+      "B"
+    ],
+    "expected_datums": [
+      "A",
+      "B",
+      "C"
+    ],
+    "diameter": false,
+    "tolerance": 0.1,
+    "axis_errors": [
+      [0.03, 0.04, 0],
+      [0.04, 0.04, 10]
+    ]
+  }
+}

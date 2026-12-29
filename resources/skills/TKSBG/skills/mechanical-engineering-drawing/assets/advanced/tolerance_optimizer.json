@@ -1,0 +1,88 @@
+{
+  "tool": "tolerance_optimizer",
+  "data": {
+    "unit": "mm",
+    "variables": {
+      "width": {
+        "nominal": 30,
+        "minus": 0.05,
+        "plus": 0.05
+      },
+      "insert": {
+        "nominal": 22,
+        "minus": 0.02,
+        "plus": 0.02
+      },
+      "shim": {
+        "nominal": 7.9,
+        "minus": 0.05,
+        "plus": 0.05
+      }
+    },
+    "chains": [
+      {
+        "id": "axial",
+        "terms": {
+          "width": 1,
+          "insert": -1,
+          "shim": -1
+        },
+        "minimum": 0.02,
+        "maximum": 0.18
+      },
+      {
+        "id": "housing_step",
+        "terms": {
+          "width": 1,
+          "insert": -1
+        },
+        "minimum": 7.94,
+        "maximum": 8.06
+      }
+    ],
+    "choices": {
+      "width": [
+        {
+          "label": "coarse",
+          "minus": 0.05,
+          "plus": 0.05,
+          "cost": 1
+        },
+        {
+          "label": "medium",
+          "minus": 0.04,
+          "plus": 0.04,
+          "cost": 3
+        },
+        {
+          "label": "fine",
+          "minus": 0.02,
+          "plus": 0.02,
+          "cost": 5
+        }
+      ],
+      "shim": [
+        {
+          "label": "coarse",
+          "minus": 0.05,
+          "plus": 0.05,
+          "cost": 1
+        },
+        {
+          "label": "medium",
+          "minus": 0.04,
+          "plus": 0.04,
+          "cost": 2
+        },
+        {
+          "label": "fine",
+          "minus": 0.02,
+          "plus": 0.02,
+          "cost": 4
+        }
+      ]
+    },
+    "cost_unit": "points",
+    "cost_source": "Synthetic teaching scores only"
+  }
+}

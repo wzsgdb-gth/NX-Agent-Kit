@@ -1,0 +1,38 @@
+{
+  "tool": "gdt_designer",
+  "data": {
+    "controls": [
+      {
+        "id": "bore",
+        "function": "locate_axis",
+        "kind": "position",
+        "datums": [
+          "A",
+          "B",
+          "C"
+        ],
+        "expected_datums": [
+          "A",
+          "B",
+          "C"
+        ],
+        "diameter": true,
+        "tolerance": 0.06,
+        "axis_errors": [
+          [
+            [
+              0.01,
+              0.008,
+              0
+            ],
+            [
+              0.03,
+              0.012,
+              18
+            ]
+          ]
+        ]
+      }
+    ]
+  }
+}

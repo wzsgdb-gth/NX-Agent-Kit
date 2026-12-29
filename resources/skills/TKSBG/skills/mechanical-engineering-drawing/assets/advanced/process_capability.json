@@ -1,0 +1,21 @@
+{
+  "tool": "process_capability",
+  "data": {
+    "unit": "mm",
+    "source": "Synthetic example only",
+    "minimum": 17.95,
+    "maximum": 18.05,
+    "expanded_uncertainty": 0.003,
+    "required_cpk": 1.33,
+    "samples": [
+      18.016,
+      18.049,
+      18.014,
+      17.987,
+      18.006,
+      17.998,
+      18.003,
+      18.005
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "axis": "+X",
+  "units": "mm",
+  "code": "GA-01 / A",
+  "name": "带槽导向套",
+  "material": "45 钢",
+  "outside": [
+    {"id":"OD01", "diameter":46, "lower":-0.02, "upper":0},
+    {"id":"OD02", "diameter":70, "lower":-0.10, "upper":0.10},
+    {"id":"OD03", "diameter":56, "lower":-0.10, "upper":0.10},
+    {"id":"OD04", "diameter":36, "lower":-0.05, "upper":0.05},
+    {"id":"OD05", "diameter":42, "lower":-0.02, "upper":0}
+  ],
+  "bore": {"id":"ID01", "diameter":22, "lower":0, "upper":0.02},
+  "axial": [
+    {"id":"L01", "from":0, "to":5, "length":176, "lower":-0.10, "upper":0.10},
+    {"id":"L02", "from":0, "to":1, "length":38, "lower":-0.05, "upper":0.05},
+    {"id":"L03", "from":1, "to":2, "length":30, "lower":-0.05, "upper":0.05},
+    {"id":"L04", "from":5, "to":4, "length":38, "lower":-0.05, "upper":0.05},
+    {"id":"L05", "from":4, "to":3, "length":6, "lower":-0.03, "upper":0.03}
+  ],
+  "notes": [
+    "环槽由右端面定位，槽宽与槽底直径分别检验。",
+    "孔与外圆的关联公差、表面要求须按装配功能另行确认。"
+  ]
+}

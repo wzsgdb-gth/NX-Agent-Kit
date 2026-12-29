@@ -1,0 +1,16 @@
+{
+  "tool": "stack",
+  "data": {
+    "variables": {
+      "housing": [29.95, 30.05],
+      "insert": [21.98, 22.02],
+      "shim": [7.85, 7.95]
+    },
+    "terms": {
+      "housing": 1,
+      "insert": -1,
+      "shim": -1
+    },
+    "limits": [0.02, 0.18]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "tool": "fea_sensitivity",
+  "data": {
+    "baseline": {
+      "inputs": {
+        "span_mm": 60,
+        "thickness_mm": 5
+      },
+      "outputs": {
+        "deflection_mm": 0.04
+      }
+    },
+    "runs": [
+      {
+        "id": "example-A",
+        "inputs": {
+          "span_mm": 60,
+          "thickness_mm": 5.1
+        },
+        "outputs": {
+          "deflection_mm": 0.038
+        }
+      },
+      {
+        "id": "example-B",
+        "inputs": {
+          "span_mm": 65,
+          "thickness_mm": 5.1
+        },
+        "outputs": {
+          "deflection_mm": 0.052
+        }
+      }
+    ],
+    "limits": {
+      "deflection_mm": [
+        0,
+        0.05
+      ]
+    }
+  }
+}

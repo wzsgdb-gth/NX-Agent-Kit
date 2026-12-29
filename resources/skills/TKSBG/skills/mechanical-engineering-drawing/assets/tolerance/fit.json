@@ -1,0 +1,10 @@
+{
+  "tool": "fit",
+  "data": {
+    "hole": [12.02, 12.04],
+    "shaft": [11.97, 11.99],
+    "position_diameter": 0.02,
+    "radial_error": 0.003,
+    "required_radial": 0.004
+  }
+}

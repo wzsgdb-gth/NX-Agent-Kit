@@ -1,0 +1,10 @@
+{
+  "tool": "capability",
+  "data": {
+    "limits": [9.98, 10.02],
+    "samples": [10.001, 10.008, 10.002, 9.996, 9.992, 10.004, 10, 9.998],
+    "stable": false,
+    "normal": false,
+    "independent": false
+  }
+}

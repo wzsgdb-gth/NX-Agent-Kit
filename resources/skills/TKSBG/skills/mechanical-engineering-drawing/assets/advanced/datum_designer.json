@@ -1,0 +1,73 @@
+{
+  "tool": "datum_designer",
+  "data": {
+    "contacts": [
+      {
+        "id": "A",
+        "role": "support",
+        "normal": [
+          0,
+          0,
+          1
+        ],
+        "points": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            90,
+            0,
+            0
+          ],
+          [
+            0,
+            64,
+            0
+          ]
+        ],
+        "confirmed": true
+      },
+      {
+        "id": "B",
+        "role": "guide",
+        "normal": [
+          0,
+          1,
+          0
+        ],
+        "points": [
+          [
+            7,
+            0,
+            8
+          ],
+          [
+            76,
+            0,
+            8
+          ]
+        ],
+        "confirmed": true
+      },
+      {
+        "id": "C",
+        "role": "stop",
+        "normal": [
+          1,
+          0,
+          0
+        ],
+        "points": [
+          [
+            0,
+            14,
+            8
+          ]
+        ],
+        "confirmed": true
+      }
+    ]
+  }
+}

@@ -15,3 +15,14 @@
 - [EVOL233awa/nxopen-journal](https://github.com/EVOL233awa/nxopen-journal/blob/34b57f0cc012aa8dd6cb54264e607faecbeaa004/scripts/api_index.py) → third_party/nxopen_journal/api_index.py，见 [LICENSE](third_party/nxopen_journal/LICENSE)。
 
 本地命令、SQLite 检索与测试为本次新增。未随包提供 Siemens XML、头文件、二进制或索引。
+
+
+## 机械工程 Skills 文本快照
+
+[逐项来源与许可证](resources/skills/README.md) · [固定版本与文件摘要](resources/skills/manifest.json)。以下节选保留上游原文及各自许可，未收录可执行脚本或标准全文。
+
+- [TKSBG/GB-Mechanical-Skills](https://github.com/TKSBG/GB-Mechanical-Skills/tree/0640af9880508a0df8fd7edfce21d4aa3ac0330d) · [Apache-2.0](resources/skills/TKSBG/LICENSE) · [NOTICE](resources/skills/TKSBG/NOTICE)
+- [Annndy9527/mechanical-design-skills](https://github.com/Annndy9527/mechanical-design-skills/tree/8c0eacc3e57e7f733ffb537ded4a348ae27fd8b9) · [MIT](resources/skills/Annndy9527/LICENSE)
+- [Tong-cloud3/nx-mechanical-engineering-skills](https://github.com/Tong-cloud3/nx-mechanical-engineering-skills/tree/d36f45395831be388a1861b230b5bf2c8997aa72) · [MIT](resources/skills/Tong-cloud3/LICENSE)
+- [lyq5123/nx-skills](https://github.com/lyq5123/nx-skills/tree/4f8d8771ecdc2b6b2964cc96ddc33550d9efe056) · [MIT](resources/skills/lyq5123/LICENSE)
+- [BaratiLab/mechanical-engineering-skills](https://github.com/BaratiLab/mechanical-engineering-skills/tree/119b1a946e2ea43784f5d045057b59757a1a7dd1) · [MIT](resources/skills/BaratiLab/LICENSE)

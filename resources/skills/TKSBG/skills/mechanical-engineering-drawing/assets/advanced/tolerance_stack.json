@@ -1,0 +1,44 @@
+{
+  "tool": "tolerance_stack",
+  "data": {
+    "unit": "mm",
+    "variables": {
+      "width": {
+        "nominal": 30,
+        "minus": 0.05,
+        "plus": 0.05
+      },
+      "insert": {
+        "nominal": 22,
+        "minus": 0.02,
+        "plus": 0.02
+      },
+      "shim": {
+        "nominal": 7.9,
+        "minus": 0.05,
+        "plus": 0.05
+      }
+    },
+    "chains": [
+      {
+        "id": "axial",
+        "terms": {
+          "width": 1,
+          "insert": -1,
+          "shim": -1
+        },
+        "minimum": 0.02,
+        "maximum": 0.18
+      },
+      {
+        "id": "housing_step",
+        "terms": {
+          "width": 1,
+          "insert": -1
+        },
+        "minimum": 7.94,
+        "maximum": 8.06
+      }
+    ]
+  }
+}
