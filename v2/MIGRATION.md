@@ -87,45 +87,45 @@
 | `nx_interference` | 几何与参数 | tag1, tag2 | analysis · 面干涉分类，无重叠体积 |
 | `nx_delete_face` | 几何与参数 | face_tags, heal | 待迁移 |
 | `nx_move_face` | 几何与参数 | face_tags, from_point, to_point | direct · 模拟，平面与平移 |
-| `nx_mirror_body` | 几何与参数 | body_tag, plane_tag, plane_origin, plane_normal | 待迁移 |
+| `nx_mirror_body` | 几何与参数 | body_tag, plane_tag, plane_origin, plane_normal | compat · 主平面偏移镜像 |
 | `nx_helix` | 几何与参数 | pitch, diameter, turns | machining · 默认位置的螺旋线 |
 | `nx_expressions` | 几何与参数 | action, name, value | parameters · 仅列出可见表达式 |
 | `nx_delete_body` | 几何与参数 | body_tags | 待迁移 |
 | `nx_gui_script` | 执行 | code | 待迁移 |
-| `nx_sketch_new` | 草图 | 无 | 待迁移 |
-| `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | 待迁移 |
+| `nx_sketch_new` | 草图 | 无 | sketch · 本地 XY 草稿 |
+| `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_arc` | 草图 | cx, cy, radius, start_deg, end_deg, sketch | 待迁移 |
-| `nx_sketch_add_circle` | 草图 | cx, cy, radius, sketch | 待迁移 |
+| `nx_sketch_add_circle` | 草图 | cx, cy, radius, sketch | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_constraint` | 草图 | kind, ref1, ref2, help_point, sketch | sketch · 本地草稿计算 |
 | `nx_sketch_add_dimension` | 草图 | kind, ref1, ref2, value, at, sketch | sketch · 本地草稿计算 |
 | `nx_sketch_status` | 草图 | sketch | sketch · 本地草稿计算 |
 | `nx_sketch_solve` | 草图 | sketch | sketch · 本地草稿计算 |
-| `nx_sketch_close` | 草图 | sketch | 待迁移 |
+| `nx_sketch_close` | 草图 | sketch | sketch · 本地 XY 草稿 |
 | `nx_batch` | 批处理与扩展建模 | ops, stop_on_error | batch · 仅独立实体创建，单批最多 12 项，失败停止 |
 | `nx_boolean` | 批处理与扩展建模 | target, tool, operation | edit · 两个实体，要求 snapshot，仅单实体结果 |
 | `nx_box` | 批处理与扩展建模 | l, w, h, origin, center, operation, target | primitive · 新建独立长方体，支持中心定位 |
-| `nx_legacy_chamfer` | 批处理与扩展建模 | edges, offset | 待迁移 |
+| `nx_legacy_chamfer` | 批处理与扩展建模 | edges, offset | compat · 边索引与快照 |
 | `nx_cone` | 批处理与扩展建模 | d1, d2, h, origin, dir, operation, target | primitive · 新建圆锥或圆台，d1 > d2 ≥ 0 |
 | `nx_cylinder` | 批处理与扩展建模 | d, h, origin, dir, operation, target | primitive · 新建独立圆柱 |
-| `nx_edges` | 批处理与扩展建模 | body, limit | 待迁移 |
+| `nx_edges` | 批处理与扩展建模 | body, limit | compat · 限量只读 |
 | `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | 待迁移 |
 | `nx_export` | 批处理与扩展建模 | filename, format | reports · 二进制 STL 或 STEP，后者要求 snapshot |
-| `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | 待迁移 |
-| `nx_fillet` | 批处理与扩展建模 | edges, r | 待迁移 |
-| `nx_legacy_hole` | 批处理与扩展建模 | d, depth, origin, dir, type, cb_d, cb_depth, cs_d, cs_angle, through_length, target | 待迁移 |
+| `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | compat · 凸多边形新实体 |
+| `nx_fillet` | 批处理与扩展建模 | edges, r | compat · 边索引与快照 |
+| `nx_legacy_hole` | 批处理与扩展建模 | d, depth, origin, dir, type, cb_d, cb_depth, cs_d, cs_angle, through_length, target | compat · 平板负 Z 直孔 |
 | `nx_import` | 批处理与扩展建模 | path, save_to, overwrite, fit | exchange · 可信 STEP，导入无几何体的测试件 |
-| `nx_inspect` | 批处理与扩展建模 | 无 | 待迁移 |
+| `nx_inspect` | 批处理与扩展建模 | 无 | compat · 限量只读 |
 | `nx_loft` | 批处理与扩展建模 | profiles, body, arc_segments, ellipse_segments, operation, target | surface · 水平圆截面，创建实体或片体 |
 | `nx_measure` | 批处理与扩展建模 | tags | geometry · 体积、面积、包围盒及拓扑计数，无质量 |
-| `nx_new_part` | 批处理与扩展建模 | label | 待迁移 |
-| `nx_legacy_open_part` | 批处理与扩展建模 | filename | 待迁移 |
+| `nx_new_part` | 批处理与扩展建模 | label | files · 限测试目录，保存仅限原件 |
+| `nx_legacy_open_part` | 批处理与扩展建模 | filename | files · 限测试目录，保存仅限原件 |
 | `nx_params` | 批处理与扩展建模 | feature | parameters · 按特征标签读取表达式 |
-| `nx_pattern` | 批处理与扩展建模 | count, shape, type, operation, target, center, axis, angle, start_angle, step | 待迁移 |
-| `nx_legacy_revolve` | 批处理与扩展建模 | points, axis_point, axis_dir, angle, operation, target | 待迁移 |
-| `nx_save` | 批处理与扩展建模 | filename, overwrite | 待迁移 |
+| `nx_pattern` | 批处理与扩展建模 | count, shape, type, operation, target, center, axis, angle, start_angle, step | compat · 直线独立副本 |
+| `nx_legacy_revolve` | 批处理与扩展建模 | points, axis_point, axis_dir, angle, operation, target | compat · 凸多边形新实体 |
+| `nx_save` | 批处理与扩展建模 | filename, overwrite | files · 限测试目录，保存仅限原件 |
 | `nx_set_param` | 批处理与扩展建模 | feature, values, origin, dir | parameters · 数值常量，按表达式名，要求 nx_params 快照 |
 | `nx_shaft` | 批处理与扩展建模 | segments, axis_point, operation, target | rotary · 分段直径和长度，沿 X 新建独立阶梯轴 |
-| `nx_legacy_shell` | 批处理与扩展建模 | thickness, body, remove, tolerance | 待迁移 |
+| `nx_legacy_shell` | 批处理与扩展建模 | thickness, body, remove, tolerance | compat · 移除单面，向内抽壳 |
 | `nx_sphere` | 批处理与扩展建模 | d, center, operation, target | primitive · 新建独立球体 |
 | `nx_thicken` | 批处理与扩展建模 | thickness, body, faces, reverse, tolerance | surface · 整片加厚，要求 nx_sheet_bodies 快照 |
 | `nx_tube` | 批处理与扩展建模 | od, id, h, origin, dir, operation, target | rotary · 旋转截面创建独立管件 |
@@ -135,8 +135,8 @@
 | `dev_environment` | 文档 | 无 | api · 指定根目录 |
 | `dev_api_index` | 文档 | installation_id | api · 启动时选目录 |
 | `dev_api_search` | 文档 | installation_id, query, limit | api · 按名称检索 |
-| `dev_api_examples` | 文档 | query | 待迁移 |
-| `dev_api_errors` | 文档 | query | 待迁移 |
+| `dev_api_examples` | 文档 | query | guide · V2 本地调用示例 |
+| `dev_api_errors` | 文档 | query | guide · 关键词诊断 |
 | `dev_api_detail` | 文档 | installation_id, qualified_name | api · 仅成员标识及重载 |
 | `dev_api_related` | 文档 | installation_id, qualified_name | api · 同一父级范围 |
 
@@ -159,6 +159,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第六批和本机适配
 
 新增 15 个同名受限入口及 3 个辅助入口，累计 89/133 项同名。草稿约束仅参与本地计算。后台服务独立启用，只接受固定长方体任务。安装发现和会话探测只提供适配线索。详见[第六批实验工具](README.md#第六批实验工具)。
+
+## 第七批和诊断工具
+
+新增 19 个同名受限入口，累计 108/133。文件和草图共用已有 V2 状态，compat 提供 10 个独立入口，guide 查阅本地示例并给出排查建议。原表输入参数仅供对照，调用前需读取当前工具定义。详见[第七批兼容入口](README.md#第七批兼容入口)。
 
 ## 工具之外的迁移范围
 

@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第六批 · P4 初版
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第七批 · P4 本机诊断
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 99 个工具，含 89 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 118 个工具，含 108 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -11,8 +11,8 @@
 | inspect | 7 | 集合探测、草图、几何体、特征、图纸和特征异常 |
 | plan | 2 | 分拣推杆节拍、滚筒转速与轨迹 |
 | model | 1 | 在本机准备待确认的测试长方体尺寸 |
-| files | 4 | 新建、打开、保存测试件，查询任务回执 |
-| sketch | 12 | XY 草稿、局部约束和尺寸、拉伸和旋转 |
+| files | 7 | 新建、打开、保存测试件，查询任务回执 |
+| sketch | 16 | XY 草稿、局部约束和尺寸、拉伸和旋转 |
 | primitive | 4 | 长方体、圆柱、球、圆锥或圆台 |
 | geometry | 3 | 实体测量、体积偏差、边索引 |
 | edit | 5 | 布尔、合并、孔、倒角和圆角 |
@@ -32,13 +32,15 @@
 | direct | 4 | 基准平面、平面修剪、移动面 |
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
 | background | 3 | 单个长方体后台任务提交、状态与结果 |
+| compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
+| guide | 2 | 本地调用示例和错误排查建议 |
 
 ## 模块与边界
 
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 26 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 28 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -232,6 +234,16 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 - direct 通过 nx_datum_plane 准备基准平面。执行后用 nx_list_planes 读取最多 32 个平面。nx_trim 仅支持用一个基准平面修剪单个实体，使用 nx_measure 快照，务必在副本核对保留侧。nx_move_face 使用 nx_list_faces 的快照和 1 至 16 个面标签进行平移。
 - assembly 的 nx_tree 最多返回 60 个组件，深度上限 12。nx_list_attributes 列出至多 30 个工作部件标量字符串属性，nx_set_attribute 需要对应快照。注意组件名称和属性可能含敏感数据。nx_motion_status 和 nx_motion_preflight 仅检查运动对象集合，不创建机构或求解运动。direct 和 assembly 的写任务均需在 NX 内播放 task_journal.py 并确认。
 - background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，仅在空会话新建一个毫米长方体。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。结果保存在用户主目录 .nxak-v2/jobs/任务号/block.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
+
+## 第七批兼容入口
+
+按需启动 serve.py compat 或 serve.py guide。两者默认关闭。生成配置时可追加 --guide 启用本地排查工具。使用前检查 MCP 发布的参数定义。files、sketch、compat 遇到未声明的顶层参数会拒绝请求。每次只提交一项写任务，手动播放 task_journal.py 并核对回执后再继续。
+
+1. files 中用 nx_new_part 传入 label=底板，默认补 .prt。nx_legacy_open_part 仅接受测试目录内的简单文件名。nx_save 仅保存同名工作部件，不支持另存覆盖。
+2. 同一个 sketch 进程中调用 nx_sketch_new，把 sketch_id 作为 sketch 交给 nx_sketch_add_line 顺序画闭合凸轮廓。nx_sketch_add_circle 的 radius 是半径。用 nx_sketch_close 冻结草稿，再将 sketch_id 交给 nx_extrude 或 nx_revolve。
+3. 也可直接在 compat 用 nx_legacy_extrude 或 nx_legacy_revolve 提交有序 XY 点对象数组。旋转轴以平面内的起点和方向向量表示。仅支持在无实体的毫米测试件中创建单个独立实体。用 nx_inspect 读数量，nx_edges 获取边索引和快照，供 nx_fillet 或 nx_legacy_chamfer 使用。每次编辑后更新快照。
+4. nx_legacy_hole 仅从包围盒顶部沿负 Z 切直孔，nx_pattern 仅沿主轴线性复制，nx_mirror_body 仅按主平面和偏移复制。三者需要 geometry 的 nx_measure 快照。nx_legacy_shell 需要 surface 的 nx_list_faces 快照和一个面索引。
+5. guide 的 dev_api_examples 接收方法名，例如 CreateBlockFeatureBuilder。静态查找项目内固定的 Python 文件，返回至多五条调用表达式和位置，不能证明实机可执行。dev_api_errors 仅接收脱敏后的短错误摘要，按关键词返回建议，不读取日志、不修改代码、不重发任务。
 
 ## 来源与迁移记录
 

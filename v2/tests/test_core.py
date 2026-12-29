@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import itertools
 import socket
 import struct
 import sys
@@ -321,6 +322,9 @@ class Core(unittest.TestCase):
                 self.assertEqual(
                     {t.name for t in (await client.list_tools()).tools},
                     {
+                        "nx_new_part",
+                        "nx_legacy_open_part",
+                        "nx_save",
                         "nx_create_part",
                         "nx_open_part",
                         "nx_save_part",
@@ -722,5 +726,95 @@ class Core(unittest.TestCase):
                 )
                 result = await client.call_tool("nx_sketch_solve", {"sketch": key})
                 self.assertEqual(result.structuredContent["vertices"][2]["x"], 80)
+
+        asyncio.run(run())
+
+    def test_legacy_sketch_flow(self):
+        async def run():
+            async with self.client("sketch") as client:
+
+                async def call(name, **kwargs):
+                    result = await client.call_tool(name, kwargs)
+                    self.assertFalse(result.isError, result.content)
+                    return result.structuredContent
+
+                key = (await call("nx_sketch_new"))["sketch_id"]
+                pts = [(0, 0), (40, 0), (40, 20), (0, 20), (0, 0)]
+                for a, b in itertools.pairwise(pts):
+                    await call(
+                        "nx_sketch_add_line",
+                        sketch=key,
+                        x1=a[0],
+                        y1=a[1],
+                        x2=b[0],
+                        y2=b[1],
+                    )
+                await call("nx_sketch_add_circle", sketch=key, cx=20, cy=10, radius=3)
+                state = await call("nx_sketch_status", sketch=key)
+                self.assertEqual(state["circles_xy_d"][0][1], 6)
+                await call("nx_sketch_close", sketch=key)
+                task = await call("nx_extrude", sketch_id=key, distance=5)
+                self.assertFalse(task["model_modified"])
+
+        asyncio.run(run())
+
+    def test_legacy_files(self):
+        async def run():
+            async with self.client("files") as client:
+                for name, args in [
+                    ("nx_new_part", {"label": "../a"}),
+                    ("nx_save", {"filename": "a.prt", "overwrite": True}),
+                    ("nx_legacy_open_part", {"filename": "missing.prt"}),
+                ]:
+                    self.assertTrue((await client.call_tool(name, args)).isError)
+                self.assertFalse(
+                    (await client.call_tool("nx_new_part", {"label": "底板"})).isError
+                )
+
+        asyncio.run(run())
+
+    def test_compat_strict(self):
+        async def run():
+            async with self.client("compat") as client:
+                args = {
+                    "points": [{"x": 0, "y": 0}, {"x": 10, "y": 0}, {"x": 10, "y": 10}],
+                    "distance": 5,
+                }
+                for extra in (
+                    {"symmetric": True},
+                    {"operation": "subtract"},
+                    {"target": "123"},
+                ):
+                    self.assertTrue(
+                        (
+                            await client.call_tool("nx_legacy_extrude", args | extra)
+                        ).isError
+                    )
+                    self.assertFalse(
+                        (self.home / ".nxak-v2/pending-task.json").exists()
+                    )
+                task = await client.call_tool("nx_legacy_extrude", args)
+                self.assertEqual(
+                    task.structuredContent["state"], "pending_manual_review"
+                )
+
+        asyncio.run(run())
+
+    def test_guide_menu(self):
+        async def run():
+            async with self.client("guide") as client:
+                hits = await client.call_tool(
+                    "dev_api_examples", {"query": "CreateBlockFeatureBuilder"}
+                )
+                self.assertFalse(hits.structuredContent["execution_verified"])
+                self.assertIn(
+                    "box_journal.py",
+                    [row["source"] for row in hits.structuredContent["examples"]],
+                )
+                error = await client.call_tool(
+                    "dev_api_errors", {"query": "timeout at D:/sensitive"}
+                )
+                self.assertEqual(error.structuredContent["category"], "uncertain")
+                self.assertNotIn("sensitive", str(error.structuredContent))
 
         asyncio.run(run())

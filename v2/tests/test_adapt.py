@@ -246,3 +246,9 @@ class Local(TestCase):
             with self.assertRaises(SystemExit):
                 adapt.main()
             self.assertEqual(target.read_text(encoding="utf8"), "existing")
+
+    def test_guide_opt_in(self):
+        self.assertNotIn("nxak2_guide", adapt.config(self.root)["mcpServers"])
+        config = adapt.config(self.root, guide=True)["mcpServers"]
+        self.assertEqual(config["nxak2_guide"]["args"][1:], ["guide"])
+        self.assertNotIn("nxak2_background", config)

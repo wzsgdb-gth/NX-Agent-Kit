@@ -9,8 +9,21 @@ from catalog import Catalog
 from channel import query, state_path
 
 
+class StrictMenu(FastMCP):
+    """Reject unexpected V1 arguments before FastMCP drops extra fields."""
+
+    async def call_tool(self, name, arguments):
+        for tool in await self.list_tools():
+            if tool.name == name:
+                if (arguments or {}).keys() - tool.inputSchema["properties"].keys():
+                    raise ValueError("unsupported argument, check the V2 tool schema")
+                break
+        return await super().call_tool(name, arguments)
+
+
 def create(role, root, db):
-    server = FastMCP("nxak_v2_" + role)
+    menu = StrictMenu if role in ("compat", "files", "sketch") else FastMCP
+    server = menu("nxak_v2_" + role)
     if role == "api":
         index = Catalog(root, db)
 
@@ -45,6 +58,11 @@ def create(role, root, db):
             files(server)
         else:
             sketches(server)
+    elif role == "guide":
+        from guide import dev_api_errors, dev_api_examples
+
+        server.add_tool(dev_api_examples)
+        server.add_tool(dev_api_errors)
     elif role == "copy":
         from solid_tools import copies
 
@@ -75,6 +93,7 @@ def create(role, root, db):
 
         background.register(server, root)
     elif role in (
+        "compat",
         "adapt",
         "assembly",
         "direct",
@@ -105,6 +124,11 @@ def create(role, root, db):
                 raise RuntimeError("NX read failed: " + reply["error"])
             return reply["result"]
 
+        if role == "compat":
+            from compat import register
+
+            register(server, read)
+            return server
         if role in ("adapt", "assembly", "direct"):
             import engineering_tools
 
@@ -197,6 +221,8 @@ if __name__ == "__main__":
         "role",
         choices=[
             "api",
+            "compat",
+            "guide",
             "adapt",
             "direct",
             "assembly",

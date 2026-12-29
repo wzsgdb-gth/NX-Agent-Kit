@@ -47,6 +47,23 @@ def files(server):
         """Request saving only the work part matching this exact test filename."""
         return stage({"op": "save", "path": path})
 
+    @server.tool()
+    def nx_new_part(label: str) -> dict[str, object]:
+        """Stage a new metric test part. Simple name with optional .prt suffix."""
+        return nx_create_part(
+            label if label.lower().endswith(".prt") else label + ".prt"
+        )
+
+    @server.tool()
+    def nx_legacy_open_part(filename: str) -> dict[str, object]:
+        """Stage opening a simple .prt filename in the test workspace."""
+        return nx_open_part(filename)
+
+    @server.tool()
+    def nx_save(filename: str, overwrite: Literal[False] = False) -> dict[str, object]:
+        """Stage in-place save of the matching work part only. No Save As."""
+        return nx_save_part(filename)
+
 
 def sketches(server):
     drafts = {}
@@ -190,3 +207,27 @@ def sketches(server):
             raise ValueError("unknown draft")
         del drafts[sketch_id]
         return {"discarded": True}
+
+    @server.tool()
+    def nx_sketch_new() -> dict[str, object]:
+        """Start a local XY draft. Supply returned sketch_id as sketch."""
+        return nx_create_sketch()
+
+    @server.tool()
+    def nx_sketch_add_line(
+        x1: float, y1: float, x2: float, y2: float, sketch: str
+    ) -> dict[str, object]:
+        """Append a connected XY line in mm to a local draft."""
+        return nx_sketch_line(sketch, XY(x=x1, y=y1), XY(x=x2, y=y2))
+
+    @server.tool()
+    def nx_sketch_add_circle(
+        cx: float, cy: float, radius: float, sketch: str
+    ) -> dict[str, object]:
+        """Append a circle by radius in mm. Inner circles become through holes."""
+        return nx_sketch_circle(sketch, XY(x=cx, y=cy), 2 * radius)
+
+    @server.tool()
+    def nx_sketch_close(sketch: str) -> dict[str, object]:
+        """Freeze the already closed local draft for nx_extrude or nx_revolve."""
+        return nx_finish_sketch(sketch)

@@ -104,13 +104,15 @@ def report(root=None, live=False):
     return result
 
 
-def config(root=None, background=False, enable=(), probe=None):
+def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     choices = discover(root)
     if len(choices) != 1:
         raise ValueError("select exactly one valid NX installation with --root")
     path = choices[0]
     script = str(Path(__file__).resolve().with_name("serve.py"))
     roles = ["adapt", "runtime"]
+    if guide:
+        roles.append("guide")
     if next(documents(path), None):
         roles.append("api")
     for role in dict.fromkeys(enable):
@@ -131,7 +133,7 @@ def config(root=None, background=False, enable=(), probe=None):
     servers = {}
     for role in roles:
         args = [script, role]
-        if role != "runtime":
+        if role not in ("runtime", "guide"):
             args.extend(["--root", str(path)])
         if role == "api":
             db = Path.home() / ".nxak-v2" / ("docs-" + identifier(path) + ".sqlite")
@@ -145,6 +147,9 @@ def main():
     parser.add_argument("--root", type=Path)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--write", type=Path)
+    parser.add_argument(
+        "--guide", action="store_true", help="include local V2 examples and error hints"
+    )
     parser.add_argument("--background", action="store_true")
     parser.add_argument(
         "--enable", choices=sorted(REQUIRED), action="append", default=[]
@@ -156,7 +161,9 @@ def main():
         try:
             if args.live and result.get("session_matches_selection") is not True:
                 raise ValueError("NX session missing or installation mismatch")
-            data = config(args.root, args.background, args.enable, result)
+            data = config(
+                args.root, args.background, args.enable, result, guide=args.guide
+            )
             with args.write.open("x", encoding="utf8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
         except (ValueError, OSError) as exc:
