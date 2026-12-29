@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第七批 · P4 本机诊断
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第八批 · P4 本机诊断
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 118 个工具，含 108 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 122 个工具，含 112 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -12,7 +12,7 @@
 | plan | 2 | 分拣推杆节拍、滚筒转速与轨迹 |
 | model | 1 | 在本机准备待确认的测试长方体尺寸 |
 | files | 7 | 新建、打开、保存测试件，查询任务回执 |
-| sketch | 16 | XY 草稿、局部约束和尺寸、拉伸和旋转 |
+| sketch | 18 | XY 草稿、弓形和扇形、局部约束和尺寸、拉伸和旋转 |
 | primitive | 4 | 长方体、圆柱、球、圆锥或圆台 |
 | geometry | 3 | 实体测量、体积偏差、边索引 |
 | edit | 5 | 布尔、合并、孔、倒角和圆角 |
@@ -22,7 +22,7 @@
 | parameters | 3 | 读取特征表达式、修改数值常量 |
 | display | 4 | 实体或面着色、标准视图和适合窗口 |
 | exchange | 2 | 测试目录内的 STEP 导入导出 |
-| drafting | 4 | 图纸、视图读取、尺寸读取与实验性线性标注 |
+| drafting | 6 | 图纸、视图读取、尺寸读取与实验性线性、半径和直径标注 |
 | rotary | 3 | 阶梯轴、管件、简化 V 带轮毛坯 |
 | analysis | 4 | 拓扑筛选、最小距离、边距和干涉分类 |
 | drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
@@ -237,13 +237,21 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 
 ## 第七批兼容入口
 
-按需启动 serve.py compat 或 serve.py guide。两者默认关闭。生成配置时可追加 --guide 启用本地排查工具。使用前检查 MCP 发布的参数定义。files、sketch、compat 遇到未声明的顶层参数会拒绝请求。每次只提交一项写任务，手动播放 task_journal.py 并核对回执后再继续。
+按需启动 serve.py compat 或 serve.py guide。两者默认关闭。生成配置时可追加 --guide 启用本地排查工具。使用前检查 MCP 发布的参数定义。files、sketch、compat、drafting 遇到未声明的顶层参数会拒绝请求。每次只提交一项写任务，手动播放 task_journal.py 并核对回执后再继续。
 
 1. files 中用 nx_new_part 传入 label=底板，默认补 .prt。nx_legacy_open_part 仅接受测试目录内的简单文件名。nx_save 仅保存同名工作部件，不支持另存覆盖。
 2. 同一个 sketch 进程中调用 nx_sketch_new，把 sketch_id 作为 sketch 交给 nx_sketch_add_line 顺序画闭合凸轮廓。nx_sketch_add_circle 的 radius 是半径。用 nx_sketch_close 冻结草稿，再将 sketch_id 交给 nx_extrude 或 nx_revolve。
 3. 也可直接在 compat 用 nx_legacy_extrude 或 nx_legacy_revolve 提交有序 XY 点对象数组。旋转轴以平面内的起点和方向向量表示。仅支持在无实体的毫米测试件中创建单个独立实体。用 nx_inspect 读数量，nx_edges 获取边索引和快照，供 nx_fillet 或 nx_legacy_chamfer 使用。每次编辑后更新快照。
 4. nx_legacy_hole 仅从包围盒顶部沿负 Z 切直孔，nx_pattern 仅沿主轴线性复制，nx_mirror_body 仅按主平面和偏移复制。三者需要 geometry 的 nx_measure 快照。nx_legacy_shell 需要 surface 的 nx_list_faces 快照和一个面索引。
 5. guide 的 dev_api_examples 接收方法名，例如 CreateBlockFeatureBuilder。静态查找项目内固定的 Python 文件，返回至多五条调用表达式和位置，不能证明实机可执行。dev_api_errors 仅接收脱敏后的短错误摘要，按关键词返回建议，不读取日志、不修改代码、不重发任务。
+
+## 第八批圆弧与标注
+
+在无实体的毫米测试件中试用。所有模型和图纸写入仍需播放 task_journal.py 并手动确认。以下流程仅通过离线测试。
+
+1. sketch 服务调用 nx_create_sketch。将返回的 sketch_id 传给 nx_sketch_arc，另传 center 为 {"x":0,"y":0}、radius 为 10、start_angle 为 0、end_angle 为 90、closure 为 sector。旧名 nx_sketch_add_arc 用 sketch、cx、cy、radius、start_deg、end_deg 和 closure。
+2. 角度以度为单位，从正 X 轴逆时针计算，终角减起角须在 0 和 360 之间。sector 用两条半径封闭，chord 用弦封闭。仅支持空草稿内单个固定轮廓，不支持混合曲线、约束求解或旋转。NX 内用原生圆弧创建截面。调用 nx_finish_sketch 后用 nx_extrude 拉伸 5 mm。上述扇形预期体积约 392.6991 mm³，改用弓形则约 142.6991 mm³。体积检查相对容差为 0.1%，绝对容差为 1e-8 mm³，失败时尝试撤销。
+3. 在当前工程图用 nx_list_drafting_views 获取 view_id，用 geometry 的 nx_list_edges 获取 body_id 对应的边索引和 snapshot。对圆边调用 nx_create_radius_dimension 或 nx_create_diameter_dimension，传入 view_id、body_id、edge_index、pos_x、pos_y、snapshot、expected_mm。最后一项为独立核对的预期半径或直径。新标注必须恰好一个，计算值不符则尝试撤销。不支持自定义名称和公差。圆边拾取和径向标注构建器的 Python 接口需在本机核对，失败后先检查图纸和回执。
 
 ## 来源与迁移记录
 

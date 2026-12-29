@@ -8,6 +8,8 @@ from task_journal import number, profile
 
 
 def solve(item, rule=None):
+    if "arc" in item:
+        raise ValueError("arc profile is fixed, constraints are unsupported")
     lines = item["lines"]
     rings = deepcopy(item["circles"])
     profile(lines, rings)

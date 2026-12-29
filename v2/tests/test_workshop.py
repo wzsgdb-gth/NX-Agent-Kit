@@ -415,3 +415,52 @@ class Workshop(TestCase):
             self.execute()
         self.assertFalse(path.exists())
         b.Commit.assert_not_called()
+
+    def radial(self, kind):
+        edge = self.body.GetEdges()[0]
+        edge.SolidEdgeType = self.nx.Edge.EdgeType.Circular
+        edge.GetVertices.return_value = [NS(X=10, Y=0, Z=0)]
+        self.stage(
+            "radial",
+            {
+                "target": "1",
+                "view": "81",
+                "index": 0,
+                "measurement": kind,
+                "x": 20,
+                "y": 30,
+                "expected": 10 if kind == "radius" else 20,
+            },
+            self.snapshot,
+        )
+        return self.part.Dimensions.CreateRadialDimensionBuilder.return_value
+
+    def test_radial(self):
+        for kind, value in [("radius", 10), ("diameter", 20)]:
+            b = self.radial(kind)
+            b.Commit.side_effect = lambda value=value: self.dims.append(
+                NS(Tag=value, ComputedSize=value)
+            )
+            self.execute()
+            modes = self.nx.Annotations.DimensionMeasurementBuilder.MeasurementMethod
+            self.assertEqual(
+                b.Measurement.Method,
+                modes.Radial if kind == "radius" else modes.Diametral,
+            )
+            b.Destroy.assert_called_once()
+            b.reset_mock()
+
+    def test_radial_mismatch(self):
+        b = self.radial("diameter")
+        b.Commit.side_effect = lambda: self.dims.append(NS(Tag=11, ComputedSize=10))
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        b.Destroy.assert_called_once()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_radial_non_circular(self):
+        b = self.radial("radius")
+        self.body.GetEdges()[0].SolidEdgeType = self.nx.Edge.EdgeType.Linear
+        with self.assertRaises(ValueError):
+            self.execute()
+        b.Commit.assert_not_called()

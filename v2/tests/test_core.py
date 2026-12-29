@@ -579,7 +579,7 @@ class Core(unittest.TestCase):
                     "nx_set_param",
                     {"feature": "123", "values": {"p1": 5}, "snapshot": "b" * 64},
                 ),
-                ("drafting", 4, "nx_create_drawing_sheet", {}),
+                ("drafting", 6, "nx_create_drawing_sheet", {}),
             ]
             for role, count, tool, args in cases:
                 async with self.client(role) as client:
@@ -816,5 +816,68 @@ class Core(unittest.TestCase):
                 )
                 self.assertEqual(error.structuredContent["category"], "uncertain")
                 self.assertNotIn("sensitive", str(error.structuredContent))
+
+        asyncio.run(run())
+
+    def test_arc_menu(self):
+        async def run():
+            async with self.client("sketch") as client:
+                key = (await client.call_tool("nx_sketch_new", {})).structuredContent[
+                    "sketch_id"
+                ]
+                args = {
+                    "cx": 0,
+                    "cy": 0,
+                    "radius": 10,
+                    "start_deg": 0,
+                    "end_deg": 90,
+                    "sketch": key,
+                }
+                self.assertTrue(
+                    (await client.call_tool("nx_sketch_add_arc", args)).isError
+                )
+                result = await client.call_tool(
+                    "nx_sketch_add_arc", {**args, "closure": "sector"}
+                )
+                self.assertAlmostEqual(
+                    result.structuredContent["area_mm2"], 78.53981634
+                )
+                self.assertTrue(
+                    (await client.call_tool("nx_sketch_solve", {"sketch": key})).isError
+                )
+                self.assertFalse(
+                    (await client.call_tool("nx_sketch_close", {"sketch": key})).isError
+                )
+                task = await client.call_tool(
+                    "nx_extrude", {"sketch_id": key, "distance": 5}
+                )
+                self.assertAlmostEqual(
+                    task.structuredContent["expected_mm3"], 392.6990817
+                )
+
+        asyncio.run(run())
+
+    def test_radial_menu(self):
+        async def run():
+            async with self.client("drafting") as client:
+                args = {
+                    "view_id": "2",
+                    "body_id": "3",
+                    "edge_index": 1,
+                    "pos_x": 10,
+                    "pos_y": 20,
+                    "snapshot": "a" * 64,
+                    "expected_mm": 20,
+                }
+                name = "nx_create_diameter_dimension"
+                self.assertTrue(
+                    (
+                        await client.call_tool(name, {**args, "upper_tolerance": 1})
+                    ).isError
+                )
+                task = await client.call_tool(name, args)
+                self.assertEqual(
+                    task.structuredContent["state"], "pending_manual_review"
+                )
 
         asyncio.run(run())

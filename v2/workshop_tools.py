@@ -245,3 +245,53 @@ def drafting(server, read):
             },
             snapshot,
         )
+
+    @server.tool()
+    def nx_create_radius_dimension(
+        view_id: str,
+        body_id: str,
+        edge_index: int,
+        pos_x: float,
+        pos_y: float,
+        snapshot: str,
+        expected_mm: float,
+    ) -> dict[str, object]:
+        """Experimental radius on a circular edge. Requires nx_list_edges snapshot and expected radius in mm. No tolerances."""
+        return submit(
+            "radial",
+            {
+                "view": view_id,
+                "target": body_id,
+                "index": edge_index,
+                "x": pos_x,
+                "y": pos_y,
+                "measurement": "radius",
+                "expected": expected_mm,
+            },
+            snapshot,
+        )
+
+    @server.tool()
+    def nx_create_diameter_dimension(
+        view_id: str,
+        body_id: str,
+        edge_index: int,
+        pos_x: float,
+        pos_y: float,
+        snapshot: str,
+        expected_mm: float,
+    ) -> dict[str, object]:
+        """Experimental diameter on a circular edge. Requires nx_list_edges snapshot and expected diameter in mm. No tolerances."""
+        return submit(
+            "radial",
+            {
+                "view": view_id,
+                "target": body_id,
+                "index": edge_index,
+                "x": pos_x,
+                "y": pos_y,
+                "measurement": "diameter",
+                "expected": expected_mm,
+            },
+            snapshot,
+        )

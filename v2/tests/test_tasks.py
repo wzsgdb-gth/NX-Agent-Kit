@@ -197,3 +197,71 @@ class Tasks(TestCase):
         with self.assertRaises(FileExistsError):
             self.execute()
         self.session.SetUndoMark.assert_not_called()
+
+    def arc_job(self, closure="sector"):
+        arc = {
+            "center": xy(2, 3),
+            "radius": 10,
+            "start_deg": 0,
+            "end_deg": 90,
+            "closure": closure,
+        }
+        return {
+            "op": "extrude",
+            "arc": arc,
+            "offset": 0,
+            "distance": 5,
+            "reverse": False,
+        }
+
+    def test_arc_limits(self):
+        for field, value in [
+            ("end_deg", 360),
+            ("end_deg", -10),
+            ("end_deg", 0.01),
+            ("start_deg", float("nan")),
+            ("radius", 0),
+            ("closure", "open"),
+        ]:
+            job = self.arc_job("chord")
+            job["arc"][field] = value
+            with self.assertRaises(ValueError):
+                tj.stage(job)
+        with self.assertRaises(ValueError):
+            tj.stage({**self.arc_job(), "circles": []})
+        self.assertFalse(tj.ticket().exists())
+
+    def test_arc_shapes(self):
+        import math
+
+        for closure, count, area in [
+            ("sector", 2, 25 * math.pi),
+            ("chord", 1, 25 * math.pi - 50),
+        ]:
+            job = self.arc_job(closure)
+            self.assertAlmostEqual(tj.arc_profile(job["arc"])[-1], area)
+            self.part.Bodies = []
+            self.part.Curves.reset_mock()
+            self.part.Sections.reset_mock()
+            tj.stage(job)
+            with patch.object(tj, "load_component") as ops:
+                ops.return_value.measure.return_value = {"volume_mm3": area * 5}
+                self.assertTrue(self.execute())
+            self.assertEqual(self.part.Curves.CreateLine.call_count, count)
+            self.part.Curves.CreateArc.assert_called_once()
+            self.assertAlmostEqual(
+                self.part.Curves.CreateArc.call_args.args[-1], math.pi / 2
+            )
+            self.assertEqual(
+                len(self.part.ScRuleFactory.CreateRuleCurveDumb.call_args.args[0]),
+                count + 1,
+            )
+            self.part.Sections.CreateSection.return_value.AddToSection.assert_called_once()
+
+    def test_arc_wrong_volume(self):
+        tj.stage(self.arc_job())
+        with patch.object(tj, "load_component") as ops:
+            ops.return_value.measure.return_value = {"volume_mm3": 1}
+            with self.assertRaises(RuntimeError):
+                self.execute()
+        self.session.UndoToMark.assert_called_once()

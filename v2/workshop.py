@@ -22,6 +22,7 @@ FIELDS = {
     "view": "orient",
     "param": "target values",
     "sheet": "name size projection scale model_view",
+    "radial": "target view index x y measurement expected",
     "dimension": "target view first second x y measurement",
     "export_step": "path",
     "import_step": "path digest",
@@ -194,6 +195,10 @@ def validate(job):
         ):
             raise ValueError("invalid drawing settings")
         number(p["scale"], 0.01, 100)
+    elif k == "radial":
+        number(p["expected"], 0.01)
+        if p["measurement"] not in ("radius", "diameter"):
+            raise ValueError("invalid radial measurement")
     elif k == "dimension":
         if p["first"] == p["second"] or p["measurement"] not in (
             "horizontal",
@@ -378,6 +383,14 @@ def check(ops, nx, session, job):
                 str(f.Tag) for f in body.GetFaces()
             }:
                 raise ValueError("face not on target")
+            if k == "radial":
+                find(drawing_views(part), p["view"])
+                edges = list(body.GetEdges())
+                if (
+                    p["index"] >= len(edges)
+                    or edges[p["index"]].SolidEdgeType != nx.Edge.EdgeType.Circular
+                ):
+                    raise ValueError("choose a circular edge on the selected body")
             if k == "dimension":
                 find(drawing_views(part), p["view"])
                 if max(p["first"], p["second"]) >= len(body.GetEdges()):
@@ -535,6 +548,24 @@ def drawing(nx, part, k, p):
     view = find(drawing_views(part), p["view"])
     edges = list(find(part.Bodies, p["target"]).GetEdges())
     old = {str(d.Tag) for d in part.Dimensions}
+    if k == "radial":
+        edge = edges[p["index"]]
+        with managed(part.Dimensions.CreateRadialDimensionBuilder(None)) as b:
+            methods = nx.Annotations.DimensionMeasurementBuilder.MeasurementMethod
+            b.Measurement.Method = (
+                methods.Radial if p["measurement"] == "radius" else methods.Diametral
+            )
+            b.FirstAssociativity.SetValue(edge, view, edge.GetVertices()[0])
+            b.Origin.Origin.SetValue(
+                None, nx.View.Null, nx.Point3d(p["x"], p["y"], 0.0)
+            )
+            b.Commit()
+        added = [d for d in part.Dimensions if str(d.Tag) not in old]
+        if len(added) != 1 or not math.isclose(
+            float(added[0].ComputedSize), p["expected"], abs_tol=1e-5, rel_tol=1e-6
+        ):
+            raise RuntimeError("radial dimension did not match expected size")
+        return
     with managed(part.Dimensions.CreateRapidDimensionBuilder(None)) as b:
         methods = nx.Annotations.DimensionMeasurementBuilder.MeasurementMethod
         b.Measurement.Method = (
@@ -640,7 +671,7 @@ def apply(ops, nx, session, job, mark):
             view.Orient(
                 getattr(nx.View.Canned, VIEWS[p["orient"]]), nx.View.ScaleAdjustment.Fit
             )
-    elif k in ("sheet", "dimension"):
+    elif k in ("sheet", "dimension", "radial"):
         drawing(nx, part, k, p)
     elif k in ("import_step", "export_step"):
         exchange(nx, session, k, p)

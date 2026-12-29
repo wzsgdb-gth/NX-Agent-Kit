@@ -22,7 +22,7 @@
 | `nx_sketch_line` | 草图 | sketch_id, start, end | sketch · 有序凸轮廓 |
 | `nx_sketch_rectangle` | 草图 | sketch_id, corner1, corner2 | sketch · 外轮廓 |
 | `nx_sketch_circle` | 草图 | sketch_id, center, diameter | sketch · 外圆或内孔 |
-| `nx_sketch_arc` | 草图 | sketch_id, center, radius, start_angle, end_angle | 待迁移 |
+| `nx_sketch_arc` | 草图 | sketch_id, center, radius, start_angle, end_angle | sketch · 单弧弓形或扇形拉伸 |
 | `nx_finish_sketch` | 草图 | sketch_id | sketch · 校验并冻结草稿 |
 | `nx_extrude` | 实体建模 | sketch_id, distance, reverse, start_offset, operation, target_body_id | sketch · 手动确认，仅创建新实体 |
 | `nx_hole` | 实体建模 | body_id, center, diameter, depth, start_offset | edit · 从包围盒上沿向 −Z 切圆孔，要求 snapshot |
@@ -45,7 +45,7 @@
 | `nx_list_drafting_views` | 工程图 | 无 | drafting · 当前图纸前 50 个视图 |
 | `nx_list_dimensions` | 工程图 | 无 | drafting · 前 50 个尺寸名与计算值，无公差 |
 | `nx_list_annotations` | 工程图 | 无 | drawings · 最多 30 条文字注释 |
-| `nx_create_radius_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, dim_name | 待迁移 |
+| `nx_create_radius_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, dim_name | drafting · 模拟，限圆边并核对预期值 |
 | `nx_delete_annotation` | 工程图 | annotation_id | 待迁移 |
 | `nx_export_pdf` | 工程图 | path, sheet_name | reports · 只导出当前具名图纸 |
 | `nx_create_roughness` | 工程图 | pos_x, pos_y, value | drawings · 仅 Ra 注释，缺原生粗糙度符号 |
@@ -54,7 +54,7 @@
 | `nx_list_attributes` | 属性 | 无 | assembly · 工作部件标量字符串 |
 | `nx_measure_distance` | 测量 | body_id, edge_index_1, edge_index_2 | analysis · 同一实体的两条边 |
 | `nx_create_note` | 工程图 | text, pos_x, pos_y | drawings · 指定当前图纸名，纯文字 |
-| `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | 待迁移 |
+| `nx_create_diameter_dimension` | 工程图 | view_id, body_id, edge_index, pos_x, pos_y, upper_tolerance, lower_tolerance, dim_name | drafting · 模拟，限圆边并核对预期值 |
 | `nx_update_views` | 工程图 | 无 | 待迁移 |
 | `nx_create_dimension` | 工程图 | view_id, body_id, first_edge_index, second_edge_index, pos_x, pos_y, measurement, upper_tolerance, lower_tolerance, dim_name | drafting · 实验性水平或竖直标注，要求 snapshot，无公差 |
 | `nx_script_execute` | 执行与后台任务 | code, run_id, expected_work_part_tag | 待迁移 |
@@ -94,7 +94,7 @@
 | `nx_gui_script` | 执行 | code | 待迁移 |
 | `nx_sketch_new` | 草图 | 无 | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | sketch · 本地 XY 草稿 |
-| `nx_sketch_add_arc` | 草图 | cx, cy, radius, start_deg, end_deg, sketch | 待迁移 |
+| `nx_sketch_add_arc` | 草图 | cx, cy, radius, start_deg, end_deg, sketch | sketch · 单弧弓形或扇形拉伸 |
 | `nx_sketch_add_circle` | 草图 | cx, cy, radius, sketch | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_constraint` | 草图 | kind, ref1, ref2, help_point, sketch | sketch · 本地草稿计算 |
 | `nx_sketch_add_dimension` | 草图 | kind, ref1, ref2, value, at, sketch | sketch · 本地草稿计算 |
@@ -163,6 +163,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第七批和诊断工具
 
 新增 19 个同名受限入口，累计 108/133。文件和草图共用已有 V2 状态，compat 提供 10 个独立入口，guide 查阅本地示例并给出排查建议。原表输入参数仅供对照，调用前需读取当前工具定义。详见[第七批兼容入口](README.md#第七批兼容入口)。
+
+## 第八批
+
+新增 4 个受限入口，累计 112/133 项同名。圆弧须显式选择闭合方式。径向标注须指定当前快照和预期尺寸。详见[第八批圆弧与标注](README.md#第八批圆弧与标注)。
 
 ## 工具之外的迁移范围
 

@@ -159,6 +159,47 @@ def revolution(job):
     )
 
 
+def arc_profile(arc):
+    """Return exact arc parameters, straight closure edges and enclosed area."""
+    if not isinstance(arc, dict) or set(arc) != {
+        "center",
+        "radius",
+        "start_deg",
+        "end_deg",
+        "closure",
+    }:
+        raise ValueError("invalid arc")
+    c = point(arc["center"])
+    r = number(arc["radius"], 0.01)
+    start = number(arc["start_deg"])
+    sweep = number(arc["end_deg"]) - start
+    if not 0 < sweep < 360 or arc["closure"] not in ("chord", "sector"):
+        raise ValueError(
+            "expected a positive sweep below 360 degrees and chord or sector"
+        )
+    if max(map(abs, c)) + r > 100000:
+        raise ValueError("arc exceeds coordinate limits")
+    a = math.radians(start % 360)
+    angle = math.radians(sweep)
+    b = a + angle
+
+    def at(t):
+        return (c[0] + r * math.cos(t), c[1] + r * math.sin(t))
+
+    first, last = at(a), at(b)
+    if 2 * r * math.sin(angle / 2) < 0.01:
+        raise ValueError("arc endpoints too close")
+    if arc["closure"] == "chord":
+        if r * (1 - math.cos(angle / 2)) < 0.01:
+            raise ValueError("arc sagitta too small")
+        edges = [(last, first)]
+        area = r * r * (angle - math.sin(angle)) / 2
+    else:
+        edges = [(last, c), (c, first)]
+        area = r * r * angle / 2
+    return c, r, a, b, edges, area
+
+
 def validate(job):
     if not isinstance(job, dict):
         raise TypeError("bad task")
@@ -183,15 +224,14 @@ def validate(job):
         "reverse",
     }:
         revolution(job)
-    elif op == "extrude" and set(job) == {
-        "op",
-        "lines",
-        "circles",
-        "distance",
-        "reverse",
-        "offset",
-    }:
-        profile(job["lines"], job["circles"])
+    elif op == "extrude" and set(job) in (
+        {"op", "lines", "circles", "distance", "reverse", "offset"},
+        {"op", "arc", "distance", "reverse", "offset"},
+    ):
+        if "arc" in job:
+            arc_profile(job["arc"])
+        else:
+            profile(job["lines"], job["circles"])
         if (
             type(job["reverse"]) is not bool
             or number(job["distance"], 0.01) + number(job["offset"], 0) > 100000
@@ -225,7 +265,11 @@ def stage(job):
 
 
 def solid(nx, part, job):
-    edges, rings = profile(job["lines"], job["circles"])
+    if "arc" in job:
+        center, radius, start, end, edges, area = arc_profile(job["arc"])
+        rings = []
+    else:
+        edges, rings = profile(job["lines"], job["circles"])
 
     def xyz(p):
         return nx.Point3d(p[0], p[1], 0.0)
@@ -238,6 +282,17 @@ def solid(nx, part, job):
     curves = []
     for a, b in edges:
         curves.append(part.Curves.CreateLine(xyz(a), xyz(b)))
+    if "arc" in job:
+        curves.append(
+            part.Curves.CreateArc(
+                xyz(center),
+                nx.Vector3d(1.0, 0.0, 0.0),
+                nx.Vector3d(0.0, 1.0, 0.0),
+                radius,
+                start,
+                end,
+            )
+        )
     for center, radius in rings:
         curves.append(
             part.Curves.CreateArc(
@@ -278,7 +333,7 @@ def solid(nx, part, job):
     section = part.Sections.CreateSection(0.001, 0.001, 0.5)
     loops = []
     if edges:
-        loops.append((curves[: len(edges)], edges[0][0]))
+        loops.append((curves if "arc" in job else curves[: len(edges)], edges[0][0]))
     for i, ((x, y), r) in enumerate(rings):
         loops.append(([curves[len(edges) + i]], (x + r, y)))
     for loop, seed in loops:
@@ -308,6 +363,14 @@ def solid(nx, part, job):
     bodies = list(part.Bodies)
     if len(bodies) != 1 or not bodies[0].IsSolidBody:
         raise RuntimeError("expected one solid")
+    if "arc" in job:
+        actual = load_component().measure(nx.UF.UFSession.GetUFSession(), bodies[0])[
+            "volume_mm3"
+        ]
+        if not math.isclose(
+            actual, area * job["distance"], rel_tol=0.001, abs_tol=1e-8
+        ):
+            raise RuntimeError("arc extrusion volume mismatch")
 
 
 def check_part(nx, session, job):
@@ -520,7 +583,7 @@ def main():
                 details.append(
                     str(load_component(workshop=True).step_path(job["params"]["path"]))
                 )
-            if job["kind"] in ("dimension", "sheet"):
+            if job["kind"] in ("dimension", "sheet", "radial"):
                 from NXOpen import Annotations, Drawings
 
                 if not Annotations or not Drawings:
@@ -545,8 +608,17 @@ def main():
                 f"Expected volume {expected:.4f} mm3",
             ] + [f"Line {a} to {b}" for a, b in edges]
         elif job["op"] == "extrude":
-            edges, rings = profile(job["lines"], job["circles"])
-            details = [f"Line {a} to {b}" for a, b in edges]
+            if "arc" in job:
+                _, _, _, _, edges, area = arc_profile(job["arc"])
+                rings = []
+                details = [
+                    str(job["arc"]),
+                    "Expected volume %.5f mm3" % (area * job["distance"]),
+                ]
+            else:
+                edges, rings = profile(job["lines"], job["circles"])
+                details = []
+            details += [f"Line {a} to {b}" for a, b in edges]
             details += [f"Circle {c} diameter {r * 2}" for c, r in rings]
             heading = "{}: XY profile (mm), offset {}, distance {} along {}Z".format(
                 session.Parts.Work.Leaf,

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 from task_journal import (
+    arc_profile,
     number,
     part_path,
     point,
@@ -77,6 +78,11 @@ def sketches(server):
         item = drafts[key]
         return {
             "sketch_id": key,
+            **(
+                {"arc": item["arc"], "area_mm2": arc_profile(item["arc"])[-1]}
+                if "arc" in item
+                else {}
+            ),
             "lines": len(item["lines"]),
             "circles": len(item["circles"]),
             "finished": item["finished"],
@@ -97,12 +103,52 @@ def sketches(server):
         return summary(key)
 
     @server.tool()
+    def nx_sketch_arc(
+        sketch_id: str,
+        center: XY,
+        radius: float,
+        start_angle: float,
+        end_angle: float,
+        closure: Literal["chord", "sector"],
+    ) -> dict[str, object]:
+        """One closed XY profile in an empty draft. CCW degrees, 0 < end-start < 360. Extrusion only."""
+        item = draft(sketch_id)
+        if item["lines"] or item["circles"] or "arc" in item:
+            raise ValueError("arc needs an empty draft")
+        arc = {
+            "center": center.model_dump(),
+            "radius": radius,
+            "start_deg": start_angle,
+            "end_deg": end_angle,
+            "closure": closure,
+        }
+        arc_profile(arc)
+        item["arc"] = arc
+        return summary(sketch_id)
+
+    @server.tool()
+    def nx_sketch_add_arc(
+        cx: float,
+        cy: float,
+        radius: float,
+        start_deg: float,
+        end_deg: float,
+        sketch: str,
+        closure: Literal["chord", "sector"],
+    ) -> dict[str, object]:
+        """Single CCW arc closed by a chord or two radii. Degrees, mm, empty draft only."""
+        return nx_sketch_arc(
+            sketch, XY(x=cx, y=cy), radius, start_deg, end_deg, closure
+        )
+
+    @server.tool()
     def nx_sketch_line(sketch_id: str, start: XY, end: XY) -> dict[str, object]:
         """Append one ordered segment. Close a convex polygon before finishing."""
         lines = draft(sketch_id)["lines"]
         a, b = start.model_dump(), end.model_dump()
         if (
-            draft(sketch_id).get("rules")
+            "arc" in draft(sketch_id)
+            or draft(sketch_id).get("rules")
             or draft(sketch_id)["circles"]
             or len(lines) >= 64
             or point(a) == point(b)
@@ -118,7 +164,7 @@ def sketches(server):
     ) -> dict[str, object]:
         """Define the outer rectangle from opposite corners in mm."""
         item = draft(sketch_id)
-        if item["lines"] or item["circles"]:
+        if "arc" in item or item["lines"] or item["circles"]:
             raise ValueError("rectangle requires empty draft")
         x, y = point(corner1.model_dump())
         u, v = point(corner2.model_dump())
@@ -137,6 +183,8 @@ def sketches(server):
     ) -> dict[str, object]:
         """Add a circle. The first contour is outer, later circles form through holes."""
         item = draft(sketch_id)
+        if "arc" in item:
+            raise ValueError("arc profile already closed")
         rings = item["circles"] + [[center.model_dump(), diameter]]
         profile(item["lines"], rings)
         item["circles"] = rings
@@ -146,7 +194,10 @@ def sketches(server):
     def nx_finish_sketch(sketch_id: str) -> dict[str, object]:
         """Validate and freeze a closed local draft. Next call nx_extrude or nx_revolve."""
         item = draft(sketch_id)
-        profile(item["lines"], item["circles"])
+        if "arc" in item:
+            arc_profile(item["arc"])
+        else:
+            profile(item["lines"], item["circles"])
         item["finished"] = True
         return summary(sketch_id)
 
@@ -169,10 +220,15 @@ def sketches(server):
                 "distance": number(distance, 0.01),
                 "reverse": reverse,
                 "offset": number(start_offset, 0),
-                "lines": item["lines"],
-                "circles": item["circles"],
+                **(
+                    {"arc": item["arc"]}
+                    if "arc" in item
+                    else {"lines": item["lines"], "circles": item["circles"]}
+                ),
             }
         )
+        if "arc" in item:
+            result["expected_mm3"] = arc_profile(item["arc"])[-1] * distance
         del drafts[sketch_id]
         return result
 
@@ -186,6 +242,8 @@ def sketches(server):
     ) -> dict[str, object]:
         """Stage a convex polygon revolved about an XY axis outside or on the boundary."""
         item = draft(sketch_id, True)
+        if "arc" in item:
+            raise ValueError("arc profile supports extrusion only")
         job = {
             "op": "revolve",
             "axis_start": axis_start.model_dump(),
