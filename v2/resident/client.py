@@ -2,62 +2,83 @@
 
 import argparse
 import json
-import re
+import time
 from pathlib import Path
 
-import channel
-from engineering import installation_id
-
-METHODS = ("nx_status", "nx_part_info", "nx_release")
+from resident.session import METHODS, Session, discover
 
 
 def ask(root, profile, method):
-    if not re.fullmatch("res[a-f0-9]{24}", profile) or method not in METHODS:
-        raise ValueError("expected a resident profile and read-only method")
-    root = Path(root)
-    if not root.is_absolute() or not root.is_dir():
-        raise ValueError("select an absolute local NX installation")
-    path = channel.state_path(profile)
-    if path.is_symlink() or path.parent.is_symlink() or path.stat().st_size > 1024:
-        raise ValueError("unexpected profile")
-    return channel.query(path, method, expected=installation_id(root))
+    return Session(root, profile).ask(method)
 
 
 def create(root, profile):
     from mcp.server.fastmcp import FastMCP
 
     server = FastMCP("nxak_resident_preview")
+    selected = Session(root, profile)
+
+    def call(method):
+        try:
+            return selected.ask(method)
+        except (OSError, EOFError, ValueError, KeyError, TypeError, RecursionError):
+            raise ValueError(
+                "Resident unavailable. Verify the profile and NX session."
+            ) from None
 
     @server.tool()
     def resident_status() -> dict[str, object]:
         """Request a live read-only heartbeat from the NX owner thread."""
-        return ask(root, profile, "nx_status")
+        return call("nx_status")
 
     @server.tool()
     def resident_part_info() -> dict[str, object]:
         """Count bodies and features. The read-only session remains open."""
-        return ask(root, profile, "nx_part_info")
+        return call("nx_part_info")
 
     @server.tool()
     def resident_release() -> dict[str, object]:
         """Revoke this read-only session. Restart manually from NX."""
-        return ask(root, profile, "nx_release")
+        return call("nx_release")
 
     return server
 
 
 def main():
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--root", required=True, type=Path)
-    parser.add_argument("--profile", required=True)
-    parser.add_argument("operation", choices=(*METHODS, "stdio"))
+    parser.add_argument("--profile")
+    parser.add_argument("--samples", type=int, choices=range(1, 21))
+    parser.add_argument("operation", choices=(*METHODS, "discover", "watch", "stdio"))
     args = parser.parse_args()
-    if args.operation == "stdio":
-        create(args.root, args.profile).run(transport="stdio")
-        return
+    if args.samples is not None and args.operation != "watch":
+        parser.error("use --samples only with watch")
+    if (args.operation == "discover") != (args.profile is None):
+        parser.error("provide --profile for every operation except discover")
     try:
-        result = ask(args.root, args.profile, args.operation)
-    except (OSError, EOFError, ValueError, KeyError, TypeError):
+        if args.operation == "discover":
+            print(json.dumps(discover(args.root)))
+            return
+        if args.operation == "stdio":
+            create(args.root, args.profile).run(transport="stdio")
+            return
+        selected = Session(args.root, args.profile)
+        if args.operation == "watch":
+            for i in range(args.samples or 3):
+                if i:
+                    time.sleep(1)
+                result = selected.ask("nx_status")
+                if result.get("result", {}).get("connected") is not True:
+                    parser.exit(2, "NX heartbeat unavailable.\n")
+                print(
+                    json.dumps(
+                        {"sample": i + 1, "connected": True, "profile": args.profile}
+                    ),
+                    flush=True,
+                )
+            return
+        result = selected.ask(args.operation)
+    except (OSError, EOFError, ValueError, KeyError, TypeError, RecursionError):
         parser.exit(
             2,
             "Resident session unavailable. Check the profile, installation and NX UI.\n",

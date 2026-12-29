@@ -8,6 +8,8 @@
 |---|---|
 | 首次安装或修复依赖 | 双击 [Start-V2.cmd](Start-V2.cmd)，参阅 [独立启动器](START.md) |
 | 只读查询、逐项确认、限定一批操作 | [前台执行配置](EXECUTION_MODES.md)，在隔离客户端中选择一种 |
+| 一次确认后连续创建 1 至 12 个实体 | [预审批次、停止与撤销](AUTHORIZED.md) |
+| 修复包装函数中的关键字绑定错误 | [本机 Python 证据与独立候选](BINDING_REPAIR.md) |
 | 保持一段时间的只读连接 | [C# 常驻原型](resident/README.md)，需要本机编译 |
 | 排查特定 NX 版本问题 | [保存诊断、反馈与回退](LOCAL_ADAPTERS.md) |
 | 让 Agent 写自己的参数化零件模板 | [插件 SDK](PLUGIN_SDK.md)，从阶梯轴示例开始 |
@@ -29,6 +31,7 @@ flowchart TD
     J["参数化插件模板"] --> H
     K["批处理计划"] --> I
     H --> L["在 NX 中人工确认"]
+    O1["绑定进程的预审批次"] --> L
     A --> M["可选常驻只读原型"]
     G --> N["当前 NX 会话"]
     M --> N
@@ -91,7 +94,7 @@ flowchart TD
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
 | 工具注册和路由 | serve.py | 32 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
-| NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
+| NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，普通任务使用 box_journal.py 或 task_journal.py，预审批次使用 authorized_journal.py |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
 
 这是自建的 NX 连接层，依赖 MCP SDK 和西门子 NXOpen。没有移植 V1 的第三方桥接器，默认不加载第三方技能或知识库。后台实验仅执行固定类型的参数化建模，暂不支持通用无人值守建模、CAM、常驻写入或完整 V1 工具兼容。

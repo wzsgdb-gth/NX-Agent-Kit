@@ -250,7 +250,7 @@ def verify_installation(data):
         load_component(engineering=True).require_installation(data["installation_id"])
 
 
-def stage(job):
+def stage(job, *, approval=None):
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -258,6 +258,17 @@ def stage(job):
     payload = {"created": time.time(), "job": job, "id": key}
     if bound_installation.get() is not None:
         payload["installation_id"] = bound_installation.get()
+    evidence = None
+    if approval is not None:
+        grant, raw = approval
+        if (
+            not re.fullmatch("[0-9a-f]{64}", grant)
+            or "installation_id" not in payload
+            or job.get("kind") != "script"
+        ):
+            raise ValueError("expected bound script approval")
+        payload["approval"] = grant
+        evidence = path.parent / "approvals" / (key + ".staged")
     encoded = json.dumps(
         payload,
         allow_nan=False,
@@ -265,14 +276,28 @@ def stage(job):
     ).encode("utf8")
     if len(encoded) > 32768:
         raise ValueError("task exceeds 32 KiB")
-    with path.open("xb") as f:
-        f.write(encoded)
+    if evidence is not None:
+        with evidence.open("x", encoding="ascii") as out:
+            json.dump(
+                {"grant": grant, "raw": raw.decode("ascii"), "task_id": key},
+                out,
+                separators=(",", ":"),
+            )
+    try:
+        with path.open("xb") as f:
+            f.write(encoded)
+    except FileExistsError:
+        if evidence is not None:
+            evidence.unlink()
+        raise
     return {
         "state": "pending_manual_review",
         "task_id": key,
         "operation": job["op"],
         "model_modified": False,
-        "journal": "task_journal.py",
+        "journal": "authorized_journal.py"
+        if evidence is not None
+        else "task_journal.py",
     }
 
 
@@ -485,6 +510,8 @@ def run(nx, session, approve, preview=None):
     if path.is_symlink() or path.stat().st_size > 32768:
         raise ValueError("invalid ticket")
     data = json.loads(path.read_text(encoding="utf8"))
+    if "approval" in data:
+        raise ValueError("use authorized_journal.py for a reviewed batch")
     verify_installation(data)
     if preview is not None and data["job"].get("op") not in PREVIEW_OPS:
         raise ValueError("use task_journal.py for this job")

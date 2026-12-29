@@ -56,6 +56,7 @@ def capabilities(session):
             checks[path] = None
     return {
         "installation_id": ident,
+        "session_pid": os.getpid(),
         "version_env": next(
             (
                 v

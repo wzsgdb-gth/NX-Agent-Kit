@@ -20,7 +20,9 @@ namespace Nxak.Resident
                     {
                         if (Thread.CurrentThread.ManagedThreadId != mainThread)
                             throw new InvalidOperationException();
-                        return method == "nx_status" ? "{\"connected\":true}" : "{\"body_count\":7}";
+                        return method == "nx_status"
+                            ? "{\"connected\":true,\"work_part\":true,\"work_part_tag\":\"42\",\"session_pid\":"
+                                + Process.GetCurrentProcess().Id + "}" : "{\"body_count\":7}";
                     });
                     Thread.Sleep(10);
                 }

@@ -1,5 +1,6 @@
 // Standalone .NET Framework transport. No NXOpen calls from the socket thread.
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Net;
@@ -21,6 +22,8 @@ namespace Nxak.Resident
         private readonly byte[] key = RandomBytes();
         private readonly object gate = new object();
         private readonly Stopwatch grant = Stopwatch.StartNew();
+        private readonly HashSet<string> seen = new HashSet<string>();
+        private readonly Timer expiry;
         private volatile bool closed;
         private Pending pending;
         private readonly string file;
@@ -54,7 +57,8 @@ namespace Nxak.Resident
             string installation;
             using (var sha = SHA256.Create())
                 installation = Hex(sha.ComputeHash(Encoding.UTF8.GetBytes(normalized))).Substring(0, 16);
-            Profile = "res" + Hex(RandomBytes()).Substring(0, 24);
+            using (var sha = SHA256.Create())
+                Profile = "res" + Hex(sha.ComputeHash(key)).Substring(0, 24);
             string directory = Path.Combine(home, ".nxak-v2");
             if ((Directory.CreateDirectory(directory).Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Redirected state directory");
@@ -64,7 +68,8 @@ namespace Nxak.Resident
             {
                 listener.Start(3);
                 int port = ((IPEndPoint)listener.LocalEndpoint).Port;
-                string record = "{\"port\":" + port + ",\"secret\":\"" + Hex(key)
+                string record = "{\"protocol\":2,\"pid\":" + Process.GetCurrentProcess().Id
+                    + ",\"port\":" + port + ",\"secret\":\"" + Hex(key)
                     + "\",\"installation_id\":\"" + installation + "\"}";
                 var acl = new FileSecurity();
                 acl.SetAccessRuleProtection(true, false);
@@ -78,10 +83,12 @@ namespace Nxak.Resident
                     byte[] raw = Encoding.UTF8.GetBytes(record);
                     stream.Write(raw, 0, raw.Length);
                 }
+                expiry = new Timer(delegate(object unused) { Dispose(); }, null, 900000, Timeout.Infinite);
                 new Thread(Listen) { IsBackground = true }.Start();
             }
             catch
             {
+                if (expiry != null) expiry.Dispose();
                 listener.Stop();
                 if (created) File.Delete(file);
                 throw;
@@ -188,9 +195,14 @@ namespace Nxak.Resident
                 @"\A\{""id"":""([a-f0-9]{32})"",""method"":""([a-z_]{1,64})""\}\z");
             if (!input.Success) return;
             string id = input.Groups[1].Value, method = input.Groups[2].Value;
+            if (closed || grant.Elapsed.TotalMinutes >= 15) return;
+            // One authenticated request ID can be dispatched only once per grant.
+            // The socket loop is serial. Keep a bounded set until this grant ends.
+            if (seen.Count >= 16384) { Dispose(); return; }
+            if (!seen.Add(id)) return;
             bool release = method == "nx_release";
             string result = release ? "{\"release_requested\":true,\"model_modified\":false}" : Dispatch(method);
-            string reply = "{\"id\":\"" + id + "\"," + (result == null
+            string reply = "{\"profile\":\"" + Profile + "\",\"id\":\"" + id + "\"," + (result == null
                 ? "\"error\":\"UnavailableOrDenied\"" : "\"result\":" + result) + "}";
             byte[] body = Encoding.UTF8.GetBytes(reply);
             byte[] signature = Mac("reply", nonce, id, body);
@@ -212,6 +224,7 @@ namespace Nxak.Resident
                 closed = true;
                 if (pending != null) pending.Answer.TrySetResult(null);
                 pending = null;
+                if (expiry != null) expiry.Dispose();
                 listener.Stop();
                 try { File.Delete(file); }
                 catch (IOException) { }

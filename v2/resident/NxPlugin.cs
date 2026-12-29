@@ -51,8 +51,15 @@ public class NxakReadOnly
     private static string Inspect(string method)
     {
         Part part = Session.GetSession().Parts.Work;
+        if (method == "nx_status")
+        {
+            string tag = part == null ? "null" : "\"" + Convert.ToUInt64(part.Tag)
+                .ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"";
+            int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
+            return "{\"connected\":true,\"work_part\":" + (part == null ? "false" : "true")
+                + ",\"work_part_tag\":" + tag + ",\"session_pid\":" + pid + "}";
+        }
         if (part == null) return "{\"connected\":true,\"work_part\":false}";
-        if (method == "nx_status") return "{\"connected\":true,\"work_part\":true}";
         int bodies = 0, features = 0;
         foreach (var body in part.Bodies) if (++bodies > 10000) throw new InvalidOperationException();
         foreach (var feature in part.Features) if (++features > 10000) throw new InvalidOperationException();
