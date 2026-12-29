@@ -2,12 +2,37 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'v2/independent-core']
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  v2-offline:
+    name: V2 offline tests (Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: v2/requirements.txt
+      - name: Install V2 dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Run V2 suite without NX
+        run: python -m unittest discover -s tests -v
+
   test-and-docs:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
