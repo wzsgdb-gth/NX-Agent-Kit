@@ -1,4 +1,4 @@
-"""Optional isolated block task, launched only from an explicitly configured root."""
+"""Optional isolated solid task, launched only from an explicitly configured root."""
 
 import json
 import os
@@ -8,8 +8,9 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Literal
 
-from box_journal import dimensions
+import background_shapes as shapes
 
 
 def folder(key):
@@ -32,29 +33,50 @@ def runner(root):
     return exe
 
 
+def artifact(path, filename):
+    out = path / filename
+    if (
+        out.is_symlink()
+        or not out.is_file()
+        or not out.stat().st_size
+        or out.stat().st_nlink != 1
+    ):
+        raise ValueError("missing or unsafe artifact")
+
+
 def status(key, details=False):
     path = folder(key)
     source = path / "status.json"
     if source.is_symlink() or not source.is_file():
         raise ValueError("unknown task")
-    record = json.loads(source.read_text(encoding="utf8"))
+    record = shapes.read_json(source)
     state = record["state"]
     if state not in ("queued", "running", "failed", "completed", "interrupted"):
         raise ValueError("unknown state")
     if state in ("queued", "running") and time.time() - record["time"] > 660:
         state = "unknown"
     result = {"task_id": key, "state": state}
+    if state in ("failed", "interrupted") and record.get("stage") in (
+        "launch",
+        "request",
+        "runner",
+        "receipt",
+    ):
+        result["stage"] = record["stage"]
     if details and state == "completed":
-        artifact = path / "block.prt"
-        if (
-            not artifact.is_file()
-            or artifact.is_symlink()
-            or not artifact.stat().st_size
-        ):
-            raise ValueError("missing artifact")
+        shape = record.get("shape", "box")
+        params = record["dimensions_mm"]
+        request = params if shape == "box" else {"shape": shape, "params": params}
+        job, _, expected = shapes.recipe(request)
+        filename = "model.prt" if job else "block.prt"
+        artifact(path, filename)
+        if job:
+            shapes.verify_volume(record["volume_mm3"], expected)
+            result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
         result.update(
-            relative_path="jobs/" + key + "/block.prt",
-            dimensions_mm=record["dimensions_mm"],
+            shape=shape,
+            relative_path="jobs/" + key + "/" + filename,
+            dimensions_mm=params,
         )
     return result
 
@@ -66,20 +88,28 @@ def write(path, state, **kwargs):
     tmp.replace(path / "status.json")
 
 
-def worker(root, key):
+def worker(root, key, expected_digest=None):
     path = folder(key)
     with (path / "started").open("x"):
         pass
     write(path, "running")
+    stage = "request"
     try:
         exe = runner(root)
+        if expected_digest is not None:
+            submitted = shapes.read_json(path / "request.json")
+            shapes.recipe(submitted)
+            if shapes.digest(submitted) != expected_digest:
+                raise ValueError("request changed")
         job = Path(__file__).resolve().with_name("background_journal.py")
         env = {
             **os.environ,
             "NXAK_BLOCK_JOB": key,
+            "NXAK_REQUEST_DIGEST": expected_digest or "",
             "UGII_BASE_DIR": str(exe.parent.parent),
             "UGII_ROOT_DIR": str(exe.parent.parent / "UGII") + os.sep,
         }
+        stage = "runner"
         subprocess.run(
             [str(exe), str(job)],
             cwd=path,
@@ -90,36 +120,76 @@ def worker(root, key):
             timeout=600,
             check=True,
         )
-        data = json.loads((path / "request.json").read_text(encoding="utf8"))
-        dimensions(data)
-        if (
-            not (path / "block.prt").stat().st_size
-            or json.loads((path / "saved.json").read_text(encoding="utf8")) != data
-        ):
-            raise ValueError("no completed block")
+        stage = "receipt"
+        data = shapes.read_json(path / "request.json")
+        if expected_digest is not None and shapes.digest(data) != expected_digest:
+            raise ValueError("request changed")
+        plan, _, volume = shapes.recipe(data)
+        receipt = shapes.read_json(path / "saved.json")
+        if shapes.digest(receipt["request"]) != shapes.digest(data):
+            raise ValueError("receipt mismatch")
+        artifact(path, "model.prt" if plan else "block.prt")
+        if plan:
+            shapes.verify_volume(receipt["volume_mm3"], volume)
+            details = {
+                "shape": data["shape"],
+                "dimensions_mm": data["params"],
+                "volume_mm3": receipt["volume_mm3"],
+            }
+        else:
+            details = {"shape": "box", "dimensions_mm": data}
     except subprocess.TimeoutExpired:
-        write(path, "interrupted")
-    except (ValueError, TypeError, OSError, subprocess.SubprocessError):
-        write(path, "failed")
+        write(path, "interrupted", stage=stage)
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        RecursionError,
+        OverflowError,
+        OSError,
+        subprocess.SubprocessError,
+    ):
+        write(path, "failed", stage=stage)
     else:
-        write(path, "completed", dimensions_mm=data)
+        write(path, "completed", **details)
 
 
 def register(server, root):
+    from pydantic import StrictFloat
+
     @server.tool()
     def nx_background_submit(
-        length: float = 40, width: float = 30, height: float = 20
+        length: StrictFloat | None = None,
+        width: StrictFloat | None = None,
+        height: StrictFloat | None = None,
+        shape: Literal[
+            "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley", "flange"
+        ] = "box",
+        params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Start one fixed block Journal in a separate Windows NX session, using a license."""
-        request = {"l": length, "w": width, "h": height}
-        dimensions(request)
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin."""
+        if shape == "box":
+            if params is not None:
+                raise ValueError("box uses length, width and height")
+            request = {
+                "l": 40 if length is None else length,
+                "w": 30 if width is None else width,
+                "h": 20 if height is None else height,
+            }
+        else:
+            if any(v is not None for v in (length, width, height)):
+                raise ValueError("non-box shapes use params only")
+            request = {"shape": shape, "params": params}
+        shapes.recipe(request)
+        digest = shapes.digest(request)
         runner(root)
         if sys.platform != "win32":
             raise RuntimeError("Windows runner required")
         key = secrets.token_hex(16)
         path = folder(key)
         path.mkdir(parents=True, mode=0o700)
-        (path / "request.json").write_text(json.dumps(request), encoding="utf8")
+        with (path / "request.json").open("x", encoding="utf8") as f:
+            json.dump(request, f, allow_nan=False)
         write(path, "queued")
         try:
             subprocess.Popen(
@@ -129,6 +199,7 @@ def register(server, root):
                     str(Path(__file__).resolve()),
                     str(Path(root).resolve()),
                     key,
+                    digest,
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -136,20 +207,20 @@ def register(server, root):
                 creationflags=subprocess.CREATE_NO_WINDOW,
             )
         except OSError:
-            write(path, "failed")
+            write(path, "failed", stage="launch")
             raise
         return {"task_id": key, "state": "queued"}
 
     @server.tool()
     def nx_background_status(task_id: str) -> dict[str, object]:
-        """Read isolated block job status. Never retry an uncertain job automatically."""
+        """Read isolated model job status. Never retry an uncertain job automatically."""
         return status(task_id)
 
     @server.tool()
     def nx_background_result(task_id: str) -> dict[str, object]:
-        """Return the completed local block artifact relative to .nxak-v2."""
+        """Return the completed local model artifact relative to .nxak-v2."""
         return status(task_id, True)
 
 
 if __name__ == "__main__":
-    worker(sys.argv[1], sys.argv[2])
+    worker(sys.argv[1], sys.argv[2], sys.argv[3])

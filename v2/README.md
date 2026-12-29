@@ -33,7 +33,7 @@
 | direct | 6 | 基准平面、平面修剪、移动面、删除实体和修补面 |
 | motion | 5 | 仅本地开链正运动学计算，不操作 NX Motion |
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
-| background | 3 | 单个长方体后台任务提交、状态与结果 |
+| background | 3 | 8 类单件后台建模、状态与结果 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
 | guide | 2 | 本地调用示例和错误排查建议 |
 | scripts | 4 | 受限建模指令与任务回执 |
@@ -58,7 +58,7 @@
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
 
-这是自建的 NX 连接层，依赖 MCP SDK 和西门子 NXOpen。没有移植 V1 的第三方桥接器，默认不加载第三方技能或知识库。仅固定长方体提供后台实验，暂不支持通用无人值守建模、CAM、常驻写入或完整 V1 工具兼容。
+这是自建的 NX 连接层，依赖 MCP SDK 和西门子 NXOpen。没有移植 V1 的第三方桥接器，默认不加载第三方技能或知识库。后台实验仅执行固定类型的参数化建模，暂不支持通用无人值守建模、CAM、常驻写入或完整 V1 工具兼容。
 
 ## 准备与离线测试
 
@@ -74,7 +74,7 @@ py -3.12 -m venv .venv
 
 测试会启动真实 MCP 子进程和本机 TCP 连接。文档与 NX 会话均为模拟数据。测试日志中的零件统计不能当作实机结果。NX 内部十个文件仅做了 Python 3.7 语法检查，实际解释器和 NXOpen 绑定仍需核对。
 
-V2 分支推送及面向 main 的拉取请求会运行独立的 Windows 离线测试。合入主线前请逐项填写 [NX 1872 实机验收单](NX1872_ACCEPTANCE.md)。只读窗口内可接收多个短连接。前台建模按任务确认，批量创建可整批确认。后台实验仅支持长方体。
+V2 分支推送及面向 main 的拉取请求会运行独立的 Windows 离线测试。合入主线前请逐项填写 [NX 1872 实机验收单](NX1872_ACCEPTANCE.md)。只读窗口内可接收多个短连接。前台建模按任务确认，批量创建可整批确认。后台几何实验见 [后台建模](BACKGROUND.md)。
 
 ## P4 本机适配
 
@@ -312,7 +312,7 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 - 草稿示例。用 nx_sketch_rectangle 建 40 × 30 mm 矩形，将 sketch_id 作为 sketch 传给 nx_sketch_add_dimension，指定 kind=horizontal、ref1=0、value=80。用 nx_sketch_status 查顶点，给第 2 号边指定 40 应报冲突并保持宽度 80。nx_sketch_solve 重算闭合凸轮廓，nx_sketch_add_constraint 支持水平或垂直。线段和内圆分别从 0 编号，内圆尺寸用 diameter。约束仅在进程内有效，不生成 NX 原生约束或自由度报告。
 - direct 通过 nx_datum_plane 准备基准平面。执行后用 nx_list_planes 读取最多 32 个平面。nx_trim 仅支持用一个基准平面修剪单个实体，使用 nx_measure 快照，务必在副本核对保留侧。nx_move_face 使用 nx_list_faces 的快照和 1 至 16 个面标签进行平移。
 - assembly 的 nx_tree 最多返回 60 个组件，深度上限 12。nx_list_attributes 列出至多 30 个工作部件标量字符串属性，nx_set_attribute 需要对应快照。注意组件名称和属性可能含敏感数据。nx_motion_status 和 nx_motion_preflight 仅检查运动对象集合，不创建机构或求解运动。direct 和 assembly 的写任务均需在 NX 内播放 task_journal.py 并确认。
-- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，仅在空会话新建一个毫米长方体。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。结果保存在用户主目录 .nxak-v2/jobs/任务号/block.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
+- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，在空会话创建一个毫米制实体。支持长方体、球、圆柱、圆锥、阶梯轴、套筒、简化带轮和简化法兰。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。用户主目录下 .nxak-v2/jobs/任务号 中的长方体保存为 block.prt，其他形状为 model.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
 
 ## 第七批兼容入口
 
