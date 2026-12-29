@@ -1,3 +1,4 @@
+import gc
 import json
 import os
 import queue
@@ -138,6 +139,9 @@ class ManagerTests(TestCase):
             if os.name == "nt":
                 raise
             self.skipTest("Tk unavailable")
+        # LIFO: destroy the window, then collect Tk cycles on the GUI thread
+        # before the next test can trigger collection on a worker.
+        self.addCleanup(gc.collect)
         self.addCleanup(window.destroy)
         window.withdraw()
         app = manager.Manager(window, auto_scan=False)
