@@ -27,7 +27,7 @@ class Core(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.home = Path(tmp.name)
+        self.home = Path(tmp.name).resolve(strict=True)
         self.live = self.home / ".nxak-v2/live-default.json"
         self.root = self.home / "测试 NX"
         self.xml = self.root / "NXBIN/Managed/NXOpen.xml"
