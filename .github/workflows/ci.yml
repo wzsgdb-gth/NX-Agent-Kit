@@ -29,15 +29,27 @@ jobs:
         shell: pwsh
         run: |
           @'
-          import pathlib, re
+          import hashlib, json, pathlib, re
+          from urllib.parse import urlsplit
 
           root = pathlib.Path('.')
+          # Upstream snapshots deliberately omit scripts, examples and templates.
+          skills = root / 'resources' / 'skills'
+          snapshots = {}
+          for entry in json.loads((skills / 'manifest.json').read_text(encoding='utf-8')):
+              owner = urlsplit(entry['upstream']).path.split('/')[1]
+              base = (skills / owner).resolve()
+              for name, digest in entry['sha256'].items():
+                  snapshots[(base / name).resolve()] = (base, digest)
+
           errors = []
           checked = 0
           for md in sorted(root.rglob('*.md')):
               if any(part.startswith('.') and part not in {'.github', '.agents'} for part in md.parts):
                   continue
               text = md.read_text(encoding='utf-8', errors='replace')
+              base, digest = snapshots.get(md.resolve(), (None, None))
+              original = base and hashlib.sha256(text.encode('utf-8')).hexdigest() == digest
               for m in re.finditer(r'\[[^\]]+\]\(([^)]+)\)', text):
                   target = m.group(1).strip()
                   if not target or target.startswith(('http://', 'https://', 'mailto:', '#')):
@@ -48,6 +60,9 @@ jobs:
                   checked += 1
                   resolved = (md.parent / path_part).resolve()
                   if not resolved.exists():
+                      if original and resolved.is_relative_to(base) and resolved not in snapshots:
+                          print(f'Upstream only: {md} -> {target}')
+                          continue
                       errors.append(f'{md}: missing target {target}')
               for m in re.finditer(r'src="([^"]+)"', text):
                   target = m.group(1).strip()
