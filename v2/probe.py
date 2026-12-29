@@ -23,6 +23,7 @@ async def check(client, path, wait=90):
         if time.monotonic() >= deadline:
             raise TimeoutError("没有检测到新会话，请核对用户目录和 Journal 启动结果")
         await asyncio.sleep(0.1)
+    result = {"status": "no_work_part"}
     for name in ("nx_status", "nx_part_info"):
         reply = await client.call_tool(name, {})
         data = reply.structuredContent
@@ -37,8 +38,14 @@ async def check(client, path, wait=90):
             for field in ("body_count", "feature_count"):
                 if type(data.get(field)) is not int or data[field] < 0:
                     raise RuntimeError("零件统计无效")
+            result = {
+                "status": "review",
+                "body_count": data["body_count"],
+                "feature_count": data["feature_count"],
+            }
             print("几何体数量", data["body_count"], "特征数量", data["feature_count"])
         print(name, "通过" if data["work_part"] else "已连接，当前没有工作零件")
+    return result
 
 
 async def main():

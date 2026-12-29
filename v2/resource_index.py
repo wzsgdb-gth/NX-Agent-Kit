@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+from itertools import islice
 from pathlib import Path
 
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,79}")
@@ -86,9 +87,9 @@ class Library:
         package = matches[0]
         raw = self.meta(path)
         expected = package["sha256"][relative]
-        if not any(
-            hashlib.sha256(data).hexdigest() == expected
-            for data in (raw, raw.replace(b"\r\n", b"\n"))
+        if hashlib.sha256(raw).hexdigest() != expected and (
+            b"\r\n" not in raw
+            or hashlib.sha256(raw.replace(b"\r\n", b"\n")).hexdigest() != expected
         ):
             raise ValueError(
                 "snapshot changed; keep custom copies in .local/extensions"
@@ -184,11 +185,12 @@ class Library:
             info["path"] = "resources/skills/" + path
             if offset is None and not reference:
                 base = prefix.split("/", 1)[1]
-                info["references"] = [
+                references = (
                     k[len(base) :]
                     for k in package["sha256"]
                     if k.startswith(base + "references/") and k.endswith(".md")
-                ][:32]
+                )
+                info["references"] = list(islice(references, 32))
         elif kind == "local":
             row = self.notes()[key]
             info.update(
@@ -200,10 +202,11 @@ class Library:
         else:
             raise ValueError("choose a skill, record or local note")
         if offset is None:
+            headings = re.finditer(r"^#{1,4} .{1,90}", text, re.MULTILINE)
             info["outline"] = [
                 {"offset": m.start(), "heading": m.group()[:90]}
-                for m in re.finditer(r"^#{1,4} .+", text, re.MULTILINE)
-            ][:10]
+                for m in islice(headings, 10)
+            ]
             info["revision"] = hashlib.sha256(text.encode()).hexdigest()
             info["characters"] = len(text)
         else:
