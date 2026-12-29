@@ -13,7 +13,7 @@
 [![Verified NX 1872](https://img.shields.io/badge/Verified-NX%201872-009999)](docs/RELEASE.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
 
-[English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [实测状态](#当前实测状态) · [贡献适配](CONTRIBUTING.md)
+[English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [外部扩展与本机改编](#外部扩展与本机改编) · [实测状态](#当前实测状态) · [贡献适配](CONTRIBUTING.md)
 
 </div>
 
@@ -177,6 +177,46 @@ flowchart TD
 ### 本地经验复用（Journal 学习）
 
 使用 `agent.py doctor` 检查环境，`learn` 静态分析录制的 Python Journal，`history` 查询任务历史，`export-adapter` 导出适配器候选；`nx_api` 同时提供 `dev_api_detail`、`dev_api_related`、`dev_api_examples`、`dev_api_errors` 辅助排错。录制内容不会自动执行，详见 [Journal 学习指南](docs/LEARNING.md)。
+
+## 外部扩展与本机改编
+
+按需选择一个项目，打开链接查看上游配置说明，或把仓库地址填入下方提示词交给本机 Agent。**以下项目均为可选资源，未随仓安装，尚未验证与本项目的兼容性。**
+
+### 机械工程 Skills
+
+| 项目 | 可借鉴的内容 |
+|---|---|
+| [GB-Mechanical-Skills](https://github.com/TKSBG/GB-Mechanical-Skills) | 国标查阅指引、尺寸漏标检查、公差配合与首件检验 |
+| [Mechanical Design Skills](https://github.com/Annndy9527/mechanical-design-skills) | NX 原生特征、装配约束与改参验证 |
+| [NX Mechanical Engineering Skills](https://github.com/Tong-cloud3/nx-mechanical-engineering-skills) | NX 12 的 CAM 刀轨与 CAE 排错经验，需按本机版本复核 |
+| [NX Skills](https://github.com/lyq5123/nx-skills) | NX 2406 参数化 Journal 与几何验证流程 |
+| [BaratiLab Mechanical Engineering Skills](https://github.com/BaratiLab/mechanical-engineering-skills) | 计算设计、晶格结构与增材制造 |
+
+### MCP 服务与辅助工具
+
+| 项目 | 用途与依赖 |
+|---|---|
+| [DimSift](https://github.com/TKSBG/DimSift) | MCP 计算公差与尺寸链，PDF 审图另用 CLI 或 Python API |
+| [Cadproof](https://github.com/aishasalim/cadproof) | 回读 STEP，复核板件孔数、孔径和孔位 |
+| [PartSpec MCP](https://github.com/rrrrrremy/partspec-mcp) | 在线检索标准件与 STEP 模型，逐件核对模型许可 |
+| [ZWCAD Mechanical MCP](https://github.com/TKSBG/zwcad-mechanical-mcp) | 只读检查中望机械版导出的 DXF 标注 |
+| [FreeCAD MCP](https://github.com/neka-nat/freecad-mcp) | 连接本机 FreeCAD，需另配 FreeCAD 端组件 |
+| [EngGate](https://github.com/TKSBG/EngGate) | Windows x64 下按需启动本地 stdio MCP 服务 |
+
+### 复制给本机 Agent 的改编提示词
+
+~~~text
+请在我的电脑上为 NX-Agent-Kit 适配一个外部项目。
+仓库地址：[粘贴上方一个 GitHub 链接]
+目标功能：[例如检查轴套工程图是否遗漏孔位尺寸]
+
+先读 NX-Agent-Kit 的 AGENTS.md 和 docs/EXTERNAL-SKILLS.md，检查本机 NX 版本、Python 和 Agent 配置。
+只下载我指定的项目到独立本地目录。记录来源和提交号，核对许可、依赖与脚本，保留署名及许可声明。
+如果是 Skill，只改编目标功能需要的内容。涉及 NX 操作时，查本机 NXOpen 文档并验证实际接口。
+如果是 MCP，按上游说明隔离安装，备份后合并客户端配置，保留已有服务。涉及外传数据、付费或提权时先问我。
+不要修改 NX 安装目录、原始项目代码或生产零件，不要推送到远程仓库。
+用样例或测试副本验证目标功能，列出实际结果、未验证项、使用示例和撤销步骤。遇到不兼容请说明原因。
+~~~
 
 <details>
 <summary>可选外部资源：机械读图、国标制图、ISO 公差与标准件（7 项外部项目，未随仓安装）</summary>
