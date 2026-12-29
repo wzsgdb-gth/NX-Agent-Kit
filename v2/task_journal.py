@@ -605,6 +605,11 @@ def main(preview=None):
         if job["op"] == "engineering":
             heading = f"{session.Parts.Work.Leaf}: {job['kind']}"
             details = [f"{k}: {v}" for k, v in job["params"].items()]
+            if job["kind"] in ("delete_body", "delete_face"):
+                details.insert(
+                    0,
+                    "DELETE selected geometry. Verify tags on a test copy before continuing.",
+                )
         elif job["op"] == "production":
             m = load_component(production=True)
             k = job["kind"]
@@ -637,7 +642,7 @@ def main(preview=None):
                 details.append(
                     str(load_component(workshop=True).step_path(job["params"]["path"]))
                 )
-            if job["kind"] in ("dimension", "sheet", "radial", "refresh"):
+            if job["kind"] in ("dimension", "sheet", "radial", "refresh", "project"):
                 from NXOpen import Annotations, Drawings
 
                 if not Annotations or not Drawings:

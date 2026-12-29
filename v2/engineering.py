@@ -22,6 +22,9 @@ def capabilities(session):
         "Features.CreateBlockFeatureBuilder",
         "Features.CreateExtrudeBuilder",
         "Features.CreateMoveFaceBuilder",
+        "Features.CreateDeleteBodyBuilder",
+        "Features.CreateDeleteFaceBuilder",
+        "DraftingViews.CreateProjectedViewBuilder",
         "Features.CreateDatumPlaneBuilder",
         "Sketches.CreateNewSketchInPlaceBuilder",
         "ComponentAssembly",
@@ -158,6 +161,8 @@ def validate(ops, job):
     k, p = job["kind"], job["params"]
     fields = {
         "datum": "origin normal",
+        "delete_body": "target",
+        "delete_face": "target faces",
         "attribute": "name value",
         "move": "target faces start end",
         "trim": "target tool keep",
@@ -183,6 +188,8 @@ def validate(ops, job):
             raise ValueError("invalid attribute")
         return
     ops.tag(p["target"])
+    if k == "delete_body":
+        return
     if k == "trim":
         ops.tag(p["tool"])
         if p["keep"] not in ("front", "back"):
@@ -194,6 +201,10 @@ def validate(ops, job):
             or len(set(map(ops.tag, p["faces"]))) != len(p["faces"])
         ):
             raise ValueError("select 1..16 distinct face tags")
+        if k == "delete_face":
+            if len(p["faces"]) > 8:
+                raise ValueError("at most eight faces")
+            return
         if (
             sum(
                 (a - b) ** 2
@@ -223,8 +234,14 @@ def check(ops, nx, session, job):
         bodies = ops.bodies(part)
         digest = ops.snapshot(part, nx.UF.UFSession.GetUFSession(), bodies)
         target = bodies[p["target"]]
-        if k == "move":
-            if not set(p["faces"]) <= {str(f.Tag) for f in target.GetFaces()}:
+        if k == "delete_body":
+            if len(bodies) < 2:
+                raise ValueError("cannot remove the last solid")
+        elif k in ("move", "delete_face"):
+            tags = {str(f.Tag) for f in target.GetFaces()}
+            if k == "delete_face" and len(p["faces"]) >= len(tags):
+                raise ValueError("cannot remove all faces")
+            if not set(p["faces"]) <= tags:
                 raise ValueError("foreign face")
         else:
             planes = read(nx, session, "nx_list_planes")["planes"]
@@ -264,6 +281,9 @@ def apply(ops, nx, session, job):
     uf = nx.UF.UFSession.GetUFSession()
     before = ops.bodies(part)
     body = before[p["target"]]
+    if k in ("delete_body", "delete_face"):
+        remove(ops, nx, part, uf, before, body, job)
+        return
     old = ops.measure(uf, body)["volume_mm3"]
     if k == "trim":
         uf.Modeling.TrimBody(body.Tag, int(p["tool"]), int(p["keep"] == "front"))
@@ -289,3 +309,40 @@ def apply(ops, nx, session, job):
         raise RuntimeError("trim did not reduce volume")
     if k == "move" and ops.snapshot(part, uf, after) == job["snapshot"]:
         raise RuntimeError("no detectable change")
+
+
+def remove(ops, nx, part, uf, before, body, job):
+    p = job["params"]
+    rest = {key: value for key, value in before.items() if key != p["target"]}
+    unchanged = ops.snapshot(part, uf, rest)
+    sheets = {str(b.Tag) for b in part.Bodies if b.IsSheetBody}
+    deleting_body = job["kind"] == "delete_body"
+    if deleting_body:
+        rule = part.ScRuleFactory.CreateRuleBodyDumb([body])
+        builder = part.Features.CreateDeleteBodyBuilder(nx.Features.Feature.Null)
+    else:
+        selected = [f for f in body.GetFaces() if str(f.Tag) in p["faces"]]
+        rule = part.ScRuleFactory.CreateRuleFaceDumb(selected)
+        builder = part.Features.CreateDeleteFaceBuilder(nx.Features.Feature.Null)
+    try:
+        if deleting_body:
+            builder.BodyCollector.ReplaceRules([rule], False)
+        else:
+            builder.Heal = True
+            builder.FaceCollector.ReplaceRules([rule], False)
+        builder.CommitFeature()
+    finally:
+        builder.Destroy()
+    after = ops.bodies(part)
+    expected = rest if deleting_body else before
+    if set(after) != set(expected) or sheets != {
+        str(b.Tag) for b in part.Bodies if b.IsSheetBody
+    }:
+        raise RuntimeError("unexpected bodies after deletion")
+    if ops.snapshot(part, uf, {key: after[key] for key in rest}) != unchanged:
+        raise RuntimeError("another solid changed")
+    if not deleting_body:
+        faces = {str(f.Tag) for f in after[p["target"]].GetFaces()}
+        if not faces or faces.intersection(p["faces"]):
+            raise RuntimeError("face deletion not confirmed")
+        ops.measure(uf, after[p["target"]])

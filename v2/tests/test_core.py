@@ -580,7 +580,7 @@ class Core(unittest.TestCase):
                     "nx_set_param",
                     {"feature": "123", "values": {"p1": 5}, "snapshot": "b" * 64},
                 ),
-                ("drafting", 7, "nx_create_drawing_sheet", {}),
+                ("drafting", 8, "nx_create_drawing_sheet", {}),
             ]
             for role, count, tool, args in cases:
                 async with self.client(role) as client:
@@ -961,5 +961,62 @@ class Core(unittest.TestCase):
                 finally:
                     stop.set()
                     worker.join(2)
+
+        asyncio.run(run())
+
+    def test_motion_local(self):
+        async def run():
+            async with self.client("motion") as client:
+
+                async def call(operation, **kw):
+                    result = await client.call_tool("nx_motion_" + operation, kw)
+                    self.assertFalse(result.isError, result.content)
+                    return result.structuredContent
+
+                key = (await call("setup"))["study"]
+                await call("link", study=key, name="base", bodies=["1"], fixed=True)
+                await call("link", study=key, name="piston", bodies=["2"])
+                await call(
+                    "joint",
+                    study=key,
+                    joint_type="prismatic",
+                    link1="base",
+                    link2="piston",
+                    origin=[0, 0, 0],
+                    axis=[0, 0, 1],
+                )
+                await call("driver", study=key, joint="piston", value=10)
+                result = await call(
+                    "solve",
+                    study=key,
+                    link="piston",
+                    point=[0, 0, 1],
+                    duration_s=2,
+                    steps=2,
+                )
+                self.assertEqual(result["samples"][-1]["xyz_mm"], [0, 0, 21])
+                self.assertFalse(result["nx_executed"])
+                self.assertFalse(self.live.exists())
+
+        asyncio.run(run())
+
+    def test_delete_requests(self):
+        async def run():
+            async with self.client("direct") as client:
+                args = {"snapshot": "a" * 64, "body_tags": ["1", "2"]}
+                self.assertTrue(
+                    (await client.call_tool("nx_delete_body", args)).isError
+                )
+                args = {"snapshot": "a" * 64, "body_id": "1", "face_tags": ["2"]}
+                self.assertTrue(
+                    (
+                        await client.call_tool(
+                            "nx_delete_face", {**args, "heal": False}
+                        )
+                    ).isError
+                )
+                self.assertFalse(
+                    (await client.call_tool("nx_delete_face", args)).isError
+                )
 
         asyncio.run(run())

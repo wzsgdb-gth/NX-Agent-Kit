@@ -97,3 +97,22 @@ def register(server, role, read, root):
                 },
                 snapshot,
             )
+
+        @server.tool()
+        def nx_delete_body(body_tags: list[str], snapshot: str) -> dict[str, object]:
+            """Stage deletion of ONE solid, leaving at least one. Use nx_measure. Manual NX confirmation required."""
+            if len(body_tags) != 1:
+                raise ValueError("select exactly one solid")
+            return submit("delete_body", {"target": body_tags[0]}, snapshot)
+
+        @server.tool()
+        def nx_delete_face(
+            body_id: str,
+            face_tags: list[str],
+            snapshot: str,
+            heal: Literal[True] = True,
+        ) -> dict[str, object]:
+            """Stage removal with healing of 1..8 faces from one solid. Use nx_list_faces. Manual review."""
+            return submit(
+                "delete_face", {"target": body_id, "faces": face_tags}, snapshot
+            )

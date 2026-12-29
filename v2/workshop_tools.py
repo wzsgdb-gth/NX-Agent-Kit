@@ -300,3 +300,14 @@ def drafting(server, read):
             },
             snapshot,
         )
+
+    @server.tool()
+    def nx_create_projected_view(
+        sheet_id: str, parent_view_id: str, x: float, y: float, snapshot: str
+    ) -> dict[str, object]:
+        """Stage a projected view on the current metric sheet. Supply nx_list_drafting_views snapshot and placement in mm."""
+        return submit(
+            "project",
+            {"sheet": sheet_id, "view": parent_view_id, "x": x, "y": y},
+            snapshot,
+        )

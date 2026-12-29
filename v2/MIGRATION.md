@@ -40,7 +40,7 @@
 | `nx_fit_view` | 会话 | 无 | display · 确认后适合窗口 |
 | `nx_release` | 会话 | 无 | session · 结束只读监听 |
 | `nx_create_drawing_sheet` | 工程图 | name, size, projection, scale, model_view | drafting · 实验性 A3/A4 横向图纸及基本视图 |
-| `nx_create_projected_view` | 工程图 | x, y, parent_view_id, name | 待迁移 |
+| `nx_create_projected_view` | 工程图 | x, y, parent_view_id, name | drafting · 当前图纸，模拟 |
 | `nx_list_drawing_sheets` | 工程图 | 无 | inspect · 模拟，最多 50 项 |
 | `nx_list_drafting_views` | 工程图 | 无 | drafting · 当前图纸前 50 个视图 |
 | `nx_list_dimensions` | 工程图 | 无 | drafting · 前 50 个尺寸名与计算值，无公差 |
@@ -69,11 +69,11 @@
 | `nx_check_body` | 模型检查 | body_id, expected_volume, tolerance | geometry · 体积绝对偏差，无质量 |
 | `nx_select_topology` | 模型检查 | body_id, kind, axis, position, tolerance, length, surface_kind, direction | analysis · 按包围盒中心坐标和边长筛选 |
 | `nx_set_color` | 显示 | color, body_id, all_bodies, all_faces | display · 单实体及全部面，要求 snapshot |
-| `nx_motion_setup` | 运动仿真 | 无 | 待迁移 |
-| `nx_motion_link` | 运动仿真 | bodies, fixed, name, all_bodies | 待迁移 |
-| `nx_motion_joint` | 运动仿真 | joint_type, link1, link2, origin, axis | 待迁移 |
-| `nx_motion_driver` | 运动仿真 | joint, value, name | 待迁移 |
-| `nx_motion_solve` | 运动仿真 | steps, solution_type, analysis_type | 待迁移 |
+| `nx_motion_setup` | 运动仿真 | 无 | motion · 本地开链运动学，未接入 NX Motion |
+| `nx_motion_link` | 运动仿真 | bodies, fixed, name, all_bodies | motion · 本地开链运动学，未接入 NX Motion |
+| `nx_motion_joint` | 运动仿真 | joint_type, link1, link2, origin, axis | motion · 本地开链运动学，未接入 NX Motion |
+| `nx_motion_driver` | 运动仿真 | joint, value, name | motion · 本地开链运动学，未接入 NX Motion |
+| `nx_motion_solve` | 运动仿真 | steps, solution_type, analysis_type | motion · 本地开链运动学，未接入 NX Motion |
 | `nx_motion_status` | 运动仿真 | 无 | assembly · 只读集合检查 |
 | `nx_motion_preflight` | 运动仿真 | 无 | assembly · 只读集合检查 |
 | `nx_sorting_cycle_plan` | 输送计算 | belt_speed_mm_s, package_length_mm, gap_mm, sensor_distance_mm, stroke_mm, extend_speed_mm_s, return_speed_mm_s, latency_s, hold_s, package_count | plan · 理想计算 |
@@ -85,12 +85,12 @@
 | `nx_trim` | 几何与参数 | body_tag, tool_tag, keep | direct · 模拟，平面与平移 |
 | `nx_min_distance` | 几何与参数 | tag1, tag2 | analysis · 两实体间最近点和距离 |
 | `nx_interference` | 几何与参数 | tag1, tag2 | analysis · 面干涉分类，无重叠体积 |
-| `nx_delete_face` | 几何与参数 | face_tags, heal | 待迁移 |
+| `nx_delete_face` | 几何与参数 | face_tags, heal | direct · 单实体修补，模拟 |
 | `nx_move_face` | 几何与参数 | face_tags, from_point, to_point | direct · 模拟，平面与平移 |
 | `nx_mirror_body` | 几何与参数 | body_tag, plane_tag, plane_origin, plane_normal | compat · 主平面偏移镜像 |
 | `nx_helix` | 几何与参数 | pitch, diameter, turns | machining · 默认位置的螺旋线 |
 | `nx_expressions` | 几何与参数 | action, name, value | parameters · 仅列出可见表达式 |
-| `nx_delete_body` | 几何与参数 | body_tags | 待迁移 |
+| `nx_delete_body` | 几何与参数 | body_tags | direct · 单个实体，模拟 |
 | `nx_gui_script` | 执行 | code | 待迁移 |
 | `nx_sketch_new` | 草图 | 无 | sketch · 本地 XY 草稿 |
 | `nx_sketch_add_line` | 草图 | x1, y1, x2, y2, sketch | sketch · 本地 XY 草稿 |
@@ -171,6 +171,10 @@ files 与 sketch 的写入接口都需要用户在 NX 播放 task_journal.py 并
 ## 第九批
 
 新增 5 个受限入口，累计 117/133。撤销需要预览 Journal、任务编号和 NX 确认。关闭文件和刷新视图使用普通任务 Journal。参见[第九批会话和图纸操作](README.md#第九批会话和图纸操作)。
+
+## 第十批
+
+新增 8 个同名入口，累计 125/133。其中 5 个 motion 入口用于本地开链运动学，未实现 NX Motion 原生建模和求解。投影视图和两种删除操作均待实机验证。参见[第十批运动计算与模型编辑](README.md#第十批运动计算与模型编辑)。
 
 ## 工具之外的迁移范围
 

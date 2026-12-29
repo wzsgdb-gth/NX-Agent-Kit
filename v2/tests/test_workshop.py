@@ -498,3 +498,115 @@ class Workshop(TestCase):
         with self.assertRaises(RuntimeError):
             self.execute()
         self.session.UndoToMark.assert_called_once()
+
+    def project(self, x=150):
+        sheet = self.part.DrawingSheets.CurrentDrawingSheet
+        sheet.Tag = 88
+        sheet.Length = 297
+        sheet.Height = 210
+        info = self.read("nx_list_drafting_views")
+        self.stage(
+            "project", {"sheet": "88", "view": "81", "x": x, "y": 80}, info["snapshot"]
+        )
+        return self.part.DraftingViews.CreateProjectedViewBuilder.return_value
+
+    def test_project(self):
+        b = self.project()
+        sheet = self.part.DrawingSheets.CurrentDrawingSheet
+        b.Commit.side_effect = lambda: sheet.GetDraftingViews.return_value.append(
+            NS(Tag=82)
+        )
+        self.execute()
+        self.assertIs(b.Parent.View.Value, self.view)
+        b.Destroy.assert_called_once()
+
+    def test_project_outside(self):
+        b = self.project(300)
+        with self.assertRaises(ValueError):
+            self.execute()
+        b.Commit.assert_not_called()
+
+    def test_project_changed_sheet(self):
+        b = self.project()
+
+        def switch(_):
+            self.part.DrawingSheets.CurrentDrawingSheet.Tag = 9
+            return True
+
+        with self.assertRaises(ValueError):
+            self.execute(switch)
+        b.Commit.assert_not_called()
+
+    def test_project_missing_view(self):
+        self.project()
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def deletion(self, kind="delete_body", faces=None):
+        from engineering_tools import submit
+
+        self.part.Bodies.append(mockbody(2))
+        self.body.GetFaces.return_value.append(NS(Tag=101))
+        snap = ops.inspect(self.nx, self.session, "nx_measure")["snapshot"]
+        params = {"target": "1"}
+        if faces is not None:
+            params["faces"] = faces
+        submit(kind, params, snap)
+        return self.part.Features.CreateDeleteBodyBuilder.return_value
+
+    def test_delete_body(self):
+        b = self.deletion()
+        b.CommitFeature.side_effect = lambda: self.part.Bodies.pop(0)
+        self.execute()
+        b.Destroy.assert_called_once()
+        self.assertEqual([obj.Tag for obj in self.part.Bodies], [2])
+
+    def test_delete_wrong_body(self):
+        b = self.deletion()
+        b.CommitFeature.side_effect = lambda: self.part.Bodies.pop(1)
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_delete_neighbor_changed(self):
+        b = self.deletion()
+        self.uf.Modeling.AskMassProps3d.side_effect = lambda tags, *_: (
+            [
+                184.0,
+                next(body.vol for body in self.part.Bodies if body.Tag == tags[0])
+                / 1000,
+            ],
+            [],
+        )
+
+        def change():
+            self.part.Bodies.pop(0)
+            self.part.Bodies[0].vol = 3000
+
+        b.CommitFeature.side_effect = change
+        with self.assertRaises(RuntimeError):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_delete_last_body(self):
+        from engineering_tools import submit
+
+        submit("delete_body", {"target": "1"}, self.snapshot)
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()
+
+    def test_delete_face(self):
+        self.deletion("delete_face", ["100"])
+        b = self.part.Features.CreateDeleteFaceBuilder.return_value
+        b.CommitFeature.side_effect = lambda: self.body.GetFaces.return_value.pop(0)
+        self.execute()
+        self.assertTrue(b.Heal)
+        b.Destroy.assert_called_once()
+
+    def test_delete_foreign_face(self):
+        self.deletion("delete_face", ["200"])
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.session.SetUndoMark.assert_not_called()

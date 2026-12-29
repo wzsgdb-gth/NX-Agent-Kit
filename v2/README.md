@@ -1,8 +1,8 @@
-# NX-Agent-Kit V2 · 独立核心实验版 · P3 第九批 · P4 本机诊断
+# NX-Agent-Kit V2 · 独立核心实验版 · P3 第十批 · P4 本机诊断
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，尚未在 Windows 或 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 127 个工具，含 117 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。V2 目前有 135 个工具，含 125 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -23,14 +23,15 @@
 | parameters | 3 | 读取特征表达式、修改数值常量 |
 | display | 4 | 实体或面着色、标准视图和适合窗口 |
 | exchange | 2 | 测试目录内的 STEP 导入导出 |
-| drafting | 7 | 图纸、视图读取和刷新、尺寸读取与实验性线性、半径和直径标注 |
+| drafting | 8 | 图纸、投影视图、视图读取和刷新、尺寸读取与实验性线性、半径和直径标注 |
 | rotary | 3 | 阶梯轴、管件、简化 V 带轮毛坯 |
 | analysis | 4 | 拓扑筛选、最小距离、边距和干涉分类 |
 | drawings | 5 | 文字注释、粗糙度和标题文字、尺寸偏差比较 |
 | reports | 2 | 当前图纸 PDF、二进制 STL 和 STEP 入口 |
 | batch | 2 | 批量创建实体、查询本机任务历史 |
 | adapt | 2 | 发现安装、检查当前会话的 Python 接口 |
-| direct | 4 | 基准平面、平面修剪、移动面 |
+| direct | 6 | 基准平面、平面修剪、移动面、删除实体和修补面 |
+| motion | 5 | 仅本地开链正运动学计算，不操作 NX Motion |
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
 | background | 3 | 单个长方体后台任务提交、状态与结果 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
@@ -41,7 +42,7 @@
 | 模块 | 实现 | 当前范围 |
 | --- | --- | --- |
 | MCP 服务 | serve.py | 使用 Python MCP SDK 的 FastMCP，通过 stdio 启动 |
-| 工具注册和路由 | serve.py | 29 个服务按需启动，每个进程只注册本组工具 |
+| 工具注册和路由 | serve.py | 30 个服务按需启动，每个进程只注册本组工具 |
 | 本机通信 | channel.py | IPv4 回环、动态端口、单次连接、随机挑战、双向 HMAC、32 KiB 消息体上限 |
 | NX 内部执行 | nxak2_journal.py | 只读桥查询工作零件和特征，建模实验通过独立的 box_journal.py 或 task_journal.py 手动操作 |
 | 文档检索 | catalog.py | 提取 .NET XML 成员标识和 HXX 类型线索，SQLite 事务重建 |
@@ -266,6 +267,28 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 4. files 的 nx_close_part 要求传入测试目录中的简单 .prt 文件名 path，仅支持 save=false。只能关闭已保存、未修改、单独加载的非装配工作部件，须与显示部件相同。先保存并确认回执，再独立提交关闭任务。全程不会主动丢弃未保存的修改。
 5. drafting 的 nx_list_drafting_views 会返回 sheet_id 和 snapshot。将两者传给 nx_update_views，用普通 task_journal.py 确认刷新当前图纸中过期的视图。仅接受含 1 至 50 个视图的图纸，刷新前后核对图纸和视图标签。标签一致无法证明视图内容正确，需在 NX 核对。
 6. assembly 的 nx_motion_preflight 将读取失败的集合列入 unavailable，对应数量为 null。仅确认空集合时才列入 missing。尚未执行运动求解。
+
+## 第十批运动计算与模型编辑
+
+### 本地运动计算
+
+通过 serve.py motion 单独启动。同一进程保留一套计算模型，重启即清空。以下是两秒移动 20 mm 的滑块示例。
+
+1. nx_motion_setup 返回 study。后续调用均传入该值。重复调用可查数量，reset=true 会清空并更换编号。
+2. 两次调用 nx_motion_link。底座用 name=base、bodies=["1"]、fixed=true，滑块用 name=slider、bodies=["2"]。标签仅用于本地分组，未查询 NX。最多 16 个构件，首个固定。
+3. nx_motion_joint 指定 joint_type=prismatic、link1=base、link2=slider、origin=[0,0,0]、axis=[0,0,1]。返回的 joint 与子构件名相同。按从固定端向外的顺序连接，所有轴线均用初始世界坐标表示。
+4. nx_motion_driver 指定 joint=slider、value=10。移动副单位为 mm/s，旋转副 revolute 为度/秒，按右手定则。每个关节均需指定恒速，零表示静止。
+5. nx_motion_solve 指定 link=slider、point=[0,0,1]、duration_s=2、steps=2。初始世界坐标点的 Z 值依次为 1、11、21 mm。支持 1 至 100 个区间，时间上限 3600 秒。
+
+计算结果标记 nx_executed=false。该服务不创建 NX 机构，不调用 NX Motion，不求解闭环、碰撞、动力学或载荷。assembly 下的两个只读工具仍用于查看 NX 会话。
+
+### 实验性建模与制图
+
+先用 adapt 的 nx_live_capabilities 核对构建器是否可见。仅在测试副本使用，需在 NX 内播放 task_journal.py 并确认。以下绑定尚未实机验证。
+
+- nx_create_projected_view 使用 nx_list_drafting_views 的 sheet_id、snapshot 和父视图标签 parent_view_id，传入纸内坐标 x、y。当前图纸须少于 50 个视图。提交后检查同一图纸是否只新增一个视图，方向、比例和重叠需人工复核。
+- nx_delete_body 使用 nx_measure 的 snapshot 和只含一个标签的 body_tags，至少保留一个实体。nx_delete_face 使用 nx_list_faces 的 snapshot、body_id、face_tags，只支持修补模式，选择同一实体的 1 至 8 个面，不能选中全部面。
+- 删除前后比较其余实体快照与片体标签。发现误删、其他实体快照改变或所选面仍在时尝试撤销。快照只包含部分几何信息，无法排除所有关联特征变化。核对特征树和模型后再单独保存。
 
 ## 来源与迁移记录
 

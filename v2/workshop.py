@@ -22,6 +22,7 @@ FIELDS = {
     "view": "orient",
     "param": "target values",
     "refresh": "sheet",
+    "project": "sheet view x y",
     "sheet": "name size projection scale model_view",
     "radial": "target view index x y measurement expected",
     "dimension": "target view first second x y measurement",
@@ -111,7 +112,7 @@ def validate(job):
     k, p = job["kind"], job["params"]
     if k not in FIELDS or not isinstance(p, dict) or set(p) != set(FIELDS[k].split()):
         raise ValueError("unexpected operation or arguments")
-    if "target" in p or k in ("export_step", "refresh"):
+    if "target" in p or k in ("export_step", "refresh", "project"):
         if not isinstance(job["snapshot"], str) or not DIGEST.fullmatch(
             job["snapshot"]
         ):
@@ -355,10 +356,19 @@ def check(ops, nx, session, job):
     ):
         raise ValueError("select a displayed metric part")
     state = None
-    if k == "refresh":
+    if k in ("refresh", "project"):
         sheet_id, views, state = view_state(part)
         if p["sheet"] != sheet_id or not 1 <= len(views) <= 50:
             raise ValueError("select current sheet with 1..50 views")
+        if k == "project":
+            find(views, p["view"])
+            sheet = part.DrawingSheets.CurrentDrawingSheet
+            if len(views) >= 50 or not (
+                0 < p["x"] < sheet.Length and 0 < p["y"] < sheet.Height
+            ):
+                raise ValueError(
+                    "place the view inside a sheet with fewer than 50 views"
+                )
     elif k == "param":
         report = feature_data(part, p["target"])
         state = report["snapshot"]
@@ -690,6 +700,24 @@ def apply(ops, nx, session, job, mark):
             view.Orient(
                 getattr(nx.View.Canned, VIEWS[p["orient"]]), nx.View.ScaleAdjustment.Fit
             )
+    elif k == "project":
+        views = drawing_views(part)
+        old = {str(v.Tag) for v in views}
+        parent = find(views, p["view"])
+        with managed(
+            part.DraftingViews.CreateProjectedViewBuilder(
+                nx.Drawings.ProjectedView.Null
+            )
+        ) as b:
+            b.Parent.View.Value = parent
+            b.Placement.Placement.SetValue(
+                nx.Point.Null, nx.View.Null, nx.Point3d(p["x"], p["y"], 0.0)
+            )
+            b.Commit()
+        sheet_id, current, _ = view_state(part)
+        tags = {str(v.Tag) for v in current}
+        if sheet_id != p["sheet"] or not old < tags or len(tags) != len(old) + 1:
+            raise RuntimeError("expected a single new view on the same sheet")
     elif k == "refresh":
         sheet = part.DrawingSheets.CurrentDrawingSheet
         part.DraftingViews.UpdateViews(
