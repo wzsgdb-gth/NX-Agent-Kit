@@ -2,15 +2,17 @@
 
 # NX-Agent-Kit
 
-**让 AI Agent 自主学习并适配你电脑上的 Siemens NX（UG）**
+**让 AI Agent 接入你正在用的 Siemens NX（UG）**
 
-一个基于 Python 与本地 MCP 的开源机械设计 Agent 框架：用自然语言提出零件需求，Agent 自动检测本机环境、检索对应版本的 NXOpen 接口、执行建模并重开验证。
+NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需求，让本机 Agent 查找对应版本的 NXOpen 接口、调用 UG 建模，再用实际尺寸核对结果。
+
+**开发预览** · 已在 NX 1872 实测后台建模与 PRT 重开核验 · [查看验证范围](docs/RELEASE.md)
 
 [![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#快速开始)
 [![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#技术路线)
 [![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#技术路线)
-[![Verified NX 1872](https://img.shields.io/badge/Verified-NX%201872-009999)](docs/RELEASE.md)
+[![NX 1872 基础建模实测](https://img.shields.io/badge/NX%201872-Block%20tested-009999)](docs/RELEASE.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
 
 [English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [外部扩展与本机改编](#外部扩展与本机改编) · [实测状态](#当前实测状态) · [贡献适配](CONTRIBUTING.md)
@@ -28,21 +30,25 @@
 
 ## 为什么是 NX-Agent-Kit
 
-NX-Agent-Kit 的开发初衷，是通过 MCP 服务与 NX Open 通信桥接，为尚未原生支持 MCP 的旧版本 Siemens NX（UG）提供 AI Agent 接入能力，让用户无需升级现有 NX 版本，也能探索 AI 驱动的机械设计与自动化工作流。
+如果你还在用 NX 1872，想让 AI 操作 UG，首先要解决一个问题：**怎么让 Agent 和当前的 UG 通信？**
 
-传统的 UG 二次开发插件往往绑定固定版本、需要 C++/C# 编译环境，换一台电脑或换一个 NX 版本就难以运行。**NX-Agent-Kit 采用纯 Python + 本机自适配架构，无需编译插件**，让用户把“版本差异适配”交给本机 AI Agent 完成：
+旧版 UG 已经提供了 NXOpen 二次开发接口。NX-Agent-Kit 用 Python 和本地 MCP 服务把这些接口接给 Agent。以 NX 1872 为例，你可以保留现有版本，先从一个能量出结果的小任务开始。
+
+> 帮我新建一块 100 × 60 × 20 mm 的毛坯，保存为 PRT。重新打开文件，告诉我有几个实体，实际长、宽、高是多少。
+
+这项任务在 NX 1872 上的[实测结果](docs/RELEASE.md)是 **1 个实体，外形尺寸 100 × 60 × 20 mm**。换成其他版本或复杂特征时，先让 Agent 检查本机接口和可用工具，再用测试件验证。
 
 ### 核心优势
 
-| 优势 | 说明 |
+| 你想做什么 | 从哪里开始 |
 |---|---|
-| **自主部署** | 一句话交给 Agent，自动检测本机 Python 与 UG 安装路径，按需补装依赖并生成 MCP 配置。 |
-| **本机适配** | 直接检索你电脑上所装 UG 版本的 NXOpen 文档与接口，不靠猜测版本号写死调用。 |
-| **自主修复** | 遇到不同版本的 Builder 或参数差异时，允许 Agent 在独立副本中修改代码、跑测试验证并随时回退。 |
-| **双路径建模** | 独立新件与批量出件走后台 `run_journal.exe`（无需开窗口）；编辑当前打开的零件走 Python 实时桥。 |
-| **结果验证** | 不只看命令是否返回成功，而是把保存的 `.prt` 交给 NX 重新打开，实测实体数、包围盒与几何状态。 |
+| 接入现有 UG，创建或检查零件 | **核心框架**提供接口检索和建模执行。后台任务适合独立新件，实时桥可以访问当前打开的工作部件。 |
+| 让 Agent 按自己的工程规范工作 | **Skills 与本地知识库**可按任务检索。比如检查孔位漏标时，只读尺寸审查步骤，再关联你自己的检验要求。 |
+| 增加公差计算、STEP 复核等能力 | **第三方 MCP** 通过本机管理器按需调用。可自行选择、替换或停用扩展，也可以让 Agent 在独立副本中适配。 |
 
-> 适用于 **Windows x64**，需要本机已安装并获得许可的 Siemens NX（UG），以及支持本机命令和 MCP 的 AI Agent（如 WorkBuddy、Codex、Claude Code、Cursor）。
+**核心框架保持不变，专业知识和外部工具由你决定。** 仓库收录了 [55 份外部技能正文和 165 条资料题录](resources/skills/README.md)，以及 [5 个 MCP 项目和 1 个辅助工具的源码选集](resources/mcp/README.md)。这些资源默认不加载，第三方工具需另行配置。
+
+> 运行环境为 Windows x64、已安装并获得许可的 Siemens NX，以及能执行本机命令并支持 MCP 的 Agent，例如 WorkBuddy、Codex、Claude Code 或 Cursor。
 
 ---
 
@@ -95,10 +101,10 @@ NX-Agent-Kit 的开发初衷，是通过 MCP 服务与 NX Open 通信桥接，�
 |---|---|---|
 | **检查当前模型** | 列出当前工作部件的实体、尺寸和体积，先不要改动。 | 实时桥读取当前会话，按可用工具测量 |
 | **独立创建零件** | 后台创建一块 150 × 80 × 12 mm 的毛坯，保存后重开检查。 | 后台 Journal 任务，无需提前打开 UG 窗口 |
-| **特征建模** | 在测试底板上做四个通孔，孔径 8 mm，孔心距相邻两边各 12 mm。 | 先确认定位面与可用特征工具，缺失接口由本机副本适配 |
+| **特征建模** | 在测试底板上做四个通孔，孔径 8 mm，孔心距相邻两边各 12 mm。 | 先确认定位面与可用特征工具，缺少接口时先报告限制 |
 | **批量出件** | 读取 CSV 中的长、宽、高，每行生成一个独立 PRT，列出失败行。 | Agent 编排独立后台任务，逐件保存并记录验证结果 |
 | **导出交付** | 保存新副本并导出 STEP，确认文件写完后给我路径。 | 校验保存状态与导出产物，不只依赖命令返回 |
-| **自主扩展工具** | 查本机倒角 API，找出当前工具不可用的原因，在独立副本中修复并验证。 | `nx_api` 检索文档 → 副本修改 → 自动化复测，支持一键回退 |
+| **自主扩展工具** | 查本机倒角 API，在独立扩展副本中编写并验证适配器。 | 核对本机 Python 接口，在测试件上验证，保留原始框架 |
 
 ### 工具箱覆盖范围
 
@@ -118,39 +124,35 @@ NX-Agent-Kit 的开发初衷，是通过 MCP 服务与 NX Open 通信桥接，�
 
 ## 技术路线
 
+实线表示核心框架的调用路径，虚线表示 Agent 按需使用的扩展。创建基础零件时，无需启动第三方服务。
+
 ```mermaid
-flowchart TD
-    A["用户自然语言需求"] --> B["本机 AI Agent (WorkBuddy / Codex / Claude / Cursor)"]
-
-    subgraph SK["Skill 专业指导层 · 大脑（工程规范与作业指导）"]
-        S1["nx-local · 环境配置、路由与重开核验规范"]
-        S2["nx-mechanical · 轴 / 法兰 / 底板建模与几何检查规范"]
-        S3["nx-journal · 录制学习与本地经验复用"]
-        S4["可选外部 Skills · 机械读图 / 国标制图 / ISO 公差 / 标准件"]
-    end
-
-    SK -.->|提供机械工程规范与决策依据| B
-
-    B --> C["检测本机 Python 与 UG 环境 (setup.ps1 / agent.py doctor)"]
-    C --> D["自动配置隔离环境与双 MCP 服务"]
-    D --> E["nx_api · 眼睛（探测环境与检索本机 NXOpen 接口）"]
-    D --> F["nx_runtime · 手（动态工具发现与建模调度）"]
-    E --> G["Agent 自主分析与路径决策"]
-    F --> G
-    G -->|独立新件 / 批量出件| H["后台独立建模 (run_journal.exe)"]
-    G -->|当前打开的工作部件| I["当前 UG 窗口实时桥 (setimer_host.py)"]
-    H --> J["NXOpen 执行"]
-    I --> J
-    J --> K["重开零件 · 几何检查与文件验证"]
-    K -->|验证通过| L["交付 PRT / STEP 及实测记录"]
-    K -->|接口或版本差异| M["在独立副本修改代码并复测"]
-    M --> G
+flowchart TB
+    A(["本机 AI Agent"]):::agent
+    A -. 按需检索 .-> S["Skills 与知识库<br/>制图 · 公差 · 工艺"]:::skill
+    A --> C["核心框架<br/>内置双 MCP 服务"]:::core
+    A -. 按需调用 .-> M["第三方 MCP 管理器<br/>工具白名单 · 单次调用"]:::ext
+    C --> D["nx_api<br/>查本机 NXOpen 接口"]:::core
+    C --> R["nx_runtime<br/>按任务选择执行方式"]:::core
+    R --> B["后台 Journal<br/>独立新件"]:::core
+    R --> W["实时桥接<br/>当前工作部件"]:::core
+    B --> N["Siemens NX · NXOpen"]:::agent
+    W --> N
+    N --> V["核验尺寸、实体与文件"]:::result
+    classDef agent fill:#153353,color:#ffffff,stroke:#153353
+    classDef core fill:#eaf3ff,color:#153353,stroke:#5683b5
+    classDef skill fill:#f1ecff,color:#492c78,stroke:#9875ca
+    classDef ext fill:#fff3db,color:#724509,stroke:#ca9038
+    classDef result fill:#e2f6ec,color:#14513d,stroke:#439578
 ```
 
-- **Skill 专业指导层（大脑）**：内置 [nx-local](.agents/skills/nx-local/SKILL.md)、[nx-mechanical](.agents/skills/nx-mechanical/SKILL.md)、[nx-journal](.agents/skills/nx-journal/SKILL.md) 三个项目 Skill，并可按需挂载外部机械读图/国标制图/ISO 公差/标准件 Skill，指导 Agent 按工程规范建模、防坑与验收。
-- **双 MCP 服务（眼睛 + 手）**：外部 Python 运行 `nx_api`（查本机接口）和 `nx_runtime`（调建模工具）；**NX 内置 Python** 执行实际几何代码。
-- **版本适配留在本地**：遇到某版本接口差异时，Agent 通过 `agent.py init / verify / activate / rollback` 在 `.local/variants/` 独立副本中修改并验证，不污染主线，也不改动 UG 安装目录。
-- 详见 [架构与代码入口](docs/architecture.md) · [本机适配规范](AGENTS.md) · [两种建模路径](docs/RUNTIME.md)。
+**核心框架怎样连接 UG？** 外部 Python 运行两个 MCP 服务。`nx_api` 检索本机 NXOpen 文档，`nx_runtime` 调度可用工具。独立新件通过 `run_journal.exe` 执行，访问当前工作部件则需要在对应的 NX 窗口加载 `setimer_host.py`。两条路径都由 NX 内置 Python 调用 NXOpen。后台任务无法读取当前窗口中尚未保存的改动。
+
+**专业知识什么时候加载？** 内置的 [nx-local](.agents/skills/nx-local/SKILL.md)、[nx-mechanical](.agents/skills/nx-mechanical/SKILL.md) 和 [nx-journal](.agents/skills/nx-journal/SKILL.md) 分别指导环境配置、机械建模和经验复用。遇到专业问题时，[检索脚本](resources/skills/README.md) 先返回最多 3 个候选，再按章节读取需要的内容。
+
+**外部工具怎样调用？** 有终端权限的 Agent 通过[统一管理器](tools/mcp-manager/README.md) 搜索本地清单，只向选中的服务查询白名单工具。需要时再读取单个工具的参数，命令结束后关闭连接。依赖连续会话的工具需另行评估。
+
+[架构与代码入口](docs/architecture.md) · [本机适配规范](AGENTS.md) · [两种建模路径](docs/RUNTIME.md)
 
 ---
 
@@ -172,21 +174,11 @@ flowchart TD
 
 ---
 
-## 进阶能力：本地经验复用与机械工程生态
-
-### 本地经验复用（Journal 学习）
+## 本地经验复用（Journal 学习）
 
 使用 `agent.py doctor` 检查环境，`learn` 静态分析录制的 Python Journal，`history` 查询任务历史，`export-adapter` 导出适配器候选；`nx_api` 同时提供 `dev_api_detail`、`dev_api_related`、`dev_api_examples`、`dev_api_errors` 辅助排错。录制内容不会自动执行，详见 [Journal 学习指南](docs/LEARNING.md)。
 
 ## 外部扩展与本机改编
-
-项目按三类管理，用户可以自行调整后两类，也可以交给本机 Agent 整理和排错。
-
-| 类别 | 内容与调整范围 |
-|---|---|
-| 核心框架 | 内置 MCP 服务、NX 通信桥、接口契约和权限检查。适配扩展时保持不变。 |
-| Skills（含本地专业知识库） | 按任务组织操作流程、专业经验和参考资料。例如，公差配合 Skill 写明选型步骤，并引用本机的公差表。 |
-| 第三方 MCP 工具 | 按需接入、配置、替换或停用外部服务，例如尺寸链计算、STEP 检查和标准件检索。 |
 
 改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求加载。已有知识库可以直接引用本地路径，无需搬迁或上传。
 
