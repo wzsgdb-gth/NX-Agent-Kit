@@ -1,5 +1,18 @@
 # 机械工程 Skills 与本地知识资料
 
+### 按需检索（离线）
+
+从仓库根目录运行。普通建模无需查询。按当前任务只选一项，只有信息不足时再查第二项或补读依赖资料。
+
+~~~powershell
+python resources/skills/lookup.py "孔位漏标"
+python resources/skills/lookup.py gb-dimension-audit --outline
+python resources/skills/lookup.py gb-dimension-audit --line 1
+python resources/skills/lookup.py "GB/T 24734.1-2009" --standards
+~~~
+
+关键词检索只读取 [主题索引](topics.tsv)，最多返回 3 个候选，不读取技能正文。按 ID 查询章节时仅打开对应文件，标题输出最多 1400 字符；指定起始行时最多返回 30 行、1800 字符，截断时请按需检查原文。题录模式单独查询本地标准与手册索引，实际使用前核对版本。匹配基于关键词，未命中请缩短词组或换同义词。没有命令行时在主题索引里查找关键词。不要将整个资源目录注册为自动加载技能。
+
 这里保存上游原文快照，供阅读与本机改编。没有自动加载，也未在 NX 中测试。部分上游指令指向未收录的脚本、示例、模板或模型。不要直接执行文中的命令。
 
 按任务选择一个条目，将需要的资料复制到项目根目录下的 `.local/extensions/`，保留相关 LICENSE、NOTICE 和来源。若要用到脚本，按 [下载说明](../../README.md#仅下载上游源码可选) 取得对应版本，在本机审阅并适配。标准与手册仅提供题录、指引，不含授权正文。
