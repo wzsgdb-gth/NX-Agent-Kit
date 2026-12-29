@@ -10,6 +10,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import doctor
+import recovery
 from catalog import documents
 from channel import query, state_path
 from engineering import installation_id as identifier
@@ -174,11 +175,65 @@ def main():
     parser.add_argument(
         "--enable", choices=sorted(REQUIRED), action="append", default=[]
     )
+    parser.add_argument(
+        "--repair",
+        type=Path,
+        help="preview selected entries in an existing mixed JSON profile",
+    )
+    parser.add_argument(
+        "--apply", action="store_true", help="verify, back up and apply the repair"
+    )
+    parser.add_argument(
+        "--rollback", type=Path, help="restore an unchanged repaired profile"
+    )
+    parser.add_argument("--backup-id")
     args = parser.parse_args()
+    if args.apply and not args.repair:
+        parser.error("--apply requires --repair")
+    if args.repair and (args.write or args.check):
+        parser.error("--repair cannot be combined with --write or --check")
+    if args.rollback or args.backup_id is not None:
+        if (
+            not args.rollback
+            or not args.backup_id
+            or any(
+                (
+                    args.root,
+                    args.live,
+                    args.write,
+                    args.check,
+                    args.verify,
+                    args.guide,
+                    args.background,
+                    args.enable,
+                    args.repair,
+                )
+            )
+        ):
+            parser.error("use --rollback FILE --backup-id ID alone")
+        try:
+            print(json.dumps(recovery.rollback(args.rollback, args.backup_id)))
+        except (ValueError, OSError, RuntimeError):
+            print(
+                json.dumps(
+                    {
+                        "error": "rollback failed, check backup id, file changes and permissions"
+                    }
+                )
+            )
+            raise SystemExit(2)
+        return
     result = report(args.root, args.live or bool(args.enable))
     failed = False
     try:
-        if args.write or args.check or args.verify or args.enable or args.background:
+        if (
+            args.repair
+            or args.write
+            or args.check
+            or args.verify
+            or args.enable
+            or args.background
+        ):
             if args.live and result.get("session_matches_selection") is not True:
                 raise ValueError("NX session missing or installation mismatch")
             if result["mcp"] is None:
@@ -191,12 +246,20 @@ def main():
             if args.check:
                 result["audit"] = doctor.audit(args.check, data)
                 failed = result["audit"]["status"] != "match" and not args.write
-            if args.verify or (args.check and args.write):
+            if args.repair:
+                result["repair"], transaction = recovery.plan(args.repair, data)
+            if (
+                args.verify
+                or (args.check and args.write)
+                or (args.apply and result["repair"]["status"] == "planned")
+            ):
                 result["verification"] = asyncio.run(doctor.verify(data))
                 if not result["verification"]["ok"]:
                     raise ValueError(
                         "generated profile failed MCP handshake, nothing written"
                     )
+            if args.apply:
+                recovery.apply(result["repair"], transaction)
             if args.write:
                 with args.write.open("x", encoding="utf8") as f:
                     json.dump(data, f, ensure_ascii=False, indent=2)
@@ -205,7 +268,7 @@ def main():
     except FileExistsError:
         result["error"] = "output exists, choose a new filename"
         failed = True
-    except OSError:
+    except (OSError, RuntimeError):
         result["error"] = "cannot access local profile, check directory and permissions"
         failed = True
     except ValueError as exc:

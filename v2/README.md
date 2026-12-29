@@ -77,7 +77,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --live --enable sketch --write nxak2.sketch.local.json
 ~~~
 
-扫描 UGII_BASE_DIR、UGII_ROOT_DIR 和 Program Files 下 Siemens 的 NX 开头目录。仅发现一套安装时可省略 --root，多套安装需指定。目录版本号仅供参考。配置文件包含绝对路径，请保存在本机，不要上传。已有文件不会被覆盖。按客户端格式导入 mcpServers，默认仅添加 adapt、runtime 和有 XML 或 HXX 时的 api。每套安装单独建索引，首次检索前运行 dev_api_index。
+扫描 UGII_BASE_DIR、UGII_ROOT_DIR 和 Program Files 下 Siemens 的 NX 开头目录。仅发现一套安装时可省略 --root，多套安装需指定。目录版本号仅供参考。配置文件包含绝对路径，请保存在本机，不要上传。--write 只新建文件。按客户端格式导入 mcpServers，默认仅添加 adapt、runtime 和有 XML 或 HXX 时的 api。每套安装单独建索引，首次检索前运行 dev_api_index。
 
 --live 写配置前核对会话中 UGII_BASE_DIR 对应的安装标识。--enable 可重复选择 model、sketch、direct、assembly，要求匹配安装且部分关键成员存在。该检查无法确认全部方法签名、许可证或操作结果。verified_actions 保持为空。生成配置不会修改客户端设置、执行建模或改写本地源码。
 
@@ -95,6 +95,21 @@ py -3.12 -m venv .venv
 - --check 比较服务名、解释器、启动参数和额外字段，不执行旧配置中的命令。audit.status 为 match 表示所选 V2 条目一致，drift 表示存在差异。其他服务和顶层字段只统计数量。单独检查失败时退出码为 2。
 - --check 与 --write 同时使用时，程序先按本次参数重新生成独立的 V2 配置，再逐个启动生成的服务并检查 MCP 握手与关键工具名称，每个服务超时设为 20 秒。全部通过才新建文件，并回读检查 output_check。旧文件、第三方服务和客户端设置不会被修改。新文件仅含本次生成的 V2 条目，不要用它覆盖混合配置。
 - --verify 也能单独运行。它始终验证本次生成的服务，既不调用工具也不启动 NX。verification.ok 只证明服务能列出关键工具。仍需按下节执行实机检查。--write 单独使用时检查写入结果，不做启动测试。
+
+### 修复混合配置并回退（P4 第三批）
+
+仅用于自己管理的本地 UTF-8 JSON 文件，顶层需有 mcpServers 对象。关闭会自动保存配置的客户端，核对安装目录和服务选项。前两条命令分别预览和应用，第三条仅在需要撤回时运行。
+
+~~~powershell
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --repair ".\client.json"
+.\.venv\Scripts\python.exe adapt.py --root "D:\Siemens\NX1872" --repair ".\client.json" --apply
+.\.venv\Scripts\python.exe adapt.py --rollback ".\client.json" --backup-id "替换为上一步的 repair.backup_id"
+~~~
+
+- 预览列出 add、change 和未动条目数。--apply 重新计算差异。无变化时返回 unchanged。变更时仅用新生成的命令做 MCP 握手、列工具，通过后备份原文件并替换，再回读核对。成功返回 applied。未选择的服务、第三方配置与顶层设置保留，JSON 排版会改变。--check 仍会报告额外的 nxak2_ 条目。
+- 选中条目含 env、disabled 等额外字段时拒绝修改。输入或输出超过 1 MiB、键重复、文件为符号链接或多重硬链接时也会拒绝。可改用 --check 配合 --write 另存独立配置。
+- 备份在用户主目录下的 .nxak-v2/recovery，文件名就是 backup_id。备份包含原始明文配置，可能含密钥，请限制目录访问权限，勿上传。替换使用同目录临时文件，文件权限可能改变，尤其要检查 Windows 目录继承权限。
+- 回读失败时尝试恢复原始字节。auto_restored 表示已恢复，recovery_required 表示需手动核对。回退会检查备份完整性、路径和修复后内容，文件已被编辑时拒绝覆盖。替换前会再次比较内容，但无法锁住其他写入程序。手动回退无需启动 NX 或选定安装目录。
 
 ### 多版本隔离与诊断
 
