@@ -9,6 +9,14 @@
 3. **机械零件、工程图与仿真案例**：补充可复核尺寸的测试零件脚本与验收标准。
 4. **客户端接入验证**：补充 WorkBuddy、Codex、Claude Code、Cursor 等客户端的端到端实测记录。
 
+## 分享独立扩展或增强版
+
+先在本机副本中整理改动，再将可分发的部分单独导出到干净目录。不要直接打包工作区或整个 `.local/`。向本项目投稿时，请说明新增能力、原作者及版本、修改内容、依赖和许可，并附一组可复现的脱敏输入、预期输出、验证状态及停用方法。第三方服务默认不注册。
+
+独立发布增强版时请清楚标明维护者、上游链接、对应提交和区别，并遵循适用的许可与声明。不要把第三方版本标为本仓库的官方发布。框架修改请单独提案，勿混入普通扩展提交。
+
+**Sharing an extension?** Export only redistributable files from a clean directory. Include upstream licenses, your changes, a sanitized example, test status and removal steps. Keep credentials, generated client configs, commercial designs and the entire local workspace out of the archive. Submit framework changes separately.
+
 ## 提交代码规范
 
 - 请从 `main` 创建独立功能分支并提交 Pull Request。

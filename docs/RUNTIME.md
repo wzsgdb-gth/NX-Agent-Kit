@@ -6,7 +6,7 @@
 
 - nx_api → src/api_service.py → api_lookup.py → 本机文档和 SQLite。提供 .NET 声明与 C++ 类名线索。检索结果不能证明 Python 绑定存在。
 - nx_runtime → agent.py serve → 当前副本 src/launch_nx_mcp.py → AdaptiveServer。nx_toolbox 查看隐藏原因，重新请求 tools/list 更新可见工具。外部 Python 运行 MCP，NX 自带解释器运行 NXOpen。
-- 通用适配先查文档，再用目标版本的只读 Journal 核实 Python 类型、参数和重载。无法观察的签名标为未知。版本差异放入 .local/variants，新副本验证后再激活。命令见根目录 AGENTS.md。
+- 通用适配先查文档，再用目标版本的只读 Journal 核实 Python 类型、参数和重载。无法观察的签名标为未知。仅在获准维护框架时将版本差异放入 .local/variants，新副本验证后再激活。普通扩展任务只改 .local/extensions 下的副本和已授权配置，若需要改核心则报告阻塞。命令见根目录 AGENTS.md。
 
 ## 验证层次
 
@@ -19,7 +19,7 @@
 
 ## 后台新建和批量
 
-无需现有 GUI 或 TCP 桥。检查所选 NXBIN/run_journal.exe 和本机许可。固定块示例依次调用以下工具。
+无需现有 GUI 或 TCP 桥。检查所选 NXBIN/run_journal.exe 和本机许可。内置提交工具只接收长、宽、高。批量长方体需由 Agent 逐行提交，不直接接收 CSV。请保持本次 MCP 会话直到任务结束。固定块示例依次调用以下工具。
 
 1. nx_background_submit 传入 {"length":100,"width":60,"height":20}，保存返回的 task_id。缺少 Runner 时该工具会隐藏。
 2. nx_background_status 传入 {"task_id":"实际编号"}，等待终态。若中断或状态不明，先检查产物，不自动重放。

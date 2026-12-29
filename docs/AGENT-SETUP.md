@@ -45,7 +45,7 @@ $c = Get-Content -LiteralPath $file -Raw -Encoding UTF8 | ConvertFrom-Json
 
 ## 4. 接入当前客户端
 
-WorkBuddy 使用本次生成的 workbuddy.json 作为标准 stdio 配置参考，客户端导入尚待实测。按当前版本的自定义 MCP 功能添加 nx_api 和 nx_runtime，逐项保留 command、args、env。其他客户端参考 [配置表](SETUP.md)。不要导入旧版 mcp.json.example。
+WorkBuddy 使用本次生成的 workbuddy.json 作为标准 stdio 配置参考，已记录配置合并和独立服务调用；完全退出并重启 WorkBuddy 后，原生会话调用仍待单独验证。按当前版本的自定义 MCP 功能添加 nx_api 和 nx_runtime，逐项保留 command、args、env。其他客户端参考 [配置表](SETUP.md)。不要导入旧版 mcp.json.example。
 
 只修改已明确识别且获得授权的配置。修改前备份，保留其他服务和字段，完全相同则跳过，同名不同配置时先让用户选择。若只能手动添加，给出生成文件的完整路径并引导用户操作，不猜测配置文件位置。重载后在客户端实际调用 dev_environment，核对 NX 路径和 Build，检查是否能列出 nx_status。
 

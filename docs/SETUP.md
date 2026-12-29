@@ -22,6 +22,12 @@
 
 公开版使用轻量检索，提供 .NET 声明和 C++ 类名线索。Python 版本须以依赖安装及本机验证为准。
 
+### Python 环境分工
+
+- 核心服务用安装器生成的虚拟环境，遵循 [requirements.txt](../requirements.txt)。
+- NX 自带 Python 在 NX 内执行 Journal，勿向其中安装外部服务依赖。
+- [可选的外部 MCP 管理器](../tools/mcp-manager/README.md) 使用独立虚拟环境及不同版本的 MCP SDK。仅查看清单时不必安装它。各后端依赖另行隔离。
+
 ## 2 接入客户端
 
 
@@ -30,7 +36,7 @@
 
 |客户端|生成内容|建议项目位置|
 |---|---|---|
-|WorkBuddy|workbuddy.json 的 mcpServers|按客户端实际支持的自定义 MCP 入口导入，待实机验证|
+|WorkBuddy|workbuddy.json 的 mcpServers|配置合并已有记录，完全重启后须在原生会话核对调用|
 |Codex|codex.toml 两段及 env 子表|.codex/config.toml|
 |Claude Code|claude.json 的 mcpServers|.mcp.json|
 |Cursor|cursor.json 的 mcpServers|.cursor/mcp.json|

@@ -15,7 +15,7 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 [![NX 1872 基础建模实测](https://img.shields.io/badge/NX%201872-Block%20tested-009999)](docs/RELEASE.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
 
-[English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [外部扩展与本机改编](#外部扩展与本机改编) · [实测状态](#当前实测状态) · [贡献适配](CONTRIBUTING.md)
+[English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [外部扩展与本机改编](#外部扩展与本机改编) · [实测状态](#当前实测状态) · [常见问题](#常见问题) · [贡献适配](CONTRIBUTING.md)
 
 </div>
 
@@ -32,11 +32,15 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 
 如果你还在用 NX 1872，想让 AI 操作 UG，首先要解决一个问题：**怎么让 Agent 和当前的 UG 通信？**
 
-旧版 UG 已经提供了 NXOpen 二次开发接口。NX-Agent-Kit 用 Python 和本地 MCP 服务把这些接口接给 Agent。以 NX 1872 为例，你可以保留现有版本，先从一个能量出结果的小任务开始。
+旧版 UG 已经提供了 NXOpen 二次开发接口。NX-Agent-Kit 用 Python 和本地 MCP 服务把这些接口接给 Agent。以 NX 1872 为例，你可以保留现有版本，先试一个能用尺寸验收的小任务。
 
 > 帮我新建一块 100 × 60 × 20 mm 的毛坯，保存为 PRT。重新打开文件，告诉我有几个实体，实际长、宽、高是多少。
 
 这项任务在 NX 1872 上的[实测结果](docs/RELEASE.md)是 **1 个实体，外形尺寸 100 × 60 × 20 mm**。换成其他版本或复杂特征时，先让 Agent 检查本机接口和可用工具，再用测试件验证。
+
+### 已经有官方 MCP，为什么还要用这个项目？
+
+西门子在 [Designcenter 2612 发布说明](https://blogs.sw.siemens.com/designcenter/designcenter-2612-release-design-without-limits/) 中介绍了官方 MCP。NX-Agent-Kit 面向希望沿用现有 NX 安装、自己管理工程知识与扩展工具的用户。当前通过本地 Python 和 NXOpen 工作，无需官方 MCP，也尚未接入官方服务器。
 
 ### 核心优势
 
@@ -54,6 +58,8 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 
 ## 快速开始
 
+首次使用建议选择 **Windows x64 + 外部 CPython 3.12 x64 + 已获许可的 NX 1872**。其他 Python 3.10+ 版本须通过依赖检查。核心服务、NX 内置解释器和可选的第三方管理器各用各的环境，勿将依赖混装。安装核心服务即可试做长方体，无需提前下载或启用扩展。
+
 ### 1. 把这段话直接发给你的 Agent
 
 ~~~text
@@ -66,7 +72,9 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 请分别报告环境、双服务自检、客户端调用和当前 UG 窗口连接状态。
 ~~~
 
-首次安装需要联网。安装器支持生成 **WorkBuddy、Codex、Claude Code、Cursor** 的标准 stdio 配置，Agent 按客户端权限自动备份并合并（**WorkBuddy 修改 `mcp.json` 后需完全重启客户端加载新服务**，详情见 [客户端接入步骤](docs/AGENT-SETUP.md)）。
+首次安装需要联网。安装器为 WorkBuddy、Codex、Claude Code、Cursor **生成配置文件**。请让 Agent 备份并合并到实际客户端，或按[客户端接入步骤](docs/AGENT-SETUP.md)手动导入。WorkBuddy 修改 `mcp.json` 后需要完全退出再启动。
+
+**怎样确认接通了？** 双服务自检的两行 PASS 仅证明服务能启动。重载客户端后，在新对话里调用 `dev_environment` 核对 NX 路径与 Build，再检查是否能列出 `nx_status`。如果只做后台新件，此时无需连接当前 UG 窗口。
 
 <details>
 <summary>不想让 Agent 自动安装？点此查看手动双击安装或只检环境</summary>
@@ -84,12 +92,14 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 
 > 请用 `nx_background_submit` 新建 100 × 60 × 20 mm 的长方体，等待任务完成。给我 PRT 路径、重开后的实体数和包围盒。如果中断，先检查任务状态与产物，不要重复创建。
 
-预期输出：**1 个实体**，重开后包围盒为 **100 × 60 × 20 mm**。
+预期输出：**1 个实体**，重开后包围盒为 **100 × 60 × 20 mm**。任务结束前请保持 MCP 会话开启。若中断，先按任务编号查看状态及已有产物。
+
+内置 `nx_background_submit` 只接收长、宽、高（毫米）。复杂新件需要另写并审阅独立 Journal，或在当前窗口使用可用的特征工具。
 
 ### 3. 需要操作当前 UG 窗口时，再加载实时桥
 
 如果要检查或修改正在编辑、尚未保存的零件：
-1. 按 [运行指南](docs/RUNTIME.md) 同步工作区环境；
+1. 按 [环境同步步骤](docs/SETUP.md) 同步工作区环境；
 2. 在专用 UG 窗口按 **Alt+F8**，运行 `agent.py status` 指向的 `setimer_host.py`；
 3. 让 Agent 调用 `nx_status` 和 `nx_toolbox` 核对当前工作部件与可用工具，再执行修改。
 
@@ -97,12 +107,14 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 
 ## 能做什么
 
+下表是可交给 Agent 的任务示例。**后台长方体已实测**，其他任务需按当前会话、模块许可和工具状态确认。
+
 | 场景 | 可以直接发给 Agent 的需求 | 执行方式与边界 |
 |---|---|---|
 | **检查当前模型** | 列出当前工作部件的实体、尺寸和体积，先不要改动。 | 实时桥读取当前会话，按可用工具测量 |
 | **独立创建零件** | 后台创建一块 150 × 80 × 12 mm 的毛坯，保存后重开检查。 | 后台 Journal 任务，无需提前打开 UG 窗口 |
 | **特征建模** | 在测试底板上做四个通孔，孔径 8 mm，孔心距相邻两边各 12 mm。 | 先确认定位面与可用特征工具，缺少接口时先报告限制 |
-| **批量出件** | 读取 CSV 中的长、宽、高，每行生成一个独立 PRT，列出失败行。 | Agent 编排独立后台任务，逐件保存并记录验证结果 |
+| **批量长方体** | 读取 CSV 中的长、宽、高，每行生成一个独立 PRT，列出失败行。 | 由 Agent 解析 CSV，逐行提交独立任务；后台接口不直接读取表格 |
 | **导出交付** | 保存新副本并导出 STEP，确认文件写完后给我路径。 | 校验保存状态与导出产物，不只依赖命令返回 |
 | **自主扩展工具** | 查本机倒角 API，在独立扩展副本中编写并验证适配器。 | 核对本机 Python 接口，在测试件上验证，保留原始框架 |
 
@@ -138,7 +150,7 @@ flowchart TB
     R --> W["实时桥接<br/>当前工作部件"]:::core
     B --> N["Siemens NX · NXOpen"]:::agent
     W --> N
-    N --> V["核验尺寸、实体与文件"]:::result
+    N --> V["按任务核验结果"]:::result
     classDef agent fill:#153353,color:#ffffff,stroke:#153353
     classDef core fill:#eaf3ff,color:#153353,stroke:#5683b5
     classDef skill fill:#f1ecff,color:#492c78,stroke:#9875ca
@@ -146,7 +158,7 @@ flowchart TB
     classDef result fill:#e2f6ec,color:#14513d,stroke:#439578
 ```
 
-**核心框架怎样连接 UG？** 外部 Python 运行两个 MCP 服务。`nx_api` 检索本机 NXOpen 文档，`nx_runtime` 调度可用工具。独立新件通过 `run_journal.exe` 执行，访问当前工作部件则需要在对应的 NX 窗口加载 `setimer_host.py`。两条路径都由 NX 内置 Python 调用 NXOpen。后台任务无法读取当前窗口中尚未保存的改动。
+**核心框架怎样连接 UG？** 外部 Python 运行两个 MCP 服务。`nx_api` 检索本机 NXOpen 文档，`nx_runtime` 调度可用工具。后台 Journal 通过 `run_journal.exe` 执行，访问当前工作部件则需要在对应的 NX 窗口加载 `setimer_host.py`。两条路径都由 NX 内置 Python 调用 NXOpen。后台任务无法读取当前窗口中尚未保存的改动。
 
 **专业知识什么时候加载？** 内置的 [nx-local](.agents/skills/nx-local/SKILL.md)、[nx-mechanical](.agents/skills/nx-mechanical/SKILL.md) 和 [nx-journal](.agents/skills/nx-journal/SKILL.md) 分别指导环境配置、机械建模和经验复用。遇到专业问题时，[检索脚本](resources/skills/README.md) 先返回最多 3 个候选，再按章节读取需要的内容。
 
@@ -168,7 +180,7 @@ flowchart TB
 | 后台真实建模 + PRT 重开验证 | ✅ 已验证 | 已在 **NX 1872** 实测生成长方体，重开核验实体数与包围盒一致 |
 | Agent 独立副本适配与回退机制 | ✅ 已实现 | `init / verify / activate / rollback` 及模拟回归通过 |
 | 126 项工具声明 | 🟡 部分实测 | 已收录完整目录，实际可用性由 `nx_toolbox` 按当前会话动态探测 |
-| WorkBuddy 端到端部署与建模 | 🟡 基本验证 | 已验证 `workbuddy.json` 合并至 `~/.workbuddy/mcp.json`、双服务自检及 NX 1872 后台建模重开验证；修改配置后需重启 WorkBuddy 加载原生 MCP 会话 |
+| WorkBuddy 配置与调用 | 🟡 部分验证 | 已合并配置，并使用配置中的服务完成后台建模。重启 WorkBuddy 后的原生 MCP 会话调用仍待单独验证。 |
 | 无 Python 全新 Windows 部署 | ⏳ 待实测 | WinGet 与官网备用安装流程待干净系统端到端验证 |
 | 更多 NX 版本兼容性 | ⏳ 欢迎共测 | 期待 NX 12 / 1926 / 2007 / 2206 / 2306 等版本用户提交 [兼容反馈](CONTRIBUTING.md) |
 
@@ -179,6 +191,34 @@ flowchart TB
 使用 `agent.py doctor` 检查环境，`learn` 静态分析录制的 Python Journal，`history` 查询任务历史，`export-adapter` 导出适配器候选；`nx_api` 同时提供 `dev_api_detail`、`dev_api_related`、`dev_api_examples`、`dev_api_errors` 辅助排错。录制内容不会自动执行，详见 [Journal 学习指南](docs/LEARNING.md)。
 
 ## 外部扩展与本机改编
+
+例如，要检查底板上的孔有没有标清位置，可以先搜“孔位漏标”，读取 `gb-dimension-audit` 的检查步骤。若还要回读中望机械版 DXF，再评估对应的外部工具。仅查审图规范时，无需启动 CAD 服务。
+
+```mermaid
+flowchart TD
+    A["明确任务与验收尺寸"] --> B{"现有工具够用吗？"}
+    B -->|够用| C["在测试件上调用"]
+    B -->|缺少能力| D["查本机接口与扩展目录"]
+    D --> E{"能用独立扩展完成吗？"}
+    E -->|能| F["在本地副本适配<br/>按授权启用"]
+    E -->|不能| G["记录缺少的接口<br/>保留核心框架"]
+    F --> C
+    C --> H{"核验结果符合预期吗？"}
+    H -->|通过| I["保留配置与实测记录"]
+    H -->|失败| J["检查副作用并恢复配置<br/>不自动重放写操作"]
+    classDef good fill:#e2f6ec,color:#14513d,stroke:#439578
+    classDef stop fill:#fff3db,color:#724509,stroke:#ca9038
+    class I good
+    class G,J stop
+```
+
+这是推荐的本机适配流程，由用户和 Agent 决定何时执行。**外部扩展**只改 `.local/extensions/` 副本及已授权配置。**框架维护**才涉及 `.local/variants/` 的 `init / verify / activate / rollback`，普通扩展任务不得借此改动核心。配置回退无法撤销已写入零件的修改。
+
+### 如何控制上下文和进程开销
+
+- 普通建模跳过外部资料库。查询专业问题时先看候选和章节，单次正文片段最多 30 行、1,800 字符。
+- 管理器搜索不启动后端。按服务查询时每页最多 5 个工具名，按名称读取参数，长结果返回 1,200 字符预览与本地路径。旧的直连配置需要手动迁移，否则客户端仍可能加载全部工具。
+- 以上是输出上限，实际 Token 用量取决于客户端和任务，尚无统一节省比例。
 
 改编内容放在 `.local/extensions/` 的独立副本中，按客户端要求加载。已有知识库可以直接引用本地路径，无需搬迁或上传。
 
@@ -222,7 +262,7 @@ python tools/external-sources/fetch.py --all
 ### 复制给本机 Agent 的改编提示词
 
 ~~~text
-请在我的电脑上为 NX-Agent-Kit 整理和适配选定的扩展。只改 .local/extensions/ 下的扩展副本和已授权的客户端配置，不改底层框架或其副本。
+请在我的电脑上为 NX-Agent-Kit 整理和适配选定的扩展。只改 .local/extensions/ 下的扩展副本、获准的 .local/mcp-manager/servers.json 和客户端配置，不改底层框架或其副本。
 仓库地址：[粘贴上方一个 GitHub 链接]
 目标功能：[例如检查轴套工程图是否遗漏孔位尺寸]
 
@@ -252,6 +292,26 @@ python tools/external-sources/fetch.py --all
 </details>
 
 ---
+
+## 常见问题
+
+**NX 12 或其他版本能直接用吗？** 当前主线有 NX 1872 后台长方体的实测记录。其他版本先核对安装目录、完整 Build、Runner、NXOpen 文档及许可。检索到 .NET 或 C++ 声明不保证 Python 存在相同调用。工具隐藏时先看 `nx_toolbox` 的原因。
+
+**必须使用 WorkBuddy、会编程或有独显吗？** 可换用能访问本机终端和 MCP 的 Agent。首次尝试可复制上方提示词。自定义代码仍需审阅。框架没有单独的独显要求，NX 和本地模型的硬件需求另计。使用本地模型时，客户端也要具备工具调用能力。
+
+**每次都要按 Alt+F8 吗？** 后台任务不用。新开的交互会话要访问当前部件时，在目标窗口加载一次实时桥，不要重复运行。后台成功不代表当前窗口已经连通。遇到 `NX_BRIDGE_UNAVAILABLE` 先查[运行指南](docs/RUNTIME.md)。
+
+**能自动出图、分析异常或做 CAM、CAE 吗？** 可从特征和几何检查、装配干涉、出图、加工工序或仿真入手做二次开发，具体取决于版本、接口、许可和工程规则。仓库内的排错资料不等于可用的求解器或完整刀路流程。工程图部分入口在 Python 桥中不可用，见[已知限制](docs/architecture.md)。没有验证可直接用于生产的全自动加工流程。
+
+**费用和数据怎么处理？** 自备 NX 许可和 Agent。模型、在线标准件服务等可能另行收费。NX 建模和本地索引在本机运行，云端 Agent 可能接收提示词、工具输出或文件内容。处理客户资料前确认服务的数据范围，优先使用脱敏样件。仅关闭外部 MCP 不代表模型离线。
+
+**怎么更新、停用或恢复？** 先备份自己的扩展、客户端配置和零件。新目录升级后重新生成配置，逐项迁移扩展。停用外部服务时把本机清单的 `enabled` 设为 `false`。移除项目时只删除客户端中本项目的服务项，或核对后恢复备份。待任务结束、保存工作并关闭相关会话后再清理项目目录，不要卸载共享 Python 或 NX。
+
+## 共测与后续方向
+
+优先收集更多 NX Build、客户端原生调用和复杂特征的实测结果，再根据可复现的问题完善适配。官方 MCP 协同仍在评估，暂无发布承诺。
+
+[反馈兼容性](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=compatibility.yml) · [贡献测试案例或独立扩展](CONTRIBUTING.md)
 
 ## 使用边界与文档导航
 
