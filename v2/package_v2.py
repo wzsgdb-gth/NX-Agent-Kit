@@ -1,0 +1,280 @@
+"""Build and check the V2 trial ZIP. Requires only Python 3.12 stdlib."""
+
+import argparse
+import hashlib
+import io
+import os
+import stat
+import zipfile
+from pathlib import Path
+
+# Keep an explicit list in source control. Never add files by walking a checkout.
+V2_FILES = [
+    "AUTHORIZED.md",
+    "BACKGROUND.md",
+    "BACKGROUND_BATCH.md",
+    "BINDING_REPAIR.md",
+    "EXECUTION_MODES.md",
+    "EXTENSIONS.md",
+    "FIRST_RUN.md",
+    "LOCAL_ADAPTERS.md",
+    "MANAGER.md",
+    "MIGRATION.md",
+    "NX1872_ACCEPTANCE.md",
+    "PACKAGING.md",
+    "PLUGIN_SDK.md",
+    "PROVENANCE.md",
+    "README.md",
+    "START.md",
+    "Start-V2.cmd",
+    "VALIDATION_REPORT.md",
+    "acceptance.py",
+    "adapt.py",
+    "api_diagnostics.py",
+    "authorized_journal.py",
+    "background.py",
+    "background_batch.py",
+    "background_journal.py",
+    "background_shapes.py",
+    "binding_repair.py",
+    "bootstrap.py",
+    "box_journal.py",
+    "catalog.py",
+    "channel.py",
+    "compat.py",
+    "doctor.py",
+    "draft_solver.py",
+    "engineering.py",
+    "engineering_tools.py",
+    "examples/profile-parts.json",
+    "execution_modes.py",
+    "extensions.py",
+    "gui.py",
+    "guide.py",
+    "local_adapters.py",
+    "manager.py",
+    "motion.py",
+    "nxak2_journal.py",
+    "package_v2.py",
+    "planning.py",
+    "plugin_sdk.py",
+    "preview_journal.py",
+    "probe.py",
+    "production.py",
+    "production_tools.py",
+    "provenance.py",
+    "recovery.py",
+    "requirements.txt",
+    "resident/Bridge.cs",
+    "resident/NxPlugin.cs",
+    "resident/Offline.cs",
+    "resident/README.md",
+    "resident/client.py",
+    "resident/session.py",
+    "resource_index.py",
+    "scripts.py",
+    "serve.py",
+    "solid_ops.py",
+    "solid_tools.py",
+    "task_journal.py",
+    "task_tools.py",
+    "tests/test_acceptance.py",
+    "tests/test_adapt.py",
+    "tests/test_api_diagnostics.py",
+    "tests/test_authorized_journal.py",
+    "tests/test_background_batch.py",
+    "tests/test_background_shapes.py",
+    "tests/test_binding_repair.py",
+    "tests/test_bootstrap.py",
+    "tests/test_compat.py",
+    "tests/test_complex_background.py",
+    "tests/test_core.py",
+    "tests/test_doctor.py",
+    "tests/test_execution_modes.py",
+    "tests/test_extensions.py",
+    "tests/test_local_adapters.py",
+    "tests/test_manager.py",
+    "tests/test_migration.py",
+    "tests/test_motion.py",
+    "tests/test_optional.py",
+    "tests/test_package_v2.py",
+    "tests/test_plugin_sdk.py",
+    "tests/test_production.py",
+    "tests/test_profile_examples.py",
+    "tests/test_provenance.py",
+    "tests/test_recovery.py",
+    "tests/test_resident.py",
+    "tests/test_resident_session.py",
+    "tests/test_resource_budget.py",
+    "tests/test_solids.py",
+    "tests/test_tasks.py",
+    "tests/test_validation_report.py",
+    "tests/test_workshop.py",
+    "validation_report.py",
+    "workshop.py",
+    "workshop_tools.py",
+]
+FILES = tuple(
+    sorted(
+        [
+            "LICENSE",
+            "LICENSE-GPL-3.0",
+            "THIRD_PARTY_NOTICES.md",
+            *("v2/" + p for p in V2_FILES),
+        ]
+    )
+)
+MANIFEST = "SHA256SUMS"
+FILE_LIMIT = 2 * 1024 * 1024
+ARCHIVE_LIMIT = 16 * 1024 * 1024
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def digest(raw):
+    return hashlib.sha256(raw).hexdigest()
+
+
+def regular(path, limit):
+    meta = path.lstat()
+    if (
+        not stat.S_ISREG(meta.st_mode)
+        or meta.st_nlink != 1
+        or path.resolve() != path.absolute()
+        or not 0 < meta.st_size <= limit
+    ):
+        raise ValueError("invalid, redirected or oversized file")
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) != meta.st_size:
+        raise ValueError("file changed during read")
+    return data
+
+
+def source_bytes(path):
+    raw = regular(path, FILE_LIMIT)
+    text = raw.decode("utf8")
+    if "\x00" in text or not text.strip():
+        raise ValueError("expected nonempty UTF-8 text")
+    lf = text.replace("\r\n", "\n")
+    if path.suffix == ".cmd":
+        lf = lf.replace("\n", "\r\n")
+    data = lf.encode("utf8")
+    if len(data) > FILE_LIMIT:
+        raise ValueError("oversized text")
+    return data
+
+
+def encode(payloads):
+    manifest = "".join(f"{digest(payloads[name])}  {name}\n" for name in FILES).encode(
+        "ascii"
+    )
+    stream = io.BytesIO()
+    with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
+        for name in (*FILES, MANIFEST):
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = (stat.S_IFREG | 0o644) << 16
+            archive.writestr(info, manifest if name == MANIFEST else payloads[name])
+    data = stream.getvalue()
+    if len(data) > ARCHIVE_LIMIT:
+        raise ValueError("archive too large")
+    return data
+
+
+def inspect_zip(data):
+    # Exact member order rejects path traversal, Windows aliases, extras and duplicates.
+    if len(data) > ARCHIVE_LIMIT:
+        raise ValueError("archive too large")
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        entries = archive.infolist()
+        if [e.orig_filename for e in entries] != [*FILES, MANIFEST]:
+            raise ValueError("unexpected member path or order")
+        payloads = {}
+        size = 0
+        for entry in entries:
+            size += entry.file_size
+            if (
+                entry.filename != entry.orig_filename
+                or entry.flag_bits != 0
+                or entry.compress_type != zipfile.ZIP_STORED
+                or entry.compress_size != entry.file_size
+                or not 0 < entry.file_size <= FILE_LIMIT
+                or size > ARCHIVE_LIMIT
+                or not stat.S_ISREG(entry.external_attr >> 16)
+            ):
+                raise ValueError("unsafe member metadata")
+            raw = archive.read(entry)
+            if entry.filename != MANIFEST:
+                payloads[entry.filename] = raw
+    if encode(payloads) != data:
+        raise ValueError("manifest or ZIP layout mismatch")
+    return {"files": len(payloads), "bytes": len(data), "sha256": digest(data)}
+
+
+def checksum(path, data):
+    if path.suffix != ".zip" or not path.stem or not path.name.isprintable():
+        raise ValueError("expected .zip output")
+    return f"{digest(data)}  {path.name}\n".encode()
+
+
+def verify(path):
+    path = Path(path)
+    data = regular(path, ARCHIVE_LIMIT)
+    if regular(path.with_suffix(".zip.sha256"), 2048) != checksum(path, data):
+        raise ValueError("ZIP sidecar mismatch")
+    return inspect_zip(data)
+
+
+def build(path, root=ROOT):
+    path = Path(path)
+    root = Path(root).resolve(strict=True)
+    payloads = {}
+    size = 0
+    for name in FILES:
+        raw = source_bytes(root / name)
+        size += len(raw)
+        if size > ARCHIVE_LIMIT:
+            raise ValueError("input too large")
+        payloads[name] = raw
+    data = encode(payloads)
+    side = checksum(path, data)
+    inspect_zip(data)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.parent.resolve() != path.parent.absolute():
+        raise ValueError("redirected output directory")
+    created = []
+    try:
+        for file, raw in ((path, data), (path.with_suffix(".zip.sha256"), side)):
+            with file.open("xb") as stream:
+                created.append(file)
+                stream.write(raw)
+        return verify(path)
+    except Exception:
+        for file in created:
+            file.unlink(missing_ok=True)
+        raise
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("action", choices=("build", "verify"))
+    cli.add_argument("zip", type=Path)
+    args = cli.parse_args()
+    try:
+        path = Path(os.path.abspath(args.zip))
+        info = (build if args.action == "build" else verify)(path)
+    except FileExistsError:
+        cli.exit(2, "output exists; choose a new ZIP filename\n")
+    except FileNotFoundError as exc:
+        cli.exit(2, f"missing required file: {Path(exc.filename).name}\n")
+    except (OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+        cli.exit(
+            2, "check the fixed file list, paths, ZIP contents and SHA-256 sidecar\n"
+        )
+    print(
+        f"{info['files']} files + SHA256SUMS; {info['bytes']} bytes; SHA256 {info['sha256']}"
+    )
+
+
+if __name__ == "__main__":
+    main()

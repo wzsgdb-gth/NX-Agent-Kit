@@ -1,6 +1,23 @@
+# NX-Agent-Kit V2 · 独立核心试用版
+
+用本机 AI Agent 检索 NXOpen 文档、预览零件参数，再在 Siemens NX（UG）测试件中验证建模结果。**V2 已接入 Windows 离线测试，NX 1872 实机验收仍待完成。**
+
+[第一次使用](v2/FIRST_RUN.md) · [桌面管理器](v2/MANAGER.md) · [完整技术说明](v2/README.md) · [实机验收单](v2/NX1872_ACCEPTANCE.md) · [源码审查](v2/PROVENANCE.md)
+
+| 想先做什么 | 操作 |
+|---|---|
+| 没装 NX，先看看效果 | 准备外部 Python 3.12，打开 `v2/Start-V2.cmd`，选 2 安装，再次打开选 6，点击「一键预览四件套」 |
+| 连接本机 NX | 在管理器检查环境、验证 MCP 服务并生成独立配置。先用只读 Journal 核对工作件 |
+| 开发自己的参数化插件 | 从[阶梯轴模板](v2/PLUGIN_SDK.md)开始，先预览，再决定是否提交 |
+| 试用独立 ZIP | 在 [V2 分支 CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml?query=branch%3Av2%2Findependent-core) 最近成功的 push 运行中下载 `NX-Agent-Kit-V2-preview`，解开外层下载包后校验其中的 ZIP |
+
+V2 在 `v2/` 下独立运行。根目录安装脚本、下文的演示图片与实测记录属于 V1。请在独立客户端配置中试用 V2，保留原有配置和零件备份。完整仓库可按需使用第三方扩展，轻量试用包不附第三方快照、Siemens 软件或用户资料。
+
+---
+
 <div align="center">
 
-# NX-Agent-Kit
+# NX-Agent-Kit V1 · 原有使用指南
 
 **让 AI Agent 接入你正在用的 Siemens NX（UG）**
 

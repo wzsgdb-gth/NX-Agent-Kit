@@ -99,6 +99,25 @@ class ManagerTests(TestCase):
         self.assertNotEqual(result.rows[-1], anchored.rows[-1])
         self.assertFalse((self.home / ".nxak-v2").exists())
 
+    def test_sample_always_offline(self):
+        with (
+            patch.object(manager.adapt, "installed") as installed,
+            patch.object(manager.background_batch, "submit") as submit,
+        ):
+            result = manager.run("sample", self.home / "不存在", self.output)
+            installed.assert_not_called()
+            submit.assert_not_called()
+        self.assertEqual(len(result.rows), 5)
+        for row, label in zip(
+            result.rows[:4], ("孔板", "轮廓拉伸", "旋转体", "圆弧拉伸"), strict=True
+        ):
+            self.assertIn(label, row[0])
+        self.assertIn("未绑定安装", result.note)
+        self.assertEqual(
+            result.rows[-1], manager.run("preview", item=manager.SAMPLE).rows[-1]
+        )
+        self.assertFalse(self.output.exists())
+
     def test_worker_errors_redacted(self):
         events = queue.Queue()
         with patch.object(manager, "run", side_effect=RuntimeError("PRIVATE")):
@@ -122,6 +141,20 @@ class ManagerTests(TestCase):
         self.addCleanup(window.destroy)
         window.withdraw()
         app = manager.Manager(window, auto_scan=False)
+
+        def finish():
+            deadline = time.monotonic() + 10
+            while app.busy and time.monotonic() < deadline:
+                window.update()
+                time.sleep(0.01)
+            self.assertFalse(app.busy)
+
+        self.assertTrue(all(b.instate(["disabled"]) for b in app.setup_buttons))
+        self.assertTrue(app.heartbeat.instate(["disabled"]))
+        app.sample.invoke()
+        finish()
+        self.assertEqual(app.status.get(), "仅预览")
+        self.assertIn("圆弧拉伸", app.output.get("1.0", "end"))
         with patch.object(app.dialog, "askopenfilename", return_value="") as chooser:
             app.preview()
             self.assertEqual(
@@ -133,15 +166,42 @@ class ManagerTests(TestCase):
         self.assertTrue(app.busy)
         self.assertEqual(str(app.roots["state"]), "disabled")
         app.start("save", str(self.output))
-        deadline = time.monotonic() + 10
-        while app.busy and time.monotonic() < deadline:
-            window.update()
-            time.sleep(0.01)
-        self.assertFalse(app.busy)
+        finish()
         self.assertFalse(self.output.exists())
         self.assertEqual(str(app.roots["state"]), "readonly")
         self.assertEqual(app.title.get(), "环境诊断")
         self.assertIn("1872", app.output.get("1.0", "end"))
+        profile = "res" + "b" * 24
+        report = {
+            "candidates": [{"profile": profile, "pid_hint": 42, "protocol": 2}],
+            "partial": False,
+        }
+        with patch.object(manager.client, "discover", return_value=report):
+            app.start("discover")
+            finish()
+        self.assertFalse(app.profile.get())
+        self.assertTrue(app.heartbeat.instate(["disabled"]))
+        app.sessions.current(0)
+        app.choose_profile()
+        self.assertTrue(app.heartbeat.instate(["!disabled"]))
+        with patch.object(
+            manager.client, "ask", return_value={"result": {"connected": True}}
+        ):
+            app.heartbeat.invoke()
+            finish()
+        self.assertIsNotNone(app.expiry)
+        window.after_cancel(app.expiry)
+        app.expire_heartbeat()
+        self.assertEqual(app.status.get(), "待核对")
+        with patch.object(manager.client, "ask", side_effect=OSError):
+            app.heartbeat.invoke()
+            finish()
+        self.assertEqual(app.profile.get(), "")
+        self.assertTrue(app.heartbeat.instate(["disabled"]))
+        app.start("diagnose")
+        app.root.set("")
+        finish()
+        self.assertNotIn("1872", app.output.get("1.0", "end"))
         app.profile.set("old")
         app.clear()
         self.assertEqual(app.profile.get(), "")

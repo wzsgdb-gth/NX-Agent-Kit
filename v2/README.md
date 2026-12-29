@@ -2,6 +2,8 @@
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，已接入 Windows 离线 CI，尚未完成 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
+[第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
+
 ## 选择入口
 
 | 想做什么 | 从这里开始 |
@@ -18,7 +20,7 @@
 | 核查源码与依赖边界 | [源码溯源审查](PROVENANCE.md) |
 | 验收本机 API、交互和后台结果 | [NX 1872 验收单](NX1872_ACCEPTANCE.md) |
 
-没有 NX 也可以先预览。安装依赖后在管理器打开 [四件套示例](examples/profile-parts.json)，或在 v2 目录运行 `.\.venv\Scripts\python.exe background_batch.py examples/profile-parts.json`。程序按顺序列出四孔板、梯形拉伸件、回转套筒和扇形拉伸件的参数与理论体积。预览不启动 NX，也不会生成零件文件。
+没有 NX 也可以先预览。安装依赖后在管理器点击「一键预览四件套」查看[示例](examples/profile-parts.json)，或在 v2 目录运行 `.\.venv\Scripts\python.exe background_batch.py examples/profile-parts.json`。程序按顺序列出四孔板、梯形拉伸件、回转套筒和扇形拉伸件的参数与理论体积。预览不启动 NX，也不会生成零件文件。
 
 ### 技术架构
 

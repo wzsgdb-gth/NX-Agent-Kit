@@ -6,12 +6,29 @@ import os
 import queue
 import threading
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import adapt
 import background_batch
 import doctor
 from resident import client
+
+SAMPLE = Path(__file__).resolve().parent / "examples" / "profile-parts.json"
+SHAPES = {
+    "plate": "孔板",
+    "extrude": "轮廓拉伸",
+    "revolve": "旋转体",
+    "arc_extrude": "圆弧拉伸",
+    "box": "长方体",
+    "sphere": "球体",
+    "cylinder": "圆柱",
+    "cone": "圆锥",
+    "shaft": "阶梯轴",
+    "tube": "套筒",
+    "flange": "法兰",
+    "vpulley": "带轮毛坯",
+}
 
 
 class Hint(ValueError):
@@ -31,9 +48,11 @@ def run(action, selected="", item=""):
     if action == "scan":
         candidates = tuple(str(p) for p in adapt.discover())
         note = (
-            "请选择一套安装，再运行环境诊断。"
+            "已选中唯一安装。点击「检查环境」继续。"
+            if len(candidates) == 1
+            else "请选择一套安装，再运行环境诊断。"
             if candidates
-            else "未发现安装。可手动选择含 NXBIN 或 UGII 的文件夹，也可直接预览后台计划。"
+            else "可直接点击「一键预览四件套」。如已安装 NX，请手动选择含 NXBIN 或 UGII 的目录。"
         )
         return Result(
             f"发现 {len(candidates)} 套 NX 安装",
@@ -43,12 +62,13 @@ def run(action, selected="", item=""):
         )
 
     root = None
-    if selected:
+    if selected and action != "sample":
         root = Path(selected).resolve(strict=True)
         if not adapt.installed(root):
             raise Hint("请选择含 NXBIN 或 UGII 的 NX 安装根目录。")
-    if action == "preview":
-        plan = background_batch.preview(Path(item), root)
+    if action in ("sample", "preview"):
+        source = SAMPLE if action == "sample" else Path(item)
+        plan = background_batch.preview(source, root)
         rows = []
         for i, entry in enumerate(plan["items"], 1):
             request = entry["request"]
@@ -57,12 +77,14 @@ def run(action, selected="", item=""):
             )
             rows.append(
                 (
-                    f"{i:02d}   {request['shape']}    ·    {entry['expected_mm3']:,.3f} mm³",
+                    f"{i:02d}   {SHAPES.get(request['shape'], request['shape'])}    ·    {entry['expected_mm3']:,.3f} mm³",
                     json.dumps(params, ensure_ascii=False),
                 )
             )
         rows.append(("计划指纹", plan["fingerprint"]))
         scope = "已绑定所选安装" if root else "未绑定安装"
+        if action == "sample":
+            scope = "随附样例，未绑定安装"
         return Result(
             f"{len(plan['items'])} 个零件  ·  理论体积",
             scope + "。仅检查参数，不创建任务，不占用 NX 许可。",
@@ -180,6 +202,7 @@ def run(action, selected="", item=""):
             "常驻会话已响应",
             "本次只读查询成功。会话可能过期，请在需要时重新确认。",
             [
+                ("检查时间", datetime.now().strftime("%H:%M:%S")),
                 ("本次会话", item),
                 ("进程", str(status.get("session_pid", "未知"))),
                 ("当前工作件", "已打开" if status.get("work_part") else "未打开"),
@@ -195,6 +218,7 @@ def worker(messages, action, selected, item):
         result = Result("操作未完成", str(exc), [], "未通过")
     except Exception:  # noqa: BLE001 - keep private paths and malformed inputs out of the UI
         hint = {
+            "sample": "无法读取随附四件套。请检查 examples 下的 profile-parts.json 是否完整。",
             "preview": "请检查 JSON 结构、参数和文件大小。仅支持 1 至 12 项，最大 32 KiB。",
             "heartbeat": "请检查插件、会话标识和授权。重新发现后再手动选择。",
             "save": "请确认目标文件不存在、目录可写，并检查 MCP 依赖。",
@@ -214,6 +238,8 @@ class Manager:
         self.busy = False
         self.messages = queue.Queue()
         self.controls = []
+        self.session_options = ()
+        self.expiry = None
         self.root = tk.StringVar(window)
         self.profile = tk.StringVar(window)
         self.status = tk.StringVar(window, value="就绪")
@@ -237,7 +263,7 @@ class Manager:
         style.configure(
             "TButton",
             font=normal,
-            padding=(10, 7),
+            padding=(10, 5),
             background="#eef3f8",
             foreground="#173350",
             borderwidth=0,
@@ -309,14 +335,18 @@ class Manager:
             label(nav, text, 13, "#53718e", True).pack(fill="x", pady=(6, 5))
 
         def navbutton(text, cmd, accent=False):
-            button(nav, text, cmd, accent).pack(fill="x", pady=(0, 4))
+            widget = button(nav, text, cmd, accent)
+            widget.pack(fill="x", pady=(0, 3))
+            return widget
 
         group("01    本机设置")
-        navbutton("检查环境", lambda: self.start("diagnose"), True)
-        navbutton("验证 MCP 服务", lambda: self.start("verify"))
-        navbutton("新建独立配置…", self.save)
+        self.setup_buttons = [
+            navbutton("检查环境", lambda: self.start("diagnose"), True),
+            navbutton("验证 MCP 服务", lambda: self.start("verify")),
+            navbutton("新建独立配置…", self.save),
+        ]
         group("02    常驻只读插件")
-        navbutton("发现会话", lambda: self.start("discover"))
+        self.setup_buttons.append(navbutton("发现会话", lambda: self.start("discover")))
         self.sessions = ttk.Combobox(
             nav,
             textvariable=self.profile,
@@ -325,8 +355,12 @@ class Manager:
             font=("Consolas", -13),
         )
         self.sessions.pack(fill="x", pady=(0, 5))
-        navbutton("检查心跳", lambda: self.start("heartbeat", self.profile.get()))
-        group("03    后台建模")
+        self.sessions.bind("<<ComboboxSelected>>", self.choose_profile)
+        self.heartbeat = navbutton(
+            "检查心跳", lambda: self.start("heartbeat", self.profile.get())
+        )
+        group("03    离线预览")
+        self.sample = navbutton("一键预览四件套", lambda: self.start("sample"), True)
         navbutton("预览批处理计划…", self.preview)
         pane = tk.Frame(body, bg="white", padx=20, pady=16)
         pane.grid(row=0, column=1, sticky="nsew")
@@ -371,9 +405,32 @@ class Manager:
         if auto_scan:
             self.start("scan")
 
+    def refresh_controls(self):
+        for button in self.setup_buttons:
+            button.configure(state="normal" if self.root.get() else "disabled")
+        self.heartbeat.configure(
+            state="normal" if self.profile.get() in self.session_options else "disabled"
+        )
+        self.sessions.configure(
+            values=self.session_options,
+            state="readonly" if self.session_options else "disabled",
+        )
+
+    def choose_profile(self, event=None):
+        self.refresh_controls()
+        self.render(
+            Result(
+                "会话待核对",
+                "确认标识与 NX 输出一致后再点击「检查心跳」。",
+                [("选择的会话", self.profile.get())],
+                "待核对",
+            )
+        )
+
     def clear(self, event=None):
-        self.sessions.configure(values=())
+        self.session_options = ()
         self.profile.set("")
+        self.refresh_controls()
         self.render(
             Result(
                 "开始使用",
@@ -426,10 +483,11 @@ class Manager:
         self.busy = True
         selected = self.root.get()
         if action in ("scan", "discover"):
-            self.sessions.configure(values=())
+            self.session_options = ()
             self.profile.set("")
         for widget in [*self.controls, self.roots, self.sessions]:
             widget.configure(state="disabled")
+        self.context = (selected, self.profile.get())
         self.render(Result("处理中", "正在本机检查，请稍候。", [], "运行中"))
         self.progress.start(12)
         threading.Thread(
@@ -447,27 +505,52 @@ class Manager:
         self.progress.stop()
         for widget in self.controls:
             widget.configure(state="normal")
-        for widget in (self.roots, self.sessions):
-            widget.configure(state="readonly")
+        self.roots.configure(state="readonly")
+        if self.context != (self.root.get(), self.profile.get()):
+            self.clear()
+            return
         if action == "scan":
             self.roots.configure(values=result.choices)
             self.root.set(result.choices[0] if len(result.choices) == 1 else "")
         if action == "discover":
-            self.sessions.configure(values=result.choices)
+            self.session_options = result.choices
+        if action == "heartbeat" and result.state == "未通过":
+            self.session_options = ()
+            self.profile.set("")
+        self.refresh_controls()
         self.render(result)
+        if action == "heartbeat" and result.state == "完成":
+            self.expiry = self.window.after(30000, self.expire_heartbeat)
+
+    def expire_heartbeat(self):
+        self.expiry = None
+        self.render(
+            Result(
+                "请重新检查心跳",
+                "上次心跳已超过 30 秒，当前连接状态未知。",
+                [],
+                "待核对",
+            )
+        )
 
     def render(self, result):
+        if self.expiry is not None:
+            self.window.after_cancel(self.expiry)
+            self.expiry = None
         self.title.set(result.title)
         self.note.set(result.note)
         self.status.set(result.state)
         self.badge.configure(
-            fg="#b44628" if result.state in ("未通过", "待检查") else "#14655e"
+            fg="#b44628"
+            if result.state in ("未通过", "待检查", "待核对")
+            else "#14655e"
         )
         self.output.configure(state="normal")
         self.output.delete("1.0", "end")
         for key, value in result.rows:
             self.output.insert("end", key + "\n", "key")
             self.output.insert("end", value + "\n", "value")
+        self.output.yview_moveto(0)
         self.output.configure(state="disabled")
 
     def close(self):
