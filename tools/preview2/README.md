@@ -1,3 +1,19 @@
+# NXAK 02.4 · 本机适配经验库
+
+适用于 Windows 和外部 Python 3.12，解压后在包根目录运行。首次使用见下文 02.2。每台电脑独立存储。经验库只帮助找回匹配的诊断配置、查看最近一次成功的能力和时间。它不会启动建模或恢复授权。
+
+~~~powershell
+py -3.12 -I -S -B experience.py find
+py -3.12 -I -S -B experience.py observe
+py -3.12 -I -S -B experience.py recall
+~~~
+
+- find 按实际安装重新计算配置摘要。多版本可加 --root 指定安装根目录。prepare_profile 表示需创建候选。review_candidate 表示已有匹配配置，核对后可用 local_profile.py activate 加输出的 revision 显式启用。reuse_selection 表示已选中。不自动切换目标。
+- observe 仅记录本次实测通过的项目。前台须有当前授权并读取工作件单位与实体数。默认不启动后台 NX。只有在明确允许占用许可后，才可追加 --background-root 和已选中的绝对安装根目录，启动一次空会话并再次核对安装与前台状态。后台失败返回 1，不自动重试。
+- recall 不写文件，不启动后台 NX。它重新核对当前配置并查询前台。只以 live_part_read_verified 表示本次前台读取。history.background 只表示过去一次空会话可用，不能证明当前许可或建模能力。checked_at 为 UTC Unix 秒。recorded 只列本轮新增或更新的项目。
+- 经验记录保存在配置目录下 experience 子目录。配置和诊断输出包含本机路径，经验文件仅含版本摘要、时间、内置 Python 版本及校验信息。不要上传本机诊断输出。配置文件变化按 02.3 处理，附加引用、XML 或诊断实现变化返回 changed，需重新实测。损坏的记录停止使用，保留原件核对。
+- 默认使用用户配置目录。独立试验时在每个工具的子命令前加入相同的 --store 路径。回退到 02.3 不需要迁移该目录，旧版不会使用经验记录。运行 py -3.12 -I -S -B test_experience.py 可执行模拟回归。
+
 # NXAK 02.3 · 本机诊断与配置恢复
 
 在解压目录使用外部 Python 3.12。首次使用先按下文 02.2 创建并选择诊断目标。要直接查看前后台中文建议，可运行 py -3.12 -I -S -B diagnose.py。默认不会启动 NX 或改变任何配置。
