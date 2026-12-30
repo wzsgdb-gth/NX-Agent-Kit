@@ -13,10 +13,12 @@ local = ["plan.py", "flange_spec.py", "plan_receipt.py", "flange.json",
          "test_plan.py", "test_plan_cli.py", "PLAN.md", "prepare.py", "engine_views.py",
          "flange_steps.py", "test_prepare.py", "test_engine_views.py", "test_flange_steps.py"]
 if not args.core_only:
-    files += ["v2/solid_ops.py", "tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
+    files += ["v2/p9/client.py", "v2/p9/build.ps1", "v2/p9/Writer.cs", "v2/p9/NxModel.cs",
+              "v2/p9/Plugin.cs", "v2/p9/TestHost.cs", "v2/solid_ops.py", "tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
               "v2/recovery.py", "v2/doctor.py", "v2/channel.py", "v2/resident/session.py",
               "v2/resident/Bridge.cs", "v2/resident/NxPlugin.cs"]
-    local += ["batch.py", "batch_plan.py", "batch_audit.py", "flanges.json", "test_batch.py",
+    local += ["front.py", "front_checks.py", "test_front.py", "test_front_checks.py", "verify_front.py",
+              "batch.py", "batch_plan.py", "batch_audit.py", "flanges.json", "test_batch.py",
               "test_batch_plan.py", "test_batch_audit.py", "test_batch_control.py",
               "build.py", "build_journal.py", "test_build.py", "test_reopen.py", "flange_inch.json",
               "measure.py", "measure_background.py", "measure_journal.py",

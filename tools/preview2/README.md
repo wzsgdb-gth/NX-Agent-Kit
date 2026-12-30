@@ -1,3 +1,29 @@
+# NXAK 03.5 · 前台法兰预览与自动撤销
+
+本地可信目录解压后，使用外部 Python 3.12、Windows .NET Framework 编译器和目标机 NX。以下示例限已实测的 NX 1872.1500。先离线检查，再编译预览专用 DLL。指定空的新目录。
+
+~~~powershell
+$root = "D:\Program Files\Siemens\NX1872"
+py -3.12 -I -S -B prepare.py foreground flange.json
+.\v2\p9\build.ps1 -PreviewOnly -Root $root -OutDir "D:\NXAK-Core-Lab-01\my-preview-bridge"
+~~~
+
+在空闲 NX 测试会话用 Ctrl+U 或“文件 → 执行 → NX Open”加载新编译的 NxakPreview.dll。核对 NXAK 03.5 Preview 提示，本人同意后会创建新的未保存毫米测试件，授权 15 分钟，最多 150 次预览。期间不要切换、保存或编辑该件。重复加载同一 DLL 可提前撤销授权。原 P9 通用写入桥和只读桥均不能用作本版预览桥。
+
+~~~powershell
+py -3.12 -I -S -B front.py list --root $root
+$session = "替换为本次授权对应的 profile"
+py -3.12 -I -S -B front.py preview flange.json --root $root --profile $session --allow-preview
+py -3.12 -I -S -B front.py release --root $root --profile $session
+py -3.12 -I -S -B front.py list --root $root
+~~~
+
+按 PID 和本次授权明确选择会话。preview 仅允许样例固定法兰单步预览。DLL 在 NX 主线程创建实体，检查尺寸、面数及体积，再撤销并复核快照。预览可能快到屏幕未刷新。rolled_back（退出码 0）表示几何已测量、撤销和后置状态通过，空白测试件仍打开。没有保留成品或保存功能。release 只释放授权。
+
+rejected（退出码 2）表示未发起预览。uncertain（退出码 3）表示提交或回滚未完整确认，保留 operation_id 和 seq，人工检查测试件与本机回执。不要自动重放、切换通道或跨工作件撤销。换件发生在建模后时，原测试件可能留有实体，桥会锁定。授权到期不替代结果核验。独立验证脚本 verify_front.py 只用于自建 NXOpen 测试进程，不代替交互会话授权。
+
+前后台入口均保留，可单独切回 03.4 解压目录。切回前先释放预览授权。
+
 # NXAK 03.4 · 后台批量法兰
 
 在可信的解压目录使用外部 Python 3.12。样例 flanges.json 包含四孔、六孔和八孔法兰。每批 1 至 12 件，文件为不带 BOM 的 UTF-8 JSON，最多 16384 字节。每项都是 [原始单件计划](PLAN.md)，request_id 在批内唯一。首次运行先离线预检。

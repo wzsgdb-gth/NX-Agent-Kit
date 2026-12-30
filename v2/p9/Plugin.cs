@@ -13,10 +13,17 @@ public class NxakTestWriter {
         if (busy) return;
         if (writer!=null && !writer.Closed) { Stop(); return; }
         Stop();
+#if NXAK_PREVIEW
+        if(MessageBox.Show("Allow local flange previews for 15 minutes in ONE NEW unsaved metric test part?\n"+
+            "One fixed flange per preview, up to 150 previews. Automatic rollback. No keep or save.\n"+
+            "Do not edit or switch the test part. Reload this DLL to revoke.",
+            "NXAK 03.5 Preview",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+#else
         if(MessageBox.Show("Allow local NXAK P9 test writes for 15 minutes in ONE NEW unsaved metric part?\n"+
             "Boxes (1-100 mm), fixed shafts and flanges only. Up to 12 steps per plan, 150 total.\n"+
             "May undo the last bridge batch. Do not edit the test part manually. Reload to revoke. No save.",
             "NXAK P9",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+#endif
         try {
             var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string root=Environment.GetEnvironmentVariable("UGII_BASE_DIR");

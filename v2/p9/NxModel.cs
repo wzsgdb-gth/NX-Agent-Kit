@@ -21,6 +21,9 @@ namespace Nxak.P9 {
         public string Tag { get { return p.Tag.ToString(); } }
         public bool Selected { get {
             return s.Parts.Work==p && s.Parts.Display==p && p.PartUnits==BasePart.Units.Millimeters
+#if NXAK_PREVIEW
+                && !System.IO.File.Exists(path)
+#endif
                 && String.Equals(path,p.FullPath,StringComparison.OrdinalIgnoreCase);
         } }
         Body[] Bodies() { return p.Bodies.ToArray(); }

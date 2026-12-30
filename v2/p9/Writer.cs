@@ -90,6 +90,9 @@ namespace Nxak.P9 {
                     ",\"feature_count\":" + model.Features + "}";
             return "{\"connected\":true,\"work_part\":true,\"session_pid\":" + pid +
                 ",\"work_part_tag\":\"" + model.Tag + "\",\"writer\":\"p9-v2\",\"seq\":" + sequence +
+#if NXAK_PREVIEW
+                ",\"preview_only\":true" +
+#endif
                 ",\"locked\":" + Flag(locked) + ",\"remaining\":" + (150-attempts) +
                 ",\"bodies\":" + model.Count + ",\"undo\":" + Flag(!locked && previous != null && model.CanUndo) + "}";
         }
@@ -130,6 +133,10 @@ namespace Nxak.P9 {
                     - Int64.Parse(h[5], CultureInfo.InvariantCulture);
                 if (age < -1 || age > 15) result = "{\"state\":\"expired\"}";
                 else {
+#if NXAK_PREVIEW
+                    if (h[6]!="preview" || lines.Length!=2 || lines[1]!="flange" ||
+                        model.Count!=0 || model.Features!=0) throw new FormatException();
+#endif
                     var steps = lines.Skip(1).Select(Step.Parse).ToArray();
                     if (h[6]=="undo" ? steps.Length!=0 : (steps.Length==0 || (h[6]!="keep" && h[6]!="preview")))
                         throw new FormatException();
