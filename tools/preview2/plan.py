@@ -38,16 +38,19 @@ def evaluate(raw: bytes) -> dict:
     return plan_receipt.receipt(key, "validated", plan=plan)
 
 
+def read_source(source):
+    if source == "-":
+        return sys.stdin.buffer.read(16385)
+    with open(source, "rb") as stream:
+        return stream.read(16385)
+
+
 def main():
     cli = argparse.ArgumentParser(description="Validate a flange plan offline. Does not start NX.")
     cli.add_argument("source", help="UTF-8 JSON file or - for stdin")
     source = cli.parse_args().source
     try:
-        if source == "-":
-            raw = sys.stdin.buffer.read(16385)
-        else:
-            with open(source, "rb") as stream:
-                raw = stream.read(16385)
+        raw = read_source(source)
     except OSError:
         print("Cannot read input", file=sys.stderr)
         return 1

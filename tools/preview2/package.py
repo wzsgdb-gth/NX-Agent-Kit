@@ -10,7 +10,8 @@ cli.add_argument("--core-only", action="store_true")
 args = cli.parse_args()
 files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
 local = ["plan.py", "flange_spec.py", "plan_receipt.py", "flange.json",
-         "test_plan.py", "test_plan_cli.py", "PLAN.md"]
+         "test_plan.py", "test_plan_cli.py", "PLAN.md", "prepare.py", "engine_views.py",
+         "flange_steps.py", "test_prepare.py", "test_engine_views.py", "test_flange_steps.py"]
 if not args.core_only:
     files += ["tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
               "v2/recovery.py", "v2/doctor.py", "v2/channel.py", "v2/resident/session.py",
