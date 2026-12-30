@@ -25,6 +25,7 @@ V2_FILES = [
     "PLUGIN_SDK.md",
     "PROVENANCE.md",
     "README.md",
+    "ROADMAP.md",
     "START.md",
     "Start-V2.cmd",
     "VALIDATION_REPORT.md",
