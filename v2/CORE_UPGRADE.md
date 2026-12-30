@@ -89,3 +89,13 @@ if ($LASTEXITCODE) { throw 'V1 discovery failed' }
 $file = [IO.File]::Open($observed, [IO.FileMode]::CreateNew)
 try { $file.Write([Text.Encoding]::UTF8.GetBytes($data)) } finally { $file.Dispose() }
 ~~~
+
+## 文件任务升级
+
+07.35.1 的完整包对新建、打开、保存和关闭任务使用 file_binding。提交时记录操作、目标路径、是否存在。已有文件还记录卷和文件标识、大小、修改时间及 SHA-256。在 NX 弹窗前和确认后重新检查。不匹配则停止。核对期间仍须独占测试目录，检查不能锁定其他应用的写入。外部 Python 与 NX 内置 Python 使用同一 Windows 卷序列号低 32 位。
+
+升级前先用原包处理待办。新版拒绝旧版未绑定的文件任务。若出现失败回执，先检查文件和 NX 当前状态，禁止根据失败回执自动重发。
+
+- V1 的 nx_save_part 不带路径，V2 要求明确的测试件文件名，只允许匹配的工作件原位保存。
+- V1 的 nx_close_part 默认先保存。迁移时先独立申请保存，确认回执和文件内容后再单独申请关闭。V2 只允许关闭唯一加载、未修改、已保存的独立测试件。旧请求中的 save=false 也不允许丢弃修改。无法确认修改状态时停止。
+- nx_export_step 要求已保存且未修改的毫米工作件、新目标文件名和当前快照。使用所选安装自带的 AP214 定义（如有），显式关闭 FileSaveFlag。导出到临时文件后核对 STEP 分段、结束标记、重复采样的文件身份及内容，并检查源件未变，再发布到新路径。只检查交换文件结构与稳定性，几何仍需另行验证。

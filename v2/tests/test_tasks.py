@@ -1,4 +1,6 @@
 import ast
+import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -311,7 +313,7 @@ class Tasks(TestCase):
 
         tj.workspace().mkdir(exist_ok=True, parents=True)
         path = tj.part_path("saved.prt")
-        path.touch()
+        path.write_bytes(b"part")
         self.part.FullPath = str(path)
         self.part.IsModified = False
         self.part.ComponentAssembly.RootComponent = None
@@ -347,3 +349,95 @@ class Tasks(TestCase):
         with self.assertRaises(ValueError):
             self.execute()
         self.part.Close.assert_not_called()
+
+    def rejected_file(self, key, approve):
+        with self.assertRaises(ValueError):
+            self.execute(approve)
+        self.assertEqual(tj.task_status(key)["state"], "failed")
+        self.assertFalse(tj.ticket().exists())
+        self.part.Save.assert_not_called()
+        self.part.Close.assert_not_called()
+        self.session.Parts.NewDisplay.assert_not_called()
+        self.session.Parts.OpenBaseDisplay.assert_not_called()
+
+    def test_file_binding_replaced_before_open_review(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("input.prt")
+        path.write_bytes(b"same bytes")
+        stamp = path.stat()
+        key = tj.stage({"op": "open", "path": path.name})["task_id"]
+        replacement = path.with_name("replacement.prt")
+        replacement.write_bytes(path.read_bytes())
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replacement.replace(path)
+        self.assertEqual(path.stat().st_mtime_ns, stamp.st_mtime_ns)
+        self.assertNotEqual(path.stat().st_ino, stamp.st_ino)
+        approve = Mock(return_value=True)
+        self.rejected_file(key, approve)
+        approve.assert_not_called()
+
+    def test_file_binding_close_content_changed_during_review(self):
+        key = self.close_task()
+        path = Path(self.part.FullPath)
+        stamp = path.stat()
+
+        def change(_):
+            path.write_bytes(b"edit")
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(path.stat().st_size, stamp.st_size)
+            self.assertEqual(path.stat().st_mtime_ns, stamp.st_mtime_ns)
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertEqual(path.read_bytes(), b"edit")
+
+    def test_file_binding_save_target_disappeared(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("save.prt")
+        path.write_bytes(b"part")
+        self.part.FullPath = str(path)
+        key = tj.stage({"op": "save", "path": path.name})["task_id"]
+
+        def change(_):
+            path.rename(path.with_name("moved.prt"))
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertFalse(path.exists())
+
+    def test_file_binding_new_destination_appears(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("new.prt")
+        self.assertFalse(path.exists())
+        key = tj.stage({"op": "new", "path": path.name})["task_id"]
+
+        def change(_):
+            path.write_bytes(b"other")
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertEqual(path.read_bytes(), b"other")
+
+    def test_file_binding_missing_in_old_ticket(self):
+        key = self.close_task()
+        ticket = json.loads(tj.ticket().read_bytes())
+        del ticket["file_binding"]
+        tj.ticket().write_text(json.dumps(ticket), encoding="utf8")
+        approve = Mock(return_value=True)
+        self.rejected_file(key, approve)
+        approve.assert_not_called()
+
+    def test_file_binding_cancel_does_not_execute(self):
+        key = self.close_task()
+        self.assertIn("file_binding", json.loads(tj.ticket().read_bytes()))
+        self.assertFalse(self.execute(lambda _: False))
+        self.assertEqual(tj.task_status(key)["state"], "cancelled")
+        self.assertFalse(tj.ticket().exists())
+        self.part.Close.assert_not_called()
+        self.part.Save.assert_not_called()

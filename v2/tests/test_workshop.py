@@ -1,4 +1,6 @@
 import ast
+import hashlib
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
@@ -233,6 +235,21 @@ class Workshop(TestCase):
         self.assertEqual(tj.task_status(key)["state"], "cancelled")
         self.part.ModelingViews.WorkView.Orient.assert_not_called()
 
+    def test_modification_api_variants(self):
+        uf = self.nx.UF.UFSession.GetUFSession.return_value
+        part = NS(Tag=17)
+        for state in (False, True, 0, 1):
+            uf.Part.IsModified.return_value = state
+            self.assertIs(w.is_modified(self.nx, part), bool(state))
+            uf.Part.IsModified.assert_called_with(17)
+        for unknown in (None, -1, 2, "", 0.0):
+            uf.Part.IsModified.return_value = unknown
+            with self.assertRaises(ValueError):
+                w.is_modified(self.nx, part)
+        uf.Part.IsModified.reset_mock()
+        self.assertIs(w.is_modified(self.nx, NS(IsModified=True)), True)
+        uf.Part.IsModified.assert_not_called()
+
     def test_step_path(self):
         for path in (
             "../demo.stp",
@@ -258,6 +275,7 @@ class Workshop(TestCase):
         path, b = self.export()
         self.execute()
         self.assertEqual(path.read_bytes(), STEP)
+        self.assertIs(b.FileSaveFlag, False)
         b.Destroy.assert_called_once()
 
     def test_no_overwrite(self):
@@ -275,9 +293,108 @@ class Workshop(TestCase):
     def test_invalid_export(self):
         path, b = self.export()
         b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(b"truncated")
-        with self.assertRaises(ValueError):
+        with patch("time.monotonic", side_effect=[0, 1, 6]), patch("time.sleep"), self.assertRaises(ValueError):
+            self.execute()
+        b.Commit.assert_called_once()
+        self.assertFalse(path.exists())
+
+    def test_step_envelope(self):
+        path = w.step_path("demo.step")
+        for bad in (
+            STEP.replace(b"HEADER;", b""), STEP.replace(b"DATA;", b"/* DATA; */"),
+            STEP.replace(b"HEADER;", b"DATA;"), STEP.replace(b"ENDSEC;", b"", 1),
+            STEP.replace(b"ENDSEC;\nEND-", b"/*ENDSEC;*/\nEND-"),
+            STEP.replace(b"DATA;", b"'DATA;';"), STEP + b"HEADER;",
+            STEP.replace(b"DATA;", b"DATA;\n#1='no end;"), STEP + b"/*",
+            STEP.replace(b"DATA;", b"DATA;\n#1=\"binary;"),
+        ):
+            path.write_bytes(bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                w.step_digest(path)
+        valid = STEP.replace(b"HEADER;", b"HEADER; FILE_NAME('a;''DATA;ENDSEC;');")
+        valid += b" /* trailing */"
+        path.write_bytes(valid)
+        self.assertEqual(w.step_digest(path), hashlib.sha256(valid).hexdigest())
+        w._step_envelope(valid[i:i+1] for i in range(len(valid)))
+
+    def test_stability_restarts_after_rewrite(self):
+        path, b = self.export()
+        first = STEP.replace(b"DATA;", b"DATA;#1=A();")
+        final = first.replace(b"A()", b"B()")
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(first)
+        calls = []
+
+        def progress(_):
+            calls.append(1)
+            if len(calls) == 1:
+                scratch = Path(b.OutputFile)
+                stamp = scratch.stat()
+                scratch.write_bytes(final)
+                os.utime(str(scratch), ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+
+        with patch("time.sleep", side_effect=progress):
+            self.execute()
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(path.read_bytes(), final)
+        b.Commit.assert_called_once()
+
+    def test_late_completion(self):
+        path, b = self.export()
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(STEP[:14])
+        samples = iter((STEP, None))
+
+        def progress(_):
+            data = next(samples)
+            if data:
+                Path(b.OutputFile).write_bytes(data)
+
+        with patch("time.sleep", side_effect=progress):
+            self.execute()
+        self.assertEqual(path.read_bytes(), STEP)
+        b.Commit.assert_called_once()
+
+    def test_source_rewrite_during_review(self):
+        path, b = self.export()
+        source = Path(self.part.FullPath)
+        source.write_bytes(b"one")
+
+        def change(_):
+            stamp = source.stat()
+            source.write_bytes(b"two")
+            os.utime(str(source), ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            return True
+
+        with self.assertRaises(RuntimeError):
+            self.execute(change)
+        b.Commit.assert_not_called()
+        self.assertFalse(path.exists())
+
+    def test_source_rewrite_during_export(self):
+        path, b = self.export()
+
+        def change():
+            Path(b.OutputFile).write_bytes(STEP)
+            Path(self.part.FullPath).write_bytes(b"changed")
+
+        b.Commit.side_effect = change
+        with patch("time.sleep"), self.assertRaises(ValueError):
             self.execute()
         self.assertFalse(path.exists())
+        b.Commit.assert_called_once()
+
+    def test_part_switched_during_export(self):
+        path, b = self.export()
+
+        def change():
+            Path(b.OutputFile).write_bytes(STEP)
+            self.part.FullPath = str(tj.part_path("other.prt"))
+            Path(self.part.FullPath).touch()
+
+        b.Commit.side_effect = change
+        with patch("time.sleep"), self.assertRaises(ValueError):
+            self.execute()
+        self.assertFalse(path.exists())
+        b.Commit.assert_called_once()
 
     def test_step_import(self):
         path = w.step_path("demo.step")

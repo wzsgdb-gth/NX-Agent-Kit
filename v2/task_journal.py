@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import secrets
 import time
@@ -57,6 +58,40 @@ def part_path(name):
     if path.exists() and (not path.is_file() or path.stat().st_nlink != 1):
         raise ValueError("expected ordinary unshared file")
     return path
+
+
+FILE_OPS = ("new", "open", "save", "close")
+
+
+def file_binding(job):
+    """Record the exact target, including a still absent new or first-save path."""
+    path = part_path(job["path"])
+    result = {"operation": job["op"], "path": str(path), "exists": False}
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        if job["op"] in ("open", "close"):
+            raise ValueError("missing test part") from None
+        return result
+    if job["op"] == "new":
+        raise ValueError("destination exists")
+
+    stamp, digest = load_component(workshop=True)._read_file(path)
+    if part_path(job["path"]) != path:
+        raise ValueError("part replaced while reading")
+    # Normalize Windows volume serial width across Python versions.
+    device = stamp[0] & 0xffffffff if os.name == "nt" else stamp[0]
+    result.update(exists=True, stamp=[device, *stamp[1:]], sha256=digest)
+    return result
+
+
+def verify_file_binding(data):
+    job = data["job"]
+    if job["op"] in FILE_OPS:
+        if "file_binding" not in data or data["file_binding"] != file_binding(job):
+            raise ValueError("file target changed or not bound, prepare a new task")
+    elif "file_binding" in data:
+        raise ValueError("unexpected file binding")
 
 
 def number(v, low=-100000):
@@ -256,6 +291,8 @@ def stage(job, *, approval=None):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = secrets.token_hex(16)
     payload = {"created": time.time(), "job": job, "id": key}
+    if job["op"] in FILE_OPS:
+        payload["file_binding"] = file_binding(job)
     if bound_installation.get() is not None:
         payload["installation_id"] = bound_installation.get()
     evidence = None
@@ -437,6 +474,7 @@ def check_part(nx, session, job):
         if (
             part is None
             or not part.FullPath
+            or Path(part.FullPath) != part_path(job["path"])
             or Path(part.FullPath).resolve() != part_path(job["path"])
         ):
             raise ValueError("active part does not match requested test filename")
@@ -453,7 +491,7 @@ def check_part(nx, session, job):
         path = part_path(job["path"])
         if (
             not path.is_file()
-            or part.IsModified
+            or load_component(workshop=True).is_modified(nx, part)
             or part.ComponentAssembly.RootComponent is not None
         ):
             raise ValueError("close requires an unmodified standalone test part")
@@ -563,6 +601,7 @@ def execute(nx, session, approve, data, preview=None):
         raise ValueError(
             "preview supports only standalone modeling and engineering jobs"
         )
+    verify_file_binding(data)
     tag = check_part(nx, session, job)
     if not approve(job):
         return False
@@ -571,6 +610,7 @@ def execute(nx, session, approve, data, preview=None):
     verify_installation(data)
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
+    verify_file_binding(data)
     op = job["op"]
     if op in ("extrude", "revolve", "solid", "workshop", "production", "engineering"):
         preview_part = session.Parts.Work.Tag if preview is not None else None

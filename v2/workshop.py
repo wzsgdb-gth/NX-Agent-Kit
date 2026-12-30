@@ -6,6 +6,8 @@ import math
 import os
 import re
 import shutil
+import stat
+import time
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -83,21 +85,150 @@ def step_path(name):
     return path
 
 
-def step_digest(path):
-    if not 1 <= path.stat().st_size <= 128 * 1024 * 1024:
+def _stamp(info):
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+            getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("expected a regular unshared file")
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns
+
+
+def _read_file(path, step=False, verified=None):
+    before = _stamp(path.lstat())
+    if step and not 1 <= before[2] <= 128 * 1024 * 1024:
         raise ValueError("STEP file outside test size limit")
     h = hashlib.sha256()
     with path.open("rb") as stream:
-        if not stream.read(64).lstrip().startswith(b"ISO-10303-21;"):
-            raise ValueError("expected STEP Part 21 header")
-        stream.seek(0)
-        tail = b""
-        for chunk in iter(lambda: stream.read(65536), b""):
-            h.update(chunk)
-            tail = (tail + chunk)[-128:]
-        if not tail.rstrip().endswith(b"END-ISO-10303-21;"):
-            raise ValueError("incomplete STEP file")
-    return h.hexdigest()
+        if _stamp(os.fstat(stream.fileno())) != before:
+            raise ValueError("file changed before reading")
+
+        def chunks():
+            remaining = before[2]
+            while remaining:
+                data = stream.read(min(65536, remaining))
+                if not data:
+                    raise ValueError("file truncated")
+                h.update(data)
+                remaining -= len(data)
+                yield data
+
+        if step and before != verified:
+            _step_envelope(chunks())
+        else:
+            for _ in chunks():
+                pass
+        if stream.read(1) or _stamp(os.fstat(stream.fileno())) != before:
+            raise ValueError("file changed during reading")
+    if _stamp(path.lstat()) != before:
+        raise ValueError("file replaced during reading")
+    return before, h.hexdigest()
+
+
+def _step_records(chunks):
+    # Preserve lexical state across reads. Ignore terminators within comments,
+    # quoted strings (including adjacent doubled quotes), and binary literals.
+    tokens = re.compile(br"""[;/*'"]|\s+|[^;/*'"\s]+""")
+    quote = None
+    comment = star = slash = gap = False
+    word = b""
+    for chunk in chunks:
+        for match in tokens.finditer(chunk):
+            token = match.group()
+            if comment:
+                if star and token == b"/":
+                    comment = False
+                star = token == b"*"
+                continue
+            if quote:
+                if quote == token:
+                    quote = None
+                continue
+            if slash:
+                slash = False
+                if token == b"*":
+                    comment, star, gap = True, False, True
+                    continue
+                word = b"?"
+            if token == b"/":
+                slash = True
+            elif token in (b"'", b'"'):
+                quote, word = token, b"?"
+            elif token == b";":
+                yield word
+                word, gap = b"", False
+            elif token.isspace():
+                gap = True
+            else:
+                # Keep only enough bytes to identify complete section records.
+                if (gap and word) or len(word) + len(token) > 20:
+                    word = b"?"
+                else:
+                    word += token
+                gap = False
+    if quote or comment or slash or word:
+        raise ValueError("unfinished STEP record")
+
+
+def _step_envelope(chunks):
+    # Check the AP214 exchange envelope, not individual entities or geometry.
+    expected = (b"ISO-10303-21", b"HEADER", b"ENDSEC", b"DATA", b"ENDSEC", b"END-ISO-10303-21")
+    index = 0
+    for record in _step_records(chunks):
+        if index < len(expected) and record == expected[index]:
+            index += 1
+        elif index == 5 and record == b"DATA":
+            index = 4
+        elif not record or index not in (2, 4) or record in expected:
+            raise ValueError("unexpected STEP section")
+    if index != len(expected):
+        raise ValueError("incomplete STEP file")
+
+
+def step_digest(path):
+    return _read_file(path, step=True)[1]
+
+
+def _stable_step(path, timeout=5.0):
+    started = time.monotonic()
+    deadline = started + timeout
+    previous = None
+    while time.monotonic() < deadline:
+        try:
+            # Large files need extra scanning time. Never reset the start time.
+            size = path.lstat().st_size
+            deadline = max(deadline, started + min(30.0, timeout + size / (5 * 1024 * 1024)))
+            # Rehash the entire second sample. A matching digest reuses the first
+            # sample's parsed envelope. A changed digest needs a fresh parse.
+            known = previous[0] if previous else None
+            current = _read_file(path, step=True, verified=known)
+            if known == current[0] and current != previous:
+                current = _read_file(path, step=True)
+        except (OSError, ValueError):
+            current = None
+        if current is not None and current == previous and time.monotonic() < deadline:
+            return current
+        previous = current
+        time.sleep(0.25)
+    raise ValueError("STEP completion not confirmed; inspect before retrying")
+
+
+def is_modified(nx, part):
+    try:
+        value = part.IsModified
+    except AttributeError:
+        value = nx.UF.UFSession.GetUFSession().Part.IsModified(part.Tag)
+    if type(value) not in (bool, int) or value not in (0, 1):
+        raise ValueError("unknown part modification state")
+    return bool(value)
+
+
+def _export_source(nx, session, directory):
+    part = session.Parts.Work
+    if not part or part.Tag != session.Parts.Display.Tag or is_modified(nx, part) or not part.FullPath:
+        raise ValueError("expected the saved displayed work part")
+    source = Path(part.FullPath)
+    if source.parent != directory or source.suffix.lower() != ".prt" or source.resolve() != source:
+        raise ValueError("unexpected export source")
+    return part.Tag, str(source), _read_file(source)
 
 
 def recess(p):
@@ -401,7 +532,7 @@ def check(ops, nx, session, job):
                 not selected
                 or step_path(p["path"]).exists()
                 or not part.FullPath
-                or part.IsModified
+                or is_modified(nx, part)
             ):
                 raise ValueError("save work part first and choose a new filename")
         else:
@@ -427,8 +558,7 @@ def check(ops, nx, session, job):
     if state != job["snapshot"]:
         raise ValueError("stale selection")
     if k == "export_step":
-        stats = source.stat()
-        return part.Tag, state, str(source), stats.st_size, stats.st_mtime_ns
+        return state, _export_source(nx, session, step_path(p["path"]).parent)
     return part.Tag, state
 
 
@@ -637,16 +767,29 @@ def exchange(nx, session, k, p):
             if session.Parts.Work.Tag != part.Tag or not any(True for _ in part.Bodies):
                 raise RuntimeError("import did not populate work part")
         else:
+            source = _export_source(nx, session, path.parent)
             with managed(session.DexManager.CreateStepCreator()) as b:
+                install = os.environ.get("UGII_BASE_DIR")
+                if install:
+                    settings = Path(install) / "STEP214UG" / "ugstep214.def"
+                    if settings.is_file():
+                        if not settings.is_absolute() or settings.resolve() != settings:
+                            raise ValueError("unexpected STEP settings path")
+                        b.SettingsFile = str(settings)
                 b.ExportAs = nx.StepCreator.ExportAsOption.Ap214
                 b.ExportFrom = nx.StepCreator.ExportFromOption.ExistingPart
-                b.InputFile = session.Parts.Work.FullPath
+                b.FileSaveFlag = False
+                b.InputFile = source[1]
                 b.OutputFile = str(scratch)
                 b.ObjectTypes.Solids = True
                 b.ObjectTypes.Surfaces = False
                 b.ProcessHoldFlag = True
                 b.Commit()
-            step_digest(scratch)
+            finished = _stable_step(scratch)
+            if source != _export_source(nx, session, path.parent):
+                raise ValueError("work part changed during export")
+            if _stamp(scratch.lstat()) != finished[0]:
+                raise ValueError("STEP changed before publishing")
             # Publish only a finished file. Hard-link creation never replaces a destination.
             os.link(str(scratch), str(path))
 
