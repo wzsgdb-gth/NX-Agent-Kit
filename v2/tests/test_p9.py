@@ -147,3 +147,40 @@ with patch.object(Path,'home',return_value=Path(home)), patch.object(Path,'renam
             self.w.submit("a"*32, 0, "keep", [BOX])
         with self.assertRaises(ValueError):
             self.w.receipt(self.key)
+
+
+class ExpiryObservationTests(TestCase):
+    def observe(self, removed, *, reachable=False):
+        from unittest.mock import Mock
+        from p9.acceptance import observe_expiry
+
+        elapsed = [0.0]
+        endpoint = Mock()
+        endpoint.stat.return_value.st_ctime = 0
+        endpoint.exists.side_effect = lambda: elapsed[0] < removed
+        writer = Mock()
+        writer.folder = Mock()
+        writer.profile = "test"
+        writer.folder.parent.__truediv__ = Mock(return_value=endpoint)
+        def status():
+            if not endpoint.exists() and not reachable:
+                raise FileNotFoundError
+            return dict(seq=16, session_pid=1, work_part_tag="123", bodies=0, locked=False)
+        writer.status.side_effect = status
+        writer.recover.return_value = {"state": "rolled_back_preview"}
+
+        with patch("p9.acceptance.time.time", return_value=0), patch(
+            "p9.acceptance.time.monotonic", side_effect=lambda: elapsed[0]
+        ), patch("p9.acceptance.time.sleep",
+                 side_effect=lambda seconds: elapsed.__setitem__(0, elapsed[0]+seconds)):
+            return observe_expiry(writer)
+
+    def test_observation(self):
+        self.assertAlmostEqual(self.observe(900)["removed_seconds"], 900, delta=.21)
+
+    def test_abnormal_loss(self):
+        for age in (100, 950):
+            with self.assertRaises(RuntimeError):
+                self.observe(age)
+        with self.assertRaisesRegex(RuntimeError, "reachable"):
+            self.observe(900, reachable=True)

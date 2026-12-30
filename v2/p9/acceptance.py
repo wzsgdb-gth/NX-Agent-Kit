@@ -1,20 +1,20 @@
+import argparse
 import asyncio
 import json
 import math
 import os
 from pathlib import Path
-import sys
 import time
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from p9.client import profile_config
+from p9.client import Writer, profile_config
 
 BOX = dict(shape="box", l=40, w=30, h=20)
 SHAPES = [BOX, dict(shape="shaft"), dict(shape="flange")]
 LIMIT_PAIR = [dict(shape="box", l=100, w=100, h=100), dict(shape="flange")]
 
 
-async def verify(root, profile, repeats=10):
+async def verify(root, profile, repeats=10, *, release=True):
     env = {"USERPROFILE": os.environ["USERPROFILE"]}
     entry = profile_config(root, profile)["mcpServers"]["nxak_p9"]
     params = StdioServerParameters(**entry, env=env)
@@ -60,11 +60,61 @@ async def verify(root, profile, repeats=10):
             assert (await send("undo",[],"undone"))["bodies"]==0
         for _ in range(repeats):
             assert (await send("preview",[BOX]*10,"rolled_back_preview"))["bodies"]==0
-        print("final",await call("status"),flush=True)
-        print("released",await call("release"),flush=True)
+
+        final = await call("status")
+        assert final["bodies"] == 0 and final["seq"] == 6 + repeats and not final["locked"]
+        print("final", final, flush=True)
+        if release:
+            print("released",await call("release"),flush=True)
 
 
-if __name__=="__main__":
+def observe_expiry(writer, expected_seq=16):
+    """Observe a completed acceptance batch without sending additional writes."""
+    endpoint = writer.folder.parent / ("live-" + writer.profile + ".json")
+    started = endpoint.stat().st_ctime
+    initial_age = time.time() - started
+    if not 0 <= initial_age < 895:
+        raise RuntimeError("Cannot establish pre-expiry baseline")
+    baseline = writer.status()
+    last_seen = None
+    elapsed = time.monotonic()
+    while endpoint.exists():
+        age = initial_age + time.monotonic() - elapsed
+        if age > 925:
+            raise RuntimeError("Grant exceeded expected lifetime")
+        if age < 896:
+            status = writer.status()
+            if (status["session_pid"] != baseline["session_pid"]
+                    or status["work_part_tag"] != baseline["work_part_tag"]
+                    or status["bodies"] or status["locked"] or status["seq"] != expected_seq):
+                raise RuntimeError("Session changed during expiry observation")
+            last_seen = age
+            time.sleep(max(.2, min(45, 895 - age)))
+        else:
+            time.sleep(.2)
+    observed = initial_age + time.monotonic() - elapsed
+    if last_seen is None or last_seen < 890 or not 898 <= observed <= 925:
+        raise RuntimeError("Observed grant loss outside the expiry window")
+    try:
+        writer.status()
+    except (OSError, ValueError):
+        pass
+    else:
+        raise RuntimeError("Expired writer still reachable")
+    if writer.recover(expected_seq - 1)["state"] != "rolled_back_preview":
+        raise RuntimeError("Missing final preview receipt")
+    return {"last_active_seconds": round(last_seen, 2), "removed_seconds": round(observed, 2)}
+
+
+if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Run without optimization")
-    asyncio.run(verify(Path(os.environ["UGII_BASE_DIR"]),sys.argv[1]))
+    parser = argparse.ArgumentParser(description="Run the P9 test-part modeling and undo suite")
+    parser.add_argument("profile")
+    parser.add_argument("--wait-expiry", action="store_true",
+                        help="observe natural expiry instead of revoking the test grant")
+    args = parser.parse_args()
+    root = Path(os.environ["UGII_BASE_DIR"])
+    asyncio.run(verify(root, args.profile, release=not args.wait_expiry))
+    if args.wait_expiry:
+        print(json.dumps(observe_expiry(Writer(root, args.profile))))
