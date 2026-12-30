@@ -10,6 +10,22 @@ from pathlib import Path
 
 # Keep an explicit list in source control. Never add files by walking a checkout.
 V2_FILES = [
+    "CORE_PLAN.md",
+    "CORE_UPGRADE.md",
+    "core_migration.py",
+    "tests/test_core_migration.py",
+    "CORE_CONTRACT.md",
+    "CORE_RECOVERY.md",
+    "CORE_VERSIONS.md",
+    "core_contract.py",
+    "core_recovery.py",
+    "core_versions.py",
+    "core_launch.py",
+    "core_gate.py",
+    "tests/test_core_contract.py",
+    "tests/test_core_recovery.py",
+    "tests/test_core_versions.py",
+    "tests/test_core_gate.py",
     "AUTHORIZED.md",
     "BACKGROUND.md",
     "BACKGROUND_BATCH.md",

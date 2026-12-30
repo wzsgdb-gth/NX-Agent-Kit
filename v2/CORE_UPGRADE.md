@@ -1,0 +1,62 @@
+# V2 独立安装与迁移验收
+
+## 当前边界
+
+本流程在本地开发机并排安装 V2 源码包。安装仓库只管理 V2 候选，回退恢复上一个 V2 候选。原先 V1 的客户端、许可、文件和工作件保持原样。当前未提供一键替换 V1。核查日期 2026-12-30。
+
+## 构建与独立检查
+
+在受信任的 v2 源码目录执行。准备与源仓库分离的专用工作目录、外部 CPython 3.12 x64 和本机可信依赖。每次构建使用新的文件名。不要在安装仓库中创建虚拟环境。
+
+~~~powershell
+$lab = Join-Path $HOME 'nxak-candidate-lab'
+New-Item -ItemType Directory -Force -Path $lab | Out-Null
+$base = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+& $base -I -m venv "$lab\runtime"
+if ($LASTEXITCODE) { throw 'venv' }
+$p = "$lab\runtime\Scripts\python.exe"
+& $p -I -m pip install -r requirements.txt
+if ($LASTEXITCODE) { throw 'dependencies' }
+$build = Join-Path $lab ([guid]::NewGuid().ToString('N'))
+$zip = "$build.zip"
+$report = "$build.json"
+$store = "$lab\store"
+& $p -I -B package_v2.py build $zip
+if ($LASTEXITCODE) { throw 'package' }
+& $p -I -B core_gate.py $zip --report $report
+if ($LASTEXITCODE) { throw 'offline gate' }
+~~~
+
+core_gate 先按固定发布清单校验压缩包和摘要，逐文件对照当前可信源码，再在临时目录运行依赖检查、直接导入扫描、全部角色注册检查、四个独立服务握手和离线测试。握手使用模拟安装，不加载 NX。符号链接权限和两项仓库外部扩展测试允许跳过，其他跳过应中止验收。仅在成功后新建报告，失败不覆盖旧报告。报告中的 offline_passed 仅代表离线检查。摘要用于内容一致性，不证明作者身份。动态加载、许可证、交互式授权和实机行为仍需独立审查。
+
+## 安装与显式切换
+
+~~~powershell
+& $p -I -B core_versions.py --store $store install $zip
+if ($LASTEXITCODE) { throw 'install' }
+$id = (Get-Content $report -Raw | ConvertFrom-Json).package_sha256
+& $p -I -B core_versions.py --store $store activate $id --report $report
+if ($LASTEXITCODE) { throw 'activate' }
+& $p -I -B core_versions.py --store $store status
+~~~
+
+独立测试客户端可将 command 设为上述外部解释器，args 依次为 -I、-B、可信管理目录中 core_launch.py 的绝对路径、--store、安装仓库绝对路径、--root、NX 安装根目录和服务名。服务名限 adapt、runtime、api、background。启动器复核文件后只在本进程加载选中版本。已运行的进程不会自动切换。后台建模及 NX 写入需单独授权，不要复制已有会话记录。
+
+升级时重复构建、检查、安装和激活，保留旧环境和旧包。执行以下命令复核并切回上一候选。重载隔离客户端后重新检查服务。仓库只记录最近一次回退目标，首次激活没有上一版本。
+
+~~~powershell
+& $p -I -B core_versions.py --store $store rollback
+if ($LASTEXITCODE) { throw 'rollback' }
+~~~
+
+## V1 迁移前检查
+
+- 运行 core_contract.py 查看迁移表和 V2 的差异。使用下列命令比较实际的工具目录。支持顶层 JSON 数组，每项为 name/inputSchema 或 tool_id/input_schema。缺少输入定义时不能推断兼容。
+- 仅比较名称、顶层参数和必填字段，忽略描述和默认值，不能替代参数类型、单位、错误语义、授权和输出对照。禁止直接给相似名称的写入工具设置别名。
+- 为实际在用的旧操作建立逐项样件。先验证只读工具，再在副本中验证写入、撤销和异常恢复。发现不一致时沿用原入口。不要复制许可值、客户端密钥或用户模型。
+- 现有桥和旧客户端未切换。发生结果不明的任务时按 [恢复说明](CORE_RECOVERY.md) 查询，禁止自动重写。完整上线条件见 [框架方案](CORE_PLAN.md)。
+
+~~~powershell
+& $p -I -B core_contract.py
+& $p -I -B core_migration.py $catalog
+~~~

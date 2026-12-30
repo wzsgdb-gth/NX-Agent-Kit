@@ -229,6 +229,7 @@ def register(server, root):
                 [
                     sys.executable,
                     "-E",
+                    "-B",
                     str(Path(__file__).resolve()),
                     str(Path(root).resolve()),
                     key,

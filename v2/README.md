@@ -4,6 +4,10 @@
 
 [第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
 
+## 核心框架升级
+
+先查看 [独立安装与迁移验收](CORE_UPGRADE.md)、[收尾计划](CORE_PLAN.md)、[契约对照](CORE_CONTRACT.md)、[并排版本](CORE_VERSIONS.md) 和 [任务恢复](CORE_RECOVERY.md)。迁移以隔离候选为起点，原 V1 客户端继续保留。
+
 ## 选择入口
 
 | 想做什么 | 从这里开始 |
