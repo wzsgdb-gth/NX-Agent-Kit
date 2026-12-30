@@ -13,7 +13,7 @@ from task_journal import (
     profile,
     profile_area,
     revolution,
-    segment,
+    chain,
     stage,
     task_status,
 )
@@ -179,7 +179,7 @@ def sketches(server):
 
     @server.tool()
     def nx_sketch_line(sketch_id: str, start: XY, end: XY) -> dict[str, object]:
-        """Append one ordered segment. Close a convex polygon before finishing."""
+        """Append one ordered segment. Close a simple polygon before finishing."""
         lines = draft(sketch_id)["lines"]
         a, b = start.model_dump(), end.model_dump()
         if (
@@ -191,9 +191,7 @@ def sketches(server):
             or (lines and lines[-1][1] != a)
         ):
             raise ValueError("disconnected, degenerate or too many lines")
-        segment(a, b)
-        if lines and b == lines[0][0]:
-            profile(lines + [[a, b]], [])
+        chain(lines + [[a, b]], require_closed=False)
         lines.append([a, b])
         return summary(sketch_id)
 

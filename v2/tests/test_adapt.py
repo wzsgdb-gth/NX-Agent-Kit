@@ -210,6 +210,15 @@ class Local(TestCase):
         self.assertEqual(item["circles"][0][1], 5)
         self.assertEqual(item["lines"][1][1]["x"], 80)
 
+    def test_constraint_cannot_flip_loop(self):
+        points = [dict(x=x, y=y) for x, y in [(0, 0), (1, 3), (2, 1)]]
+        lines = [[p, points[(i + 1) % 3]] for i, p in enumerate(points)]
+        item = dict(lines=lines, circles=[])
+        for rule in ((0, "horizontal_line", 0), (False, "horizontal", 1)):
+            with self.assertRaises(ValueError):
+                solve(item, rule)
+            self.assertEqual(item, dict(lines=lines, circles=[]))
+
     def test_worker(self):
         path = bg.folder(self.key)
         path.mkdir(parents=True)

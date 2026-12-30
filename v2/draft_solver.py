@@ -4,7 +4,7 @@ import math
 from copy import deepcopy
 from typing import Literal
 
-from task_journal import number, profile
+from task_journal import number, profile, signed_area
 
 
 def solve(item, rule=None):
@@ -12,10 +12,14 @@ def solve(item, rule=None):
         raise ValueError("arc profile is fixed, constraints are unsupported")
     lines = item["lines"]
     rings = deepcopy(item["circles"])
-    profile(lines, rings)
+    before, _ = profile(lines, rings)
     rules = dict(item.get("rules", {}))
     if rule:
         index, kind, value = rule
+        if type(index) is not int or kind not in (
+            "diameter", "horizontal", "vertical", "horizontal_line", "vertical_line"
+        ):
+            raise ValueError("invalid constraint")
         if not 0 <= index < (len(rings) if kind == "diameter" else len(lines)):
             raise ValueError("index outside draft")
         rules[index, kind] = value
@@ -58,11 +62,15 @@ def solve(item, rule=None):
         for i, v in placed.items():
             vertices[i][axis] = v
     updated = [[v, vertices[(i + 1) % n]] for i, v in enumerate(vertices)]
-    profile(updated, rings)
+    after, _ = profile(updated, rings)
+    if before and signed_area(before) * signed_area(after) <= 0:
+        raise ValueError("constraint would reverse profile orientation")
     item.update(lines=updated, circles=rings, rules=rules)
 
 
 def attach(server, drafts, draft, summary):
+    from pydantic import StrictFloat, StrictInt
+
     def status(key):
         if key not in drafts:
             raise ValueError("unknown draft")
@@ -85,7 +93,7 @@ def attach(server, drafts, draft, summary):
 
     @server.tool()
     def nx_sketch_add_constraint(
-        sketch: str, kind: Literal["horizontal", "vertical"], ref1: int
+        sketch: str, kind: Literal["horizontal", "vertical"], ref1: StrictInt
     ) -> dict[str, object]:
         """Align a line of a closed XY loop locally. ref1 is its zero-based index."""
         solve(draft(sketch), (ref1, kind + "_line", 0.0))
@@ -95,8 +103,8 @@ def attach(server, drafts, draft, summary):
     def nx_sketch_add_dimension(
         sketch: str,
         kind: Literal["horizontal", "vertical", "diameter"],
-        ref1: int,
-        value: float,
+        ref1: StrictInt,
+        value: StrictFloat,
     ) -> dict[str, object]:
         """Set line X/Y span or circle diameter in mm, by index in the corresponding list."""
         solve(draft(sketch), (ref1, kind, value))

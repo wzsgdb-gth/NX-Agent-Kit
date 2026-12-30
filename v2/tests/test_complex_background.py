@@ -60,6 +60,18 @@ class Profiles(TestCase):
             self.assertIs(job["reverse"], True)
             self.assertAlmostEqual(volume, (200 - math.pi) * 10)
 
+    def test_u_extrusion_only(self):
+        path = [[0, 0], [20, 0], [20, 15], [14, 15], [14, 5], [6, 5], [6, 15], [0, 15]]
+        for vertices in (path, path[::-1]):
+            args = dict(vertices=vertices, holes=[[3, 5, 2]], distance=5)
+            volume = self.recipe("extrude", args)[2]
+            self.assertAlmostEqual(volume, (220 - math.pi) * 5)
+            with self.assertRaises(ValueError):
+                self.recipe("revolve", dict(REV, vertices=vertices))
+            for hole in ([10, 10, 1], [5, 10, 2], [5, 4, 3]):
+                with self.assertRaises(ValueError):
+                    self.recipe("extrude", dict(args, holes=[hole]))
+
     def test_rotary(self):
         job, _, expected = self.recipe("revolve", REV)
         self.assertEqual(job["op"], "revolve")
@@ -84,7 +96,7 @@ class Profiles(TestCase):
             ("extrude", dict(EXTRUDE, vertices=[[0, 0], [10, 10], [10, 0], [0, 10]])),
             (
                 "extrude",
-                dict(EXTRUDE, vertices=[[0, 0], [10, 0], [5, 2], [10, 10], [0, 10]]),
+                dict(EXTRUDE, vertices=[[0, 0], [10, 0], [5, 2], [10, 10], [0, 10]], holes=[[8, 2, 1]]),
             ),
             ("extrude", dict(EXTRUDE, vertices=[[0, 0], [1, 1], [2, 2]])),
             ("extrude", dict(EXTRUDE, reverse=1)),

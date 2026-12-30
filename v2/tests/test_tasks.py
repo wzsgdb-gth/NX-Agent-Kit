@@ -112,12 +112,41 @@ class Tasks(TestCase):
             area = tj.profile_area(*tj.profile(loop(vertices), []))
             self.assertAlmostEqual(area, 0.0003, places=11)
 
+    def test_open_chain(self):
+        for path in (
+            [(0, 0), (2, 0), (4, 0)],
+            [(0, 0), (4, 4), (4, 0), (0, 4)],
+            [(0, 0), (4, 0), (4, 4), (4, 0)],
+        ):
+            with self.assertRaises(ValueError):
+                tj.chain(loop(path)[:-1], require_closed=False)
+        path = [(10 * math.cos(i / 11), 10 * math.sin(i / 11)) for i in range(65)]
+        with self.assertRaises(ValueError):
+            tj.chain(loop(path)[:-1], require_closed=False)
+        self.assertEqual(len(tj.chain(loop(path[:64]))), 64)
+
+    def test_minimum_translated_edge(self):
+        for x in (0, 10, 99000):
+            tj.segment(xy(x, 0), xy(x + 0.01, 0))
+            with self.assertRaises(ValueError):
+                tj.segment(xy(x, 0), xy(x + 0.00999, 0))
+
+    def test_concave_profile(self):
+        path = [(0, 0), (4, 0), (2, 1), (4, 4), (0, 4)]
+        for vertices in (path, path[::-1]):
+            edges, rings = tj.profile(loop(vertices), [[xy(1, 1), 1]])
+            self.assertAlmostEqual(tj.profile_area(edges, rings), 12 - math.pi / 4)
+            with self.assertRaises(ValueError):
+                tj.profile(loop(vertices), [[xy(3, 1), 0.1]])
+
     def test_contours(self):
         edges = self.job["lines"]
         for lines in (
             edges[:-1],
             loop([(0, 0), (1, 1), (0, 1), (1, 0)]),
-            loop([(0, 0), (4, 0), (2, 1), (4, 4), (0, 4)]),
+            loop([(0, 0), (4, 0), (2, 0), (4, 4), (0, 4)]),
+            loop([(0, 0), (1, 0), (2, 1e-8)]),
+            loop([(0, 0), (4, 0), (2, 0.0005), (4, 4), (0, 4)]),
         ):
             with self.assertRaises(ValueError):
                 tj.profile(lines, [])

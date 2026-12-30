@@ -93,6 +93,16 @@ session.UndoToMark(mark, None)
 if list(part.Bodies):
     raise ValueError("through hole undo failed")
 result["through_hole"] = dict(hole, undo_empty=True)
+job = json.loads((folder / "u.json").read_bytes())
+task_journal.validate(job)
+mark = session.SetUndoMark(NXOpen.Session.MarkVisibility.Visible, "U bracket")
+task_journal.solid(NXOpen, part, job)
+bracket = solid_ops.measure(NXOpen.UF.UFSession.GetUFSession(), list(part.Bodies)[0])
+del bracket["id"]
+session.UndoToMark(mark, None)
+if list(part.Bodies):
+    raise ValueError("U bracket undo failed")
+result["u_bracket"] = dict(bracket, undo_empty=True)
 with (folder / "checked.json").open("x") as stream:
     json.dump(result, stream, allow_nan=False)
 """
@@ -111,6 +121,13 @@ def run(package, root, part):
         folder = Path(temp).resolve()
         job = asyncio.run(exercise(v2, folder))
         (folder / "synthetic.json").write_text(json.dumps(job), encoding="ascii")
+        import background_shapes
+        vertices = [[0, 0], [20, 0], [20, 15], [14, 15], [14, 5], [6, 5], [6, 15], [0, 15]]
+        params = dict(vertices=vertices, holes=[[3, 5, 2]], distance=5)
+        bracket, cuts, expected = background_shapes.recipe(dict(shape="extrude", params=params))
+        if cuts or abs(expected - (220 - math.pi) * 5) > 1e-6:
+            raise ValueError("wrong U bracket recipe")
+        (folder / "u.json").write_text(json.dumps(bracket), encoding="ascii")
         source = folder / "input.prt"
         capture._copy(part, source)
         copy = files._snapshot(source)
@@ -149,6 +166,13 @@ def run(package, root, part):
                 or abs(hole["area_mm2"] - (800 + 12 * math.pi)) > 0.001
                 or any(abs(a-b) > 0.001 for a,b in zip(hole["bounds_mm"], bounds, strict=True))):
             raise ValueError(hole)
+        bracket = report["u_bracket"]
+        bounds = [0, 0, 0, 20, 15, 5]
+        if (bracket["face_count"] != 11
+                or abs(bracket["volume_mm3"] - (220 - math.pi) * 5) > 0.001
+                or abs(bracket["area_mm2"] - (890 + 8 * math.pi)) > 0.001
+                or any(abs(a-b) > 0.001 for a,b in zip(bracket["bounds_mm"], bounds, strict=True))):
+            raise ValueError(bracket)
         return dict(report, tools=TOOLS, ticket_approved=False, source_unchanged=True)
 
 

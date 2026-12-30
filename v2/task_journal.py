@@ -118,25 +118,66 @@ def gap(p, a, b):
 
 def segment(start, end):
     a, b = point(start), point(end)
-    if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01:
+    if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01 - 1e-10:
         raise ValueError("short segment")
     return a, b
 
 
-def profile(lines, circles):
-    """Accept one convex polygon or one circle, plus disjoint inner circles."""
-    if (
-        not isinstance(lines, list)
-        or not isinstance(circles, list)
-        or len(lines) > 64
-        or len(circles) > 33
-    ):
-        raise ValueError("profile too large")
+def chain(lines, require_closed=True):
+    """Check only real segments, including the closing edge when supplied."""
+    if not isinstance(lines, list) or len(lines) > 64:
+        raise ValueError("invalid line count")
     edges = []
     for pair in lines:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("bad segment")
-        edges.append(segment(*pair))
+        a, b = segment(*pair)
+        if edges and edges[-1][1] != a:
+            raise ValueError("disconnected segments")
+        edges.append((a, b))
+    if not edges:
+        return edges
+    closed = edges[-1][1] == edges[0][0]
+    if closed and len(edges) < 3 or not closed and (require_closed or len(edges) == 64):
+        raise ValueError("close the profile within 64 segments")
+    vertices = [a for a, _ in edges]
+    if not closed:
+        vertices.append(edges[-1][1])
+    if len(set(vertices)) != len(vertices):
+        raise ValueError("repeated vertex")
+    for i, (a, b) in enumerate(edges):
+        if i or closed:
+            prev = edges[i - 1][0]
+            if min(gap(a, prev, b), gap(prev, a, b), gap(b, prev, a)) < 0.001:
+                raise ValueError("corner below section tolerance")
+        for j in range(i - 1):
+            if closed and j == 0 and i == len(edges) - 1:
+                continue
+            c, d = edges[j]
+            if (cross(a, b, c) * cross(a, b, d) < 0
+                    and cross(c, d, a) * cross(c, d, b) < 0):
+                raise ValueError("self-intersecting profile")
+            if min(gap(c, a, b), gap(d, a, b), gap(a, c, d), gap(b, c, d)) < 0.001:
+                raise ValueError("touching or too close edges")
+    return edges
+
+
+def inside(edges, center):
+    # Half-open ray crossing counts a shared vertex once. Boundary checked separately.
+    x, y = center
+    odd = False
+    for a, b in edges:
+        if (a[1] > y) != (b[1] > y):
+            if (cross(a, b, center) > 0) == (b[1] > a[1]):
+                odd = not odd
+    return odd
+
+
+def profile(lines, circles):
+    """Accept one simple polygon or one circle, plus disjoint inner circles."""
+    if not isinstance(circles, list) or len(circles) > 33:
+        raise ValueError("profile too large")
+    edges = chain(lines)
     rings = []
     for pair in circles:
         if not isinstance(pair, list) or len(pair) != 2:
@@ -146,20 +187,9 @@ def profile(lines, circles):
             raise ValueError("circle exceeds coordinate limits")
         rings.append((center, radius))
     if edges:
-        if len(edges) < 3 or any(
-            a != edges[i - 1][1] for i, (a, b) in enumerate(edges)
-        ):
-            raise ValueError("connect segments in order and close the profile")
-        sign = 1 if cross(*edges[0], edges[1][1]) > 0 else -1
-        vertices = [a for a, b in edges]
-        if len(set(vertices)) != len(vertices):
-            raise ValueError("repeated vertex")
-        for a, b in edges:
-            if any(sign * cross(a, b, v) <= 0 for v in vertices if v not in (a, b)):
-                raise ValueError("expected a strictly convex outer polygon")
-            for c, r in rings:
-                if sign * cross(a, b, c) <= 0 or gap(c, a, b) <= r + 0.01:
-                    raise ValueError("circle outside or touching profile")
+        for c, r in rings:
+            if not inside(edges, c) or any(gap(c, a, b) <= r + 0.01 for a, b in edges):
+                raise ValueError("circle outside or touching profile")
         holes = rings
     else:
         if not rings:
@@ -176,12 +206,16 @@ def profile(lines, circles):
     return edges, rings
 
 
+def signed_area(edges):
+    # Use a local origin to retain precision for small translated profiles.
+    origin = edges[0][0]
+    return math.fsum(cross(origin, a, b) for a, b in edges) / 2
+
+
 def profile_area(edges, rings):
     """Validated polygon or circle minus circular voids, in mm²."""
     if edges:
-        # Fan about a local origin keeps small, translated profiles accurate.
-        origin = edges[0][0]
-        outer = abs(math.fsum(cross(origin, a, b) for a, b in edges)) / 2
+        outer = abs(signed_area(edges))
         holes = rings
     else:
         outer = math.pi * rings[0][1] ** 2
@@ -194,7 +228,8 @@ def profile_area(edges, rings):
 
 def revolution(job):
     edges, rings = profile(job["lines"], job["circles"])
-    if rings or not edges:
+    turns = [cross(edges[i - 1][0], a, b) for i, (a, b) in enumerate(edges)]
+    if rings or not edges or min(turns) < 0 < max(turns):
         raise ValueError("revolve requires one convex polygon without circles")
     a, b = point(job["axis_start"]), point(job["axis_end"])
     span = math.hypot(b[0] - a[0], b[1] - a[1])
