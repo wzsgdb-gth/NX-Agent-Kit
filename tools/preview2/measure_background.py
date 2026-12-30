@@ -42,7 +42,7 @@ def _unique(pairs):
     return data
 
 
-def _result(path):
+def _result(path, *, flange=False):
     if _regular(path).st_size > 2048:
         raise ValueError("oversized measurement")
     with path.open("rb") as stream:
@@ -50,11 +50,20 @@ def _result(path):
     if len(raw) > 2048:
         raise ValueError("oversized measurement")
     data = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)
-    if not isinstance(data, dict) or set(data) != {"units", "solid_count", "bounds"}:
+    fields = {"units", "solid_count", "bounds"}
+    if flange:
+        fields.update(("volume_mm3", "face_count"))
+    if not isinstance(data, dict) or set(data) != fields:
         raise ValueError("invalid measurement")
     count, bounds = data["solid_count"], data["bounds"]
     if data["units"] not in ("mm", "in") or type(count) is not int or not 0 <= count <= 10000:
         raise ValueError("invalid count or units")
+    if flange:
+        volume, faces = data["volume_mm3"], data["face_count"]
+        if (data["units"] != "mm" or count != 1
+                or type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0
+                or type(faces) is not int or faces <= 0):
+            raise ValueError("invalid reopened solid")
     if count == 0 and bounds is None:
         return data
     if (not count or not isinstance(bounds, list) or len(bounds) != 6
@@ -91,7 +100,7 @@ foreach ($n in 'None','All','LastSet','LastFilter','SpecifyFilter') {
     return ",".join(v.decode("ascii") for v in values)
 
 
-def _measure(root, source):
+def _measure(root, source, *, flange=False):
     _local(root)
     if source.suffix.casefold() != ".prt":
         raise ValueError("expected a PRT file")
@@ -112,22 +121,33 @@ def _measure(root, source):
         _regular(script)
         journal.write_bytes(script.read_bytes())
         env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
+                   NXAK_MEASURE_MODE="flange" if flange else "bounds",
                    NXAK_MEASURE_DIGEST=original[-1], NXAK_LOAD_ENUM=load_enum(root))
         subprocess.run([str(exe), str(journal)], cwd=folder, env=env, check=True, timeout=120,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _snapshot(copy)[-1] != original[-1] or _snapshot(source) != original:
             raise ValueError("part changed during inspection")
-        return _result(folder / "result.json")
+        return _result(folder / "result.json", flange=flange)
 
 
-def measure(root: Path, source: Path) -> dict:
+def _inspect(root, source, *, flange):
     """Never retry failed or ambiguous jobs. Do not disclose local paths."""
     try:
-        return _measure(Path(root), Path(source))
+        return _measure(Path(root), Path(source), flange=flange)
     except subprocess.TimeoutExpired:
         raise ValueError("measurement_timeout_no_retry") from None
     except subprocess.CalledProcessError:
         raise ValueError("measurement_runner_failed_no_retry") from None
     except (OSError, ValueError, RuntimeError, TypeError, OverflowError):
         raise ValueError("measurement_unverified_check_input_and_runner") from None
+
+
+def measure(root: Path, source: Path) -> dict:
+    """Return original unit, solid count and combined bounds."""
+    return _inspect(root, source, flange=False)
+
+
+def reopen(root: Path, source: Path) -> dict:
+    """Read one metric flange copy. Caller must compare against the requested plan."""
+    return _inspect(root, source, flange=True)

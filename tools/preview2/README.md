@@ -1,3 +1,18 @@
+# NXAK 03.3 · 后台新建并复测法兰
+
+将完整包解压至可信的本地目录，使用外部 Python 3.12。在下方命令中指定可信的 NX 安装目录和个人控制的本地输出位置。输出目录的父目录必须存在，最后一级必须是新目录。一次建模和一次复测依次使用 NX 许可。仅在 NX 1872.1500 实机验证。
+
+~~~powershell
+py -3.12 -I -S -B prepare.py background flange.json
+py -3.12 -I -S -B build.py flange.json --root "D:\Program Files\Siemens\NX1872" --output "D:\NXAK-Core-Lab-01\my-first-flange" --allow-write
+~~~
+
+也可将输入换成 flange_inch.json，使用新的输出目录。输入始终为[原始计划](PLAN.md)，预检回执不可执行。--allow-write 仅表示调用者允许本次创建新目录和零件。Agent 须先获得用户写入许可。此开关不提供用户身份验证。缺少许可、计划无效、目录已存在时返回 rejected，退出码 2。读取计划失败退出码 1。
+
+新目录保留 request.json、程序副本、runner.log、model.prt、保存记录 saved.json 和最终回执 receipt.json。仅对 verified（退出码 0）使用成品。后台重新校验原请求，在空会话建立单个毫米实体，用独立 NX 进程重开副本，核对源摘要、绝对包围盒（0.001 mm）、面数和体积（与理论值相差不超过 0.1%，与保存前相差不超过百万分之一）。不逐孔复核位置或公差。
+
+若返回 uncertain（退出码 3）、进程中断或缺少最终回执，先保留目录并核查现场，禁止自动重试或改走前台。相同目录不能复用，换目录不会按请求编号去重。日志可能含本机路径，请勿随包发布。原 03.2 可单独保留使用。
+
 # NXAK 03.2 · 前后台指令预检
 
 查看 [法兰计划用法](PLAN.md)。以下为独立保留的测量与诊断入口。

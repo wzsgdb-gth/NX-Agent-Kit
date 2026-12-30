@@ -1,0 +1,97 @@
+"""Offline checks for the optional, metric single-solid inspection mode."""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace as Obj
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import measure_background as bg
+import measure_journal as journal
+
+
+def sample():
+    return dict(units="mm", solid_count=1, bounds=[-40,-40,0,40,40,10],
+                volume_mm3=41186.28, face_count=8)
+
+
+class Flange(unittest.TestCase):
+    def setUp(self):
+        self.nx = Obj(BasePart=Obj(Units=Obj(Millimeters=1, Inches=2)))
+        self.mass = Mock(return_value=([0, 41.18628], []))
+        self.uf = Obj(ModlGeneral=Obj(AskBoundingBox=lambda tag: sample()["bounds"]),
+                      Modeling=Obj(AskMassProps3d=self.mass))
+        self.body = Obj(IsSolidBody=True, Tag=12, GetFaces=lambda: list(range(8)))
+        self.part = Obj(ComponentAssembly=Obj(RootComponent=None), PartUnits=1,
+                        Bodies=[self.body])
+
+    def inspect(self):
+        return journal.geometry(self.nx,self.uf,self.part,flange=True)
+
+    def test_metric_properties(self):
+        ordinary = journal.geometry(self.nx,self.uf,self.part)
+        self.assertEqual(set(ordinary), {"units","bounds","solid_count"})
+        self.mass.assert_not_called()
+        data = self.inspect()
+        self.assertAlmostEqual(data.pop("volume_mm3"), sample()["volume_mm3"])
+        self.assertEqual(data, dict(ordinary, face_count=8))
+        self.mass.assert_called_once_with([12],1,1,3,1.0,1,[0.9999] + [0.0]*10)
+
+    def test_only_one_metric_solid(self):
+        for units, bodies in [(2,[self.body]),(1,[]),(1,[self.body]*2),
+                              (1,[Obj(IsSolidBody=False),self.body])]:
+            self.part.PartUnits, self.part.Bodies = units, bodies
+            with self.assertRaises(ValueError):
+                self.inspect()
+        self.mass.assert_not_called()
+
+    def test_invalid_properties(self):
+        for volume in (0, -1, float("nan"), float("inf")):
+            self.mass.return_value = ([0, volume], [])
+            with self.assertRaises(ValueError):
+                self.inspect()
+
+
+class Reopen(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        runner = self.root / "NXBIN/run_journal.exe"
+        runner.parent.mkdir()
+        runner.touch()
+        self.prt = self.root / "new.prt"
+        self.prt.write_bytes(b"original")
+        self.enterContext(patch.object(bg,"load_enum", return_value=""))
+        self.run = self.enterContext(patch.object(subprocess,"run", side_effect=self.fake))
+        self.data = sample()
+
+    def fake(self, args, *, cwd, env, **kwargs):
+        self.assertEqual(env["NXAK_MEASURE_MODE"],"flange")
+        self.assertNotIn(str(self.prt), args)
+        self.assertEqual((cwd/"input.prt").read_bytes(), b"original")
+        (cwd/"result.json").write_text(json.dumps(self.data))
+
+    def test_single_copy(self):
+        self.assertEqual(bg.reopen(self.root,self.prt), sample())
+        self.run.assert_called_once()
+        self.assertEqual(self.prt.read_bytes(), b"original")
+
+    def test_decline_bad_receipt(self):
+        for change in (dict(units="in"),dict(solid_count=0,bounds=None),dict(solid_count=2),
+                       dict(face_count=0),dict(face_count=True),dict(volume_mm3=True),
+                       dict(volume_mm3=float("inf")),dict(extra=True),dict(bounds=[0]*6)):
+            self.data = dict(sample(), **change)
+            with self.assertRaises(ValueError):
+                bg.reopen(self.root,self.prt)
+
+    def test_timeout_no_retry(self):
+        self.run.side_effect = subprocess.TimeoutExpired("runner",120)
+        with self.assertRaisesRegex(ValueError,"timeout_no_retry"):
+            bg.reopen(self.root,self.prt)
+        self.run.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

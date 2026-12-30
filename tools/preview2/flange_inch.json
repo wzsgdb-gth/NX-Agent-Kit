@@ -1,0 +1,10 @@
+{
+  "protocol": "nxak.plan/1",
+  "request_id": "flange-inch-6",
+  "operation": "flange",
+  "target": {"kind": "new_part", "revision": 0},
+  "units": "in",
+  "params": {"od": 4, "id": 1.5, "h": 0.5, "pcd": 3, "hole_d": 0.25, "count": 6},
+  "scope": "validate",
+  "preview": true
+}
