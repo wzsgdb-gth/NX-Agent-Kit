@@ -27,12 +27,14 @@ class Workflow(TestCase):
         self.check = self.enterContext(patch.object(api.lifecycle, "check", return_value=dict(ok=True)))
         self.enterContext(patch.object(api.compiler, "inputs", return_value=[self.root / "NXBIN/ugraf.exe"]))
         self.enterContext(patch.object(api.compiler, "build", side_effect=self.build))
+        self.identity = self.enterContext(patch.object(api.build_key, "identity", return_value="ab"*32))
         self.key = "a"*32
 
     def build(self, row, folder, *, stamped):
         self.assertTrue(stamped)
         self.assertEqual(Path(row["executable"]), self.root / "NXBIN/ugraf.exe")
-        sub = folder / "ro-1234abcd-abcd"
+        prefix = api.compiler.snapshot([self.root / "NXBIN/ugraf.exe"])[:8]
+        sub = folder / ("ro-" + prefix + "-abcd")
         sub.mkdir()
         dll = sub / ("NxakReadOnly_" + self.key + ".dll")
         dll.write_bytes(b"dll")
