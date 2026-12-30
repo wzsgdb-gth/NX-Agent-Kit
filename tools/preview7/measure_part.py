@@ -1,7 +1,6 @@
 """Read an immutable metric part snapshot and answer nx_measure requests."""
 import argparse
 import json
-import math
 import os
 from pathlib import Path
 import shutil
@@ -16,46 +15,11 @@ sys.path.insert(0, str(HERE if (HERE / "journal_env.py").is_file() else HERE.par
 from journal_env import journal_environment
 from measure_background import _local, _regular, _snapshot, _unique, load_enum
 
-FIELDS = {"volume_mm3": 3, "area_mm2": 3, "mass_kg": 6}
-
-
-def validate(report):
-    if (type(report) is not dict or set(report) != {"count", "bodies"}
-            or type(report["bodies"]) is not list or type(report["count"]) is not int
-            or not 0 <= report["count"] == len(report["bodies"]) <= 32):
-        raise ValueError("invalid body count")
-    seen = set()
-    for body in report["bodies"]:
-        if (type(body) is not dict or set(body) != {"tag", "name", "solid", "faces", "edges", *FIELDS}
-                or body["solid"] is not True or type(body["name"]) is not str
-                or type(body["tag"]) is not str or not body["tag"].isascii()
-                or not body["tag"].isdigit() or not 0 < int(body["tag"]) < 2**64
-                or body["tag"] in seen or type(body["faces"]) is not int or body["faces"] < 1
-                or type(body["edges"]) is not int or body["edges"] < 0
-                or any(type(body[k]) not in (float, int) or not math.isfinite(body[k])
-                       or body[k] < 0 for k in FIELDS)
-                or not body["area_mm2"] or not body["volume_mm3"]):
-            raise ValueError("invalid solid properties")
-        seen.add(body["tag"])
-
-
-def select(report, args):
-    validate(report)
-    if type(args) is not dict or set(args) - {"tags"}:
-        raise ValueError("invalid arguments")
-    tags = args.get("tags")
-    index = {b["tag"]: b for b in report["bodies"]}
-    if tags is not None and (type(tags) is not list or len(tags) > 32
-                             or any(type(t) is not str or t not in index for t in tags)
-                             or len(tags) != len(set(tags))):
-        raise ValueError("unknown or repeated snapshot tag")
-    rows = [index[t].copy() for t in (tags or index)]
-    result = {"count": len(rows), "bodies": rows}
-    if len(rows) > 1:
-        total = {k: round(math.fsum(b[k] for b in rows), n) for k, n in FIELDS.items()}
-        result["total"] = dict(total, bodies_counted=len(rows), sheets_excluded=0,
-                               note="sum of per-body values (overlap counted separately)")
-    return result
+if __package__:
+    from .solid_values import FIELDS, _finite, select, validate
+else:
+    sys.path.insert(0, str(HERE))
+    from solid_values import FIELDS, _finite, select, validate
 
 
 def compare(report, legacy):
@@ -68,7 +32,7 @@ def compare(report, legacy):
     if "total" in expected:
         for key, precision in FIELDS.items():
             actual = legacy["total"][key]
-            if (type(actual) not in (int, float) or not math.isfinite(actual)
+            if (not _finite(actual)
                     or abs(expected["total"][key] - actual) > 10 ** -precision):
                 raise ValueError("different totals")
 

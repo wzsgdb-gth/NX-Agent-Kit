@@ -24,6 +24,7 @@ if measure != json.loads((here / "measure.json").read_bytes()):
 names += ["shape_probe.py", "shape_checks.py", "test_shape_checks.py", "test_shape_probe.py",
           "verify_job.py", "test_verify_job.py"]
 names += ["measure.json", "measure_part.py", "read_solids.py", "solid_mcp.py", "solid_probe.py",
+          "solid_values.py", "test_solid_values.py",
           "test_measure_part.py", "test_solid_probe.py", "verify_solids.py"]
 names += ["audit_batch.py", "test_audit_batch.py", "profile_checks.py", "test_profile_checks.py",
           "batch_receipt.py", "test_batch_receipt.py"]
