@@ -15,6 +15,7 @@ if __name__ == "__main__":
 
 
 import migration_schema
+import release_scope
 
 
 def names(values):
@@ -140,25 +141,58 @@ def finite(token):
     return value
 
 
+def read_catalog(path):
+    with path.open("rb") as stream:
+        raw = stream.read(4194305)
+    if len(raw) > 4194304:
+        raise ValueError("oversize catalog")
+    rows = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique,
+                      parse_float=finite, parse_constant=finite)
+    if type(rows) is dict:
+        if (set(rows) - {"tools", "_meta", "nextCursor"} or "tools" not in rows
+                or rows.get("nextCursor") is not None):
+            raise ValueError("expected a complete tools list")
+        rows = rows["tools"]
+    return parse(rows), hashlib.sha256(raw).hexdigest()
+
+
+def release_audit(inventory, allowed, observed, contract):
+    catalog, catalog_hash = read_catalog(inventory)
+    policy, policy_hash = read_catalog(allowed)
+    listing, listing_hash = read_catalog(observed)
+    scope = release_scope.compare(catalog, policy, listing)
+    result = dict(schema=3, cutover_allowed=False, behavior_verified=False, release=scope,
+                  sha256=dict(inventory=catalog_hash, allowed=policy_hash, observed=listing_hash))
+    if not scope["ready_for_review"] or contract is None:
+        return result
+    native = report(listing, contract, adapters())
+    result["native"] = native
+    roles = {}
+    for role, tools in contract["roles"].items():
+        selected = sorted(tools.keys() & policy.keys())
+        if selected:
+            roles[role] = dict(selected=selected, excluded=sorted(tools.keys() - policy.keys()),
+                               only_args=[arg for name in selected for arg in ("--only", name)])
+    result["roles"] = roles
+    result["no_native_match"] = sorted(name for name, row in native["tools"].items()
+                                       if row["status"] == "no_exact_name")
+    return result
+
+
 def audit(paths, contract):
     if not 1 <= len(paths) <= 8:
         raise ValueError("expected 1 to 8 catalogs")
     standalone = adapters()
     reports, known, conflicts, incomplete = [], {}, set(), set()
     for index, path in enumerate(paths, 1):
-        with path.open("rb") as stream:
-            raw = stream.read(4194305)
-        if len(raw) > 4194304:
-            raise ValueError("oversize catalog")
-        source = parse(json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique,
-                                  parse_float=finite, parse_constant=finite))
+        source, digest = read_catalog(path)
         for key, old in source.items():
             if old is None:
                 incomplete.add(key)
             elif not migration_schema.compare(known.setdefault(key, old), old)["equal"]:
                 conflicts.add(key)
         reports.append(dict(report(source, contract, standalone), catalog_index=index,
-                            sha256=hashlib.sha256(raw).hexdigest()))
+                            sha256=digest))
     if len(reports) == 1:
         return reports[0]
     return dict(schema=2, cutover_allowed=False, behavior_verified=False,
@@ -172,23 +206,78 @@ def unique(pairs):
     return dict(pairs)
 
 
+async def verify_menus(result, contract):
+    """Check the generated selections on fresh stdio servers. Never call tools."""
+    from datetime import timedelta
+    from tempfile import TemporaryDirectory
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    if not result["release"]["ready_for_review"] or result["no_native_match"]:
+        return False
+    verified = []
+    for role, selection in result["roles"].items():
+        if role == "api":  # This role needs an explicit installation. Never guess one.
+            return False
+        args = ["-I", "-B", str(HERE / "serve.py"), role, *selection["only_args"]]
+        try:
+            with TemporaryDirectory(prefix="nxak-menu-") as home:
+                env = {k: home for k in ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP")}
+                params = StdioServerParameters(command=sys.executable, cwd=home, args=args, env=env)
+                async with asyncio.timeout(35):
+                    async with stdio_client(params) as streams:
+                        async with ClientSession(*streams, read_timeout_seconds=timedelta(seconds=20)) as client:
+                            await client.initialize()
+                            page = await client.list_tools()
+                            if (page.nextCursor is not None or
+                                    sorted(t.name for t in page.tools) != selection["selected"]):
+                                return False
+                            for tool in page.tools:
+                                expected = contract["roles"][role][tool.name]
+                                if not migration_schema.compare(expected, tool.inputSchema)["equal"]:
+                                    return False
+                            verified.extend(selection["selected"])
+        except Exception:
+            return False
+    return sorted(verified) == sorted(result["native"]["tools"])
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("catalog", type=Path, nargs="+")
     parser.add_argument("--adapters-only", action="store_true",
                         help="compare only bundled standalone inputs, without MCP")
+    parser.add_argument("--release", action="store_true",
+                        help="expect inventory, release allowlist and complete observed listing")
+    parser.add_argument("--scope-only", action="store_true", help="check release names without MCP")
+    parser.add_argument("--verify-menus", action="store_true",
+                        help="start selected native roles and compare stdio listings only")
     args = parser.parse_args()
+    if args.verify_menus and (not args.release or args.scope_only):
+        parser.error("--verify-menus needs --release and the full package")
+    if args.release and (len(args.catalog) != 3 or args.adapters_only):
+        parser.error("--release requires inventory, allowed and observed files, without --adapters-only")
+    if args.scope_only and not args.release:
+        parser.error("--scope-only requires --release")
     try:
         contract = None
-        if not args.adapters_only:
+        if not args.adapters_only and not args.scope_only:
             import core_contract
             import serve
             contract = asyncio.run(core_contract.audit(
                 serve.ROLES, serve.create, (HERE / "README.md").read_text(encoding="utf-8-sig"),
                 (HERE / "MIGRATION.md").read_text(encoding="utf-8-sig")))
-        print(json.dumps(audit(args.catalog, contract), sort_keys=True, indent=2))
+        result = release_audit(*args.catalog, contract) if args.release else audit(args.catalog, contract)
+        if args.verify_menus:
+            result["menus_verified"] = asyncio.run(verify_menus(result, contract))
+        print(json.dumps(result, sort_keys=True, indent=2))
+        if args.verify_menus and not result["menus_verified"]:
+            parser.exit(2)
+        if args.release and not result["release"]["ready_for_review"]:
+            parser.exit(2)
     except ImportError:
-        parser.exit(2, "Native audit requires full V2 and SDK. Try --adapters-only.\n")
+        hint = "--scope-only" if args.release else "--adapters-only"
+        parser.exit(2, f"Native audit requires full V2 and SDK. Try {hint}.\n")
     except (OSError, ValueError, RecursionError, TypeError, KeyError):
         parser.exit(2, "Invalid catalog or V2 registration mismatch\n")
 

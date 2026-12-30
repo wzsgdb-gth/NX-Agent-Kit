@@ -63,3 +63,29 @@ if ($LASTEXITCODE) { throw 'rollback' }
 & $p -I -B core_migration.py $catalog $devCatalog $namesOnly
 & $p -I -S -B core_migration.py --adapters-only $catalog
 ~~~
+
+## 按发布范围核对工具
+
+依次指定内部工具目录、发布白名单、实际发布服务的 tools/list 完整结果。可以传 JSON 数组或 tools 对象。分页结果先收齐，禁止用历史基准填充旧服务未声明的参数。三个文件分别记录摘要，仍需自行核实其来源。核心包只运行第一条命令。
+
+~~~powershell
+& $p -I -S -B core_migration.py --release --scope-only $inventory $allowed $observed
+& $p -I -B core_migration.py --release --verify-menus $inventory $allowed $observed
+~~~
+
+白名单有目录外名称、实列名称有增减、实列工具缺少输入声明时停止，退出码为 2。ready_for_review 只表示清单可供对照。完整包生成 roles，selected 为选取项，excluded 为该角色额外提供的项，only_args 可用于单独的试验进程。no_native_match 标记无同名原生入口的项。未提供 --verify-menus 时仅进行进程内注册检查。加此选项会在临时目录逐个启动原生角色，核对 stdio 实列名称及其与原生注册的输入结构，不调用 NX 工具。api 角色需要明确安装，此项自动验证不支持该角色。menus_verified 只证明受限菜单与预期一致，不证明 V1 调用兼容。
+
+~~~powershell
+& $p -I -B serve.py runtime --only nx_status
+~~~
+
+--only 可重复，重名或不属于该角色时拒绝启动。不传时保留该角色的默认完整菜单。该选项只限制工具入口，不代替工作件授权。未验证行为前保留 V1，禁止自动切换生产配置。
+
+开发仓库可针对可信的 MVP-001.1 发布目录运行以下采集工具。它会以显式指定的旧版 Python 执行旧启动脚本，仅做初始化和工具枚举。请用可信路径并将输出存入新的本机文件，勿上传含默认值的原始声明。采集工具不随安装包分发。
+
+~~~powershell
+$data = & $p -I -B tools/preview7/verify_release_catalog.py --runtime $runtime --server-python $oldPython
+if ($LASTEXITCODE) { throw 'V1 discovery failed' }
+$file = [IO.File]::Open($observed, [IO.FileMode]::CreateNew)
+try { $file.Write([Text.Encoding]::UTF8.GetBytes($data)) } finally { $file.Dispose() }
+~~~

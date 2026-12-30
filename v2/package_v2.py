@@ -18,6 +18,7 @@ V2_FILES = [
     "tests/test_package_subset.py",
     "CORE_PLAN.md",
     "CORE_UPGRADE.md",
+    "release_scope.py", "tests/test_release_scope.py",
     "core_migration.py", "migration_schema.py", "tests/test_migration_schema.py",
     "tests/test_core_migration.py",
     "CORE_CONTRACT.md",

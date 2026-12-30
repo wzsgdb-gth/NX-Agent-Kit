@@ -70,3 +70,65 @@ class ContractTests(TestCase):
                       "tool_mismatch:absent", "tool_mismatch:example"):
             self.assertIn(error, report["errors"])
         self.assertNotIn("not part", json.dumps(report))
+
+
+class MenuSelection(TestCase):
+    def test_invalid_selection_leaves_new_menu_unchanged(self):
+        for selection in ([], ["nx_status"]*2, ["nx_status", "other"]):
+            server = serve.create("runtime", None, None)
+            with self.assertRaises(ValueError):
+                serve.restrict(server, selection)
+            self.assertEqual(len(asyncio.run(server.list_tools())), 2)
+
+    def test_selected_calls_and_hidden_tool(self):
+        server = serve.BoundMenu("trial")
+        calls = []
+
+        @server.tool()
+        def keep() -> str:
+            calls.append("keep")
+            return "yes"
+
+        @server.tool()
+        def hide() -> str:
+            calls.append("hide")
+            return "no"
+
+        serve.restrict(server, ["keep"])
+        self.assertEqual([t.name for t in asyncio.run(server.list_tools())], ["keep"])
+        with self.assertRaises(ValueError):
+            asyncio.run(server.call_tool("hide", {}))
+        asyncio.run(server.call_tool("keep", {}))
+        self.assertEqual(calls, ["keep"])
+
+    def test_stdio_filtered_runtime(self):
+        from mcp import ClientSession, StdioServerParameters
+        from mcp.client.stdio import stdio_client
+        from datetime import timedelta
+        from tempfile import TemporaryDirectory
+
+        async def check(folder):
+            params = StdioServerParameters(command=sys.executable, cwd=folder,
+                args=["-I", "-B", str(Path(serve.__file__).resolve()), "runtime", "--only", "nx_status"])
+            async with stdio_client(params) as streams:
+                async with ClientSession(*streams, read_timeout_seconds=timedelta(seconds=20)) as client:
+                    await client.initialize()
+                    self.assertEqual([t.name for t in (await client.list_tools()).tools], ["nx_status"])
+                    self.assertTrue((await client.call_tool("nx_part_info", {})).isError)
+
+        with TemporaryDirectory() as folder:
+            asyncio.run(check(folder))
+
+    def test_generated_selections_use_native_schema(self):
+        import core_migration
+        server = serve.create("runtime", None, None)
+        native = {t.name: t.inputSchema for t in asyncio.run(server.list_tools())}
+        contract = dict(ok=True, roles={"runtime": native})
+        result = dict(release=dict(ready_for_review=True), no_native_match=[],
+                      native=dict(tools={"nx_status": {}}),
+                      roles={"runtime": dict(selected=["nx_status"], only_args=["--only", "nx_status"])})
+        self.assertTrue(asyncio.run(core_migration.verify_menus(result, contract)))
+        native["nx_status"] = {"properties": {"unexpected": {}}}
+        self.assertFalse(asyncio.run(core_migration.verify_menus(result, contract)))
+        result["no_native_match"] = ["missing"]
+        self.assertFalse(asyncio.run(core_migration.verify_menus(result, contract)))

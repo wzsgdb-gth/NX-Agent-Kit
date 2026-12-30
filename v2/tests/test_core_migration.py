@@ -93,3 +93,41 @@ class CatalogDiff(TestCase):
                 migrate.audit([path], None)
         with self.assertRaises(ValueError):
             migrate.audit([None] * 9, None)
+
+    def release(self, policy, observed, inventory=None):
+        from io import BytesIO
+        from unittest.mock import Mock
+        import json
+        def path(value):
+            obj = Mock()
+            obj.open.return_value = BytesIO(json.dumps(value).encode())
+            return obj
+        return migrate.release_audit(path(inventory or ["tool1", "extra"]), path({"tools": policy}),
+                                     path(observed), self.contract)
+
+    def test_release_selects_only_declared_names(self):
+        self.contract["roles"]["role"]["extra"] = self.schema
+        result = self.release(["tool1"], {"tools": [dict(name="tool1", inputSchema=self.schema)],
+                                           "nextCursor": None})
+        self.assertEqual(result["release"]["inventory_only"], ["extra"])
+        self.assertTrue(result["release"]["ready_for_review"])
+        self.assertEqual(result["roles"]["role"], dict(selected=["tool1"], excluded=["extra"],
+                                                       only_args=["--only", "tool1"]))
+        self.assertEqual(result["native"]["count"], 1)
+        self.assertFalse(result["cutover_allowed"])
+        self.assertFalse(result["behavior_verified"])
+
+    def test_policy_drift_or_incomplete_listing(self):
+        for observed in (["tool1"], [dict(name="extra", inputSchema=self.schema)]):
+            result = self.release(["tool1"], observed)
+            self.assertFalse(result["release"]["ready_for_review"])
+            self.assertNotIn("roles", result)
+        for bad in ({"tools": ["tool1"], "nextCursor": "more"},
+                    {"tools": ["tool1"], "unknown": True}, {"tools": ["tool1", "tool1"]}):
+            with self.assertRaises(ValueError):
+                self.release(["tool1"], bad)
+
+    def test_release_missing_in_native(self):
+        result = self.release(["extra"], [dict(name="extra", inputSchema=self.schema)])
+        self.assertEqual(result["no_native_match"], ["extra"])
+        self.assertEqual(result["roles"], {})
