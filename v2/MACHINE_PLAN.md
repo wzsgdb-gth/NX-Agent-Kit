@@ -1,6 +1,38 @@
-# 07.11 本机 Agent 适配前台预览与后台建模
+# 07.17 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
+
+## 按任务自动匹配安装
+
+在可信包的 v2 目录执行。只读桥用 readonly，预览桥用 preview，后台建模用 background。首次扫描不编译。返回 selected 后核对安装版本和路径，再传 binding 进行准备。它只绑定通道、安装、进程身份及编译输入，不能授权执行。
+
+前台按全局唯一的运行中 NX 匹配。多个会话时两步都加 --pid 指定同一进程。可追加 --fingerprint 限定安装。缓存放在 NX 和发行包之外的个人本机目录。
+
+~~~powershell
+$channel = 'readonly'
+$store = Join-Path $env:LOCALAPPDATA 'NXAK-Local'
+if (!(Test-Path -LiteralPath $store)) { New-Item -ItemType Directory -Path $store | Out-Null }
+$route = python -I -S -B adapt_local.py $channel | ConvertFrom-Json
+if ($LASTEXITCODE -or !$route.binding) { throw 'Check NX session' }
+$route
+$ready = python -I -S -B adapt_local.py $channel --binding $route.binding --store $store | ConvertFrom-Json
+if ($LASTEXITCODE -or !$ready.artifact.dll) { throw 'Review cache and rescan' }
+$ready.artifact
+~~~
+
+created 为 false 表示已核对并复用候选。只读桥后续用 [bridge_check.py review](BRIDGE_CHECK.md) 核对，--out 为 $store 下的 ro- 加 $route.build_key。预览桥按下文第三步核对，使用 $route.installation.root、$route.build_key、$ready.artifact.dll_sha256 和同一缓存。两种桥都不会自动加载、连接或申请权限。手工加载前应再次核对 PID 和启动时间。安装、程序集、编译输入或目标会话变化时重新扫描。若准备中断或缓存损坏，保留原目录供排查，另选干净缓存。
+
+后台独立匹配唯一有 run_journal.exe 的安装。多个执行器时两步都传 --fingerprint 指定下方清单中的完整指纹。前台进程不决定后台目标。将 $output 设为已有本地父目录下尚不存在的绝对路径。
+
+~~~powershell
+$route = python -I -S -B adapt_local.py background | ConvertFrom-Json
+if ($LASTEXITCODE -or !$route.binding) { throw 'Select a runner' }
+$job = python -I -S -B adapt_local.py background --binding $route.binding --source ..\tools\preview2\mixed.json --output $output | ConvertFrom-Json
+if ($LASTEXITCODE -or !$job.artifact.approval) { throw 'Review plan and prior jobs' }
+$job.artifact | ConvertTo-Json -Depth 10
+~~~
+
+后台仅生成待核对的执行请求，未启动 NX 或创建输出。需要执行时按 [MODEL.md](MODEL.md) 核对计划、目标和审批摘要。此入口没有执行参数。所有通道都可重复传 --root 指定扫描范围，失败退出 2，禁止按版本号、时间或其他通道自动回退。
 
 ## 第一步，分别核对两条通道
 
