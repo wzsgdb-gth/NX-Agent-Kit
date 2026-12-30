@@ -1,4 +1,4 @@
-# 07.22 独立插件宿主
+# 07.23 独立插件宿主
 
 可单独安装和撤下插件宿主。基础建模、前台桥和后台执行器均不随插件包分发。插件宿主使用与核心分开的版本选择和插件数据目录。无需 NX、V1 或完整包。管理命令可禁用第三方库。宿主服务和完整验收使用已按 requirements.txt 准备好的 Python 3.12 环境。
 
@@ -8,8 +8,8 @@
 
 ~~~powershell
 $py = (Get-Command python).Source
-$zip = 'D:\Downloads\NXAK-07.22-plugins.zip'
-$report = Join-Path $HOME 'nxak-0722-plugins.json'
+$zip = 'D:\Downloads\NXAK-07.23-plugins.zip'
+$report = Join-Path $HOME 'nxak-0723-plugins.json'
 $store = Join-Path $env:LOCALAPPDATA 'NXAK-Versions'
 $hostCli = (Resolve-Path .\plugin_bundle.py).Path
 & $py -I -B $hostCli check $zip --report $report
@@ -78,6 +78,23 @@ stage 复制候选快照，inspect 返回来源、许可、全文和摘要。请
 & $py @cli status
 ~~~
 
+## 固定 Agent 可用的版本
+
+对需要复现的任务，建议在上述审核和启用之后生成固定授权。pins 仅使用标准库读取所选的已启用记录，不启动插件，不写入配置。下面同时传入已审核的摘要，若当前版本已变则整次拒绝。只指定名称时取当前启用版本，请核对输出再使用。
+
+~~~powershell
+$pins = & $py @cli pins --skill "flange-review@$($s.digest)" --allow "volume/cylinder_volume@$($m.digest)" | ConvertFrom-Json
+if ($LASTEXITCODE -or !$pins.ok) { throw 'Check approved revisions' }
+$grants = @($pins.args)
+$grants
+# 供 stdio 客户端逐项传入的参数
+$agentArgs = @('-I','-B',(Resolve-Path .\plugins.py).Path,'--root',$root,'serve') + $grants
+~~~
+
+把返回的 args 数组逐项追加到 plugins.py 的 serve 或 plugin_bundle.py 的 serve 参数末尾。固定参数格式为 --skill=名称@摘要 和 --allow=插件/工具@摘要，摘要为 64 位小写十六进制。每项只能出现一次，不能混用同一项的动态和固定授权。pins 不接受空选择。
+
+固定授权下，升级后该项从当前连接的列表消失，旧版已停用，新版未授权，两个摘要都无法读取、查询参数或调用。回退到原摘要可恢复使用。停用立即阻止新请求。切到新摘要需审核后更新参数并重连。摘要只标识内容，不能证明发布者身份。独立 mcp_host.py 同样接受固定 --allow，单独的 Skill JSON Lines 接口没有会话授权参数。
+
 ## Agent 接入
 
 在客户端注册一个可选 stdio 服务。命令为上述解释器的绝对路径，参数按下列顺序逐项传入，用实际的绝对路径替换尖括号内容。客户端负责启动和保持连接。
@@ -86,7 +103,7 @@ stage 复制候选快照，inspect 返回来源、许可、全文和摘要。请
 -I -B <plugins.py绝对路径> --root <插件库绝对路径> serve --skill flange-review --allow volume/cylinder_volume
 ~~~
 
-省略两项授权时两个列表均为空。参数可重复，修改授权范围要重启该宿主。允许范围内的插件启停和切换无需重连。
+省略两项授权时两个列表均为空。不同项目可分别传参。上述不带摘要的授权会跟随已审核启用的版本，修改授权范围要重启该宿主。允许范围内的插件启停和切换无需重连。
 
 - 用 nxak_skill_list 获取名称与摘要，nxak_skill_read 传 name、digest、offset 和 limit。字符偏移从 0 起，每页最多 4096 字符。按 next_offset 续读，版本变化后重新列举。
 - 用 nxak_list 获取 name、tool、digest。nxak_schema 查询输入，nxak_call 另传 arguments，例如 {"diameter_mm":10,"height_mm":4}。输出仅作数据。失败后核对状态，禁止自动重放。

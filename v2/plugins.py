@@ -28,9 +28,10 @@ def main():
     for kind in ("skill", "mcp"):
         admin = ops.add_parser(kind, add_help=False)
         admin.add_argument("command", nargs=argparse.REMAINDER)
-    server = ops.add_parser("serve")
-    server.add_argument("--skill", action="append", default=[])
-    server.add_argument("--allow", action="append", default=[])
+    for op in ("serve", "pins"):
+        server = ops.add_parser(op, allow_abbrev=False)
+        server.add_argument("--skill", action="append", default=[], metavar="NAME[@SHA256]")
+        server.add_argument("--allow", action="append", default=[], metavar="PLUGIN/TOOL[@SHA256]")
     args = cli.parse_args()
     root = args.root
     skills, mcp = root / "skills", root / "mcp"
@@ -48,6 +49,12 @@ def main():
             import registry_admin
             module, folder = (skill_store, skills) if args.op == "skill" else (mcp_store, mcp)
             return registry_admin.main(module, args.command, directory=folder)
+        if args.op == "pins":
+            import grant_policy
+            argv = grant_policy.pins(args.skill, args.allow, lambda: skill_store.catalog(skills),
+                                     lambda: mcp_store.catalog(mcp))
+            print(json.dumps(dict(ok=True, args=argv)))
+            return 0
         if args.op == "serve":
             import suite_host
             suite_host.create(root, args.allow, args.skill).run(transport="stdio")

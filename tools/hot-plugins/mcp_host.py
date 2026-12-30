@@ -2,37 +2,38 @@
 import argparse
 import asyncio
 from pathlib import Path
-import re
 import sys
 import threading
 
 from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grant_policy
 import mcp_store
 import mcp_worker
 
 
 def create(store, grants):
-    ceiling = set()
-    for pair in grants:
-        if not re.fullmatch(r"[a-z][a-z0-9-]{0,47}/[a-z][a-z0-9_]{0,63}", pair):
-            raise ValueError("expected plugin/tool")
-        ceiling.add(tuple(pair.split("/")))
+    ceiling = grant_policy.parse(grants, grant_policy.TOOL)
     app = FastMCP("nxak-local-tools")
     capacity = threading.BoundedSemaphore(1)
+
+    def permitted(name, tool, digest):
+        return ("/" not in name and "/" not in tool
+                and grant_policy.permits(ceiling, f"{name}/{tool}", digest))
 
     @app.tool()
     def nxak_list() -> dict[str, object]:
         """List active, session-approved local tools. No backend is started."""
         try:
-            rows = [row for row in mcp_store.catalog(store) if (row["name"], row["tool"]) in ceiling]
+            rows = [row for row in mcp_store.catalog(store)
+                    if permitted(row["name"], row["tool"], row["digest"])]
         except Exception:
             raise ValueError("catalog unavailable") from None
         return {"items": rows, "untrusted": True}
 
     def once(name, tool, digest, arguments):
-        if (name, tool) not in ceiling or not capacity.acquire(blocking=False):
+        if not permitted(name, tool, digest) or not capacity.acquire(blocking=False):
             raise ValueError("not granted or busy")
         try:
             body = mcp_store.fetch(store, name, digest, tool)
@@ -62,7 +63,7 @@ def create(store, grants):
 if __name__ == "__main__":
     cli = argparse.ArgumentParser(allow_abbrev=False)
     cli.add_argument("--store", type=Path, required=True)
-    cli.add_argument("--allow", action="append", default=[])
+    cli.add_argument("--allow", action="append", default=[], metavar="PLUGIN/TOOL[@SHA256]")
     args = cli.parse_args()
     if not args.store.is_absolute():
         cli.error("use an absolute store path")

@@ -98,6 +98,48 @@ class PluginsLive(unittest.IsolatedAsyncioTestCase):
                 await self.page(skill)
                 await self.cylinder(tool, denied=True)
 
+    async def test_digest_pinned_session(self):
+        text = "Reviewed flange revision"
+        skill, tool = self.stage("1.0.0", text)
+        self.enable(skill, tool)
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-I", "-B", str(V2 / "plugins.py"), "--root", str(self.root), "serve",
+                  "--allow", "volume/cylinder_volume@" + tool, "--skill", "flange-review@" + skill],
+            cwd=str(self.root.parent),
+        )
+
+        async def check_pair(page, backend, allowed):
+            await self.page(page, text if allowed else None)
+            await self.invoke("nxak_schema", denied=not allowed, name="volume",
+                              tool="cylinder_volume", digest=backend)
+            await self.cylinder(backend, denied=not allowed)
+
+        async with stdio_client(params) as (reader, writer):
+            async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=45)) as client:
+                self.client = client
+                await client.initialize()
+                await self.catalog(skill, tool)
+                await check_pair(skill, tool, True)
+
+                new, updated = self.stage("2.0.0", "Revised flange")
+                self.assertNotEqual(skill, new)
+                self.assertNotEqual(tool, updated)
+                self.enable(new, updated)
+                await self.catalog()
+                await check_pair(skill, tool, False)
+                await check_pair(new, updated, False)
+
+                skill_store.rollback(self.skills, "flange-review")
+                mcp_store.rollback(self.mcp, "volume")
+                await self.catalog(skill, tool)
+                await check_pair(skill, tool, True)
+
+                skill_store.disable(self.skills, "flange-review")
+                mcp_store.disable(self.mcp, "volume")
+                await self.catalog()
+                await check_pair(skill, tool, False)
+
     async def test_shared_connection_hot_switch(self):
         params = StdioServerParameters(
             command=sys.executable,

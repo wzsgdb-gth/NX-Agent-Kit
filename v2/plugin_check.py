@@ -16,6 +16,9 @@ SWITCH = "test_plugins_live.PluginsLive.test_shared_connection_hot_switch"
 
 REQUIRED = {
     DEFAULT, SWITCH,
+    "test_plugins_live.PluginsLive.test_digest_pinned_session",
+    "test_plugins.PluginCommands.test_pins_select_enabled_revisions",
+    "plugin_suite_grant_policy.GrantTests.test_reject_conflicting_grants",
     "plugin_suite_mcp_job.JobTests.test_active_process_limit",
     "plugin_suite_mcp_job.JobTests.test_memory_limit",
     "plugin_suite_mcp_job.JobTests.test_close_terminates_active_worker",
@@ -54,7 +57,7 @@ def check():
             or not REQUIRED <= result.passed):
         raise ValueError()
     return dict(status="passed", total=count, skipped=0, default_denied=True, hot_switch=True,
-                worker_start_gate=True, windows_job_verified=(os.name == "nt"))
+                digest_pinning=True, worker_start_gate=True, windows_job_verified=(os.name == "nt"))
 
 
 def main():

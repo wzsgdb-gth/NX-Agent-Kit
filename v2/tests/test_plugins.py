@@ -58,6 +58,25 @@ class PluginCommands(unittest.TestCase):
         self.cmd("skill", "remove", name)
         self.assertEqual(self.cmd("skill", "history")["events"][0]["action"], "remove")
 
+    def test_pins_select_enabled_revisions(self):
+        self.cmd("init")
+        skill = self.cmd("skill", "stage", SAMPLES / "sample-flange")["digest"]
+        tool = self.cmd("mcp", "stage", SAMPLES / "sample-volume")["digest"]
+        both = ("pins", "--skill", "flange-review", "--allow", "volume/cylinder_volume")
+        self.cmd("pins", ok=False)
+        self.cmd(*both, ok=False)
+        self.cmd("skill", "enable", "flange-review", skill)
+        self.cmd(*both, ok=False)
+        self.cmd("mcp", "enable", "volume", tool)
+        expected = ["--skill=flange-review@" + skill, "--allow=volume/cylinder_volume@" + tool]
+        self.assertEqual(self.cmd(*both)["args"], expected)
+        self.assertEqual(self.cmd("pins", *expected)["args"], expected)
+        self.assertEqual(self.cmd("pins", "--skill", "flange-review")["args"], expected[:1])
+        self.cmd(*both, expected[0], ok=False)
+        self.cmd("pins", "--sk", "flange-review", ok=False)
+        self.cmd("mcp", "disable", "volume")
+        self.cmd("pins", *expected, ok=False)
+
     def test_mcp_review_and_revoke(self):
         self.cmd("init")
         digest = self.cmd("mcp", "stage", SAMPLES / "sample-volume")["digest"]

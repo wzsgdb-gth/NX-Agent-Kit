@@ -73,8 +73,8 @@ class PluginBundle(unittest.TestCase):
         edition.install(store, archive)
         return dict(schema=1, edition="plugins" if edition is plugins else "core",
                     package_sha256=key, offline_passed=True, files=len(edition.FILES),
-                    suite=dict(status="passed", total=59, skipped=0, default_denied=True,
-                               hot_switch=True, worker_start_gate=True,
+                    suite=dict(status="passed", total=65, skipped=0, default_denied=True,
+                               hot_switch=True, digest_pinning=True, worker_start_gate=True,
                                windows_job_verified=(plugins.os.name == "nt")))
 
     def activate(self, edition, store, report):
@@ -84,7 +84,7 @@ class PluginBundle(unittest.TestCase):
     def test_missing_or_failed_evidence_cannot_activate(self):
         self.fixture(plugins)
         report = self.install(plugins, self.store, "one.zip")
-        for field in ("default_denied", "hot_switch", "worker_start_gate", "windows_job_verified"):
+        for field in ("default_denied", "hot_switch", "digest_pinning", "worker_start_gate", "windows_job_verified"):
             expected = report["suite"][field]
             for value in (None, not expected, int(expected)):
                 suite = report["suite"].copy()
@@ -97,7 +97,7 @@ class PluginBundle(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.activate(plugins, self.store, dict(report, edition="core"))
         with self.assertRaises(ValueError):
-            self.activate(plugins, self.store, dict(report, suite=dict(report["suite"], total=58)))
+            self.activate(plugins, self.store, dict(report, suite=dict(report["suite"], total=64)))
         self.assertIsNone(plugins.versions.status(self.store)["current"])
 
     def test_detach_requires_current_key_and_preserves_installation(self):

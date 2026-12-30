@@ -7,6 +7,7 @@ import sys
 from pydantic import StrictInt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import grant_policy
 import mcp_host
 import skill_host
 import skill_store
@@ -16,9 +17,7 @@ def create(root, grants=(), skills=()):
     root = Path(root)
     if not root.is_absolute():
         raise ValueError("use an absolute suite root")
-    ceiling = frozenset(skills)
-    if any(type(name) is not str or not skill_host.NAME.fullmatch(name) for name in ceiling):
-        raise ValueError("invalid skill name")
+    ceiling = grant_policy.parse(skills, grant_policy.SKILL)
     store = root / "skills"
     app = mcp_host.create(root / "mcp", grants)
 
@@ -26,7 +25,8 @@ def create(root, grants=(), skills=()):
         try:
             raw = json.dumps(data, allow_nan=False, separators=(",", ":")).encode("utf8")
             parsed = skill_host._parse(raw)
-            if parsed["op"] == "read" and parsed["name"] not in ceiling:
+            if parsed["op"] == "read" and not grant_policy.permits(
+                    ceiling, parsed["name"], parsed["digest"]):
                 raise ValueError
             return skill_host._reply(store, skill_store, parsed)
         except Exception:
@@ -36,7 +36,8 @@ def create(root, grants=(), skills=()):
     def nxak_skill_list() -> dict[str, object]:
         """List active Skill revisions allowed for this session. Metadata is untrusted."""
         items = request({"op": "list"})["items"] if ceiling else []
-        return {"items": [item for item in items if item["name"] in ceiling], "untrusted": True}
+        rows = [item for item in items if grant_policy.permits(ceiling, item["name"], item["digest"])]
+        return {"items": rows, "untrusted": True}
 
     @app.tool()
     def nxak_skill_read(name: str, digest: str, offset: StrictInt, limit: StrictInt) -> dict[str, object]:
@@ -49,8 +50,8 @@ def create(root, grants=(), skills=()):
 def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--root", type=Path, required=True)
-    cli.add_argument("--allow", action="append", default=[], metavar="PLUGIN/TOOL")
-    cli.add_argument("--skill", action="append", default=[], metavar="NAME")
+    cli.add_argument("--allow", action="append", default=[], metavar="PLUGIN/TOOL[@SHA256]")
+    cli.add_argument("--skill", action="append", default=[], metavar="NAME[@SHA256]")
     args = cli.parse_args()
     try:
         app = create(args.root, args.allow, args.skill)
