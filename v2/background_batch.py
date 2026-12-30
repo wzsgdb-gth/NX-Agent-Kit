@@ -131,7 +131,8 @@ def submit(root, request):
     return key
 
 
-def wait_for_job(key, request):
+def wait_for_job(key, request, *, job=None):
+    """Record the digest from the same verified status that completes the job."""
     deadline = time.monotonic() + DEADLINE
     while time.monotonic() < deadline:
         result = background.status(key, True)
@@ -147,11 +148,17 @@ def wait_for_job(key, request):
                 }
             else:
                 expected = request["params"]
+            digest = result.get("artifact_sha256")
             if (
-                result["shape"] != request["shape"]
-                or result["dimensions_mm"] != expected
+                result.get("shape") != request["shape"]
+                or result.get("dimensions_mm") != expected
+                or result.get("artifact_integrity") != "matched"
+                or not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
             ):
                 return "unknown"
+            if job is not None:
+                job["artifact_sha256"] = digest
             return state
         if state not in ("running", "queued"):
             return state if state in ("failed", "interrupted") else "unknown"
@@ -159,7 +166,7 @@ def wait_for_job(key, request):
     return "timeout"
 
 
-def execute(path, root, approved):
+def execute(path, root, approved, *, verify_completed=None):
     if not root or not root.is_absolute():
         raise ValueError("use an absolute NX installation path")
     root = root.resolve(strict=True)
@@ -191,7 +198,9 @@ def execute(path, root, approved):
             job.update(task_id=key, state="waiting")
             record["state"] = "waiting"
             save(folder, record)
-            state = wait_for_job(key, item["request"])
+            state = wait_for_job(key, item["request"], job=job)
+            if state == "completed" and verify_completed is not None:
+                verify_completed(dict(job))
         except (Exception, KeyboardInterrupt):  # noqa: BLE001 - uncertain launches must not be repeated
             state = "unknown"
         job["state"] = state

@@ -40,12 +40,12 @@ def geometry(part, uf):
     if body is None:
         raise ValueError("missing solid")
     bounds = _bounds(uf.ModlGeneral.AskBoundingBox(body.Tag))
-    planes = 0
+    planes = []
     cylinders = []
     for face in body.GetFaces():
         kind, point, axis, box, radius, _, orientation = uf.Modeling.AskFaceData(face.Tag)
         if kind == PLANE:
-            planes += 1
+            planes.append({"axis": _unit(axis), "point": _numbers(point, 3)})
         elif kind == CYLINDER:
             if (type(radius) not in (float, int) or not math.isfinite(radius) or radius <= 0
                     or type(orientation) is not int or orientation not in (-1, 1)):
@@ -57,4 +57,4 @@ def geometry(part, uf):
             raise ValueError("unsupported surface")
     if not planes and not cylinders:
         raise ValueError("missing solid faces")
-    return {"bounds": bounds, "cylinders": cylinders, "planes": planes}
+    return {"bounds": bounds, "cylinders": cylinders, "planes": len(planes), "plane_data": planes}

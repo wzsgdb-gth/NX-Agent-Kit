@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from shape_probe import geometry
 
 
-PLANE = (22, None, None, None, None, None, 1)
+PLANE = (22, [0, 0, 0], [0, 0, 1], None, None, None, 1)
 
 
 def cylinder(point, axis, radius, bounds, sign):
@@ -32,6 +32,7 @@ class ShapeProbe(unittest.TestCase):
     def test_box(self):
         self.data = [PLANE] * 6
         self.assertEqual(self.inspect(), {"planes": 6, "cylinders": [],
+                                         "plane_data": [{"axis": [0,0,1], "point": [0,0,0]}]*6,
                                          "bounds": [-40, -40, 0, 40, 40, 10]})
         self.box.assert_called_once_with(150)
 

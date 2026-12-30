@@ -8,6 +8,7 @@ _MM = 0.001
 _PADDING = 0.01
 # bounds, planes, edges, volume, surface area
 _TARGETS = {
+    "serial_box": ((0, 0, 0, 48, 32, 16), 6, 12, 24576, 5632),
     "block": ((0, 0, 0, 40, 30, 20), 6, 12, 24000, 5200),
     "shaft": ((0, -10, -10, 30, 10, 10), 3, 4, 1720*math.pi, 640*math.pi),
     "flange": ((-40, -40, 0, 40, 40, 10), 2, 12, 13110*math.pi, 4042*math.pi),
@@ -15,6 +16,7 @@ _TARGETS = {
 # Axial lower and upper limits, two transverse coordinates, signed radius.
 # Negative means an internal face, independently of the axis vector's sign.
 _WALLS = {
+    "serial_box": (),
     "block": (),
     "shaft": ((0, 10, 0, 0, 10), (10, 30, 0, 0, 6)),
     "flange": ((0, 10, 0, 0, 40), (0, 10, 0, 0, -15),

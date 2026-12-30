@@ -114,7 +114,10 @@ def capture(root, part, *, baseline=False, fixture=None):
             raise ValueError("unexpected result")
         validate(data["v2"])
         if fixture is not None:
-            import shape_checks
+            if fixture in ("plate", "extrude", "revolve", "arc_extrude"):
+                import profile_checks as shape_checks
+            else:
+                import shape_checks
             body, = data["v2"]["bodies"]
             shape_checks.verify(fixture, geometry, body)
             return identity, {"body": body, "geometry": geometry}

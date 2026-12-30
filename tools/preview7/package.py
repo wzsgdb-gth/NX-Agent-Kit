@@ -25,10 +25,18 @@ names += ["shape_probe.py", "shape_checks.py", "test_shape_checks.py", "test_sha
           "verify_job.py", "test_verify_job.py"]
 names += ["measure.json", "measure_part.py", "read_solids.py", "solid_mcp.py", "solid_probe.py",
           "test_measure_part.py", "test_solid_probe.py", "verify_solids.py"]
+names += ["audit_batch.py", "test_audit_batch.py", "profile_checks.py", "test_profile_checks.py",
+          "batch_receipt.py", "test_batch_receipt.py"]
 if args.migration:
     names += ["reference_probe.py", "test_reference_probe.py"]
     names += ["test_migration.py", "legacy_roller.py", "test_legacy_roller.py"]
 files = {name: here / name for name in names}
+for name in ("background", "background_batch", "background_shapes", "background_journal",
+             "box_journal", "task_journal", "solid_ops", "production"):
+    files["v2/" + name + ".py"] = root / "v2" / (name + ".py")
+for case in ("serial", "stop", "profile"):
+    path = "v2/examples/" + case + "-parts.json"
+    files[path] = root / path
 files["journal_env.py"] = root / "src/journal_env.py"
 files.update({name: here.parent / "preview2" / name
               for name in ("measure_background.py", "measure_journal.py")})

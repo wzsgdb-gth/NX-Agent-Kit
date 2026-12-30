@@ -10,7 +10,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure_part as mp
 
+EXAMPLES = (HERE / "v2" if (HERE / "v2").is_dir() else HERE.parents[1] / "v2") / "examples"
 FIXTURES = {
+    **{row["shape"]: row["params"] for row in json.loads((EXAMPLES / "profile-parts.json").read_bytes())},
+    "serial_box": {"l": 48, "w": 32, "h": 16},
     "block": {"l": 40, "w": 30, "h": 20},
     "shaft": {"segments": [{"d": 20, "l": 10}, {"d": 12, "l": 20}]},
     "flange": {"od": 80, "id": 30, "h": 10, "pcd": 60, "hole_d": 8, "count": 4},
@@ -25,7 +28,7 @@ def record(folder, name):
 
 
 def evidence(folder, fixture, digest):
-    shape = "box" if fixture == "block" else fixture
+    shape = "box" if fixture in ("block", "serial_box") else fixture
     params = FIXTURES[fixture]
     expected = params if shape == "box" else {"shape": shape, "params": params}
     status = record(folder, "status")
@@ -46,7 +49,7 @@ def verify(root, task, fixture, digest):
     if not re.fullmatch("[a-f0-9]{32}", task) or not re.fullmatch("[a-f0-9]{64}", digest):
         raise ValueError("invalid task or digest")
     folder = Path.home() / ".nxak-v2" / "jobs" / task
-    source = folder / ("block.prt" if fixture == "block" else "model.prt")
+    source = folder / ("block.prt" if fixture in ("block", "serial_box") else "model.prt")
     before = evidence(folder, fixture, digest)
     if mp._snapshot(source)[-1] != digest:
         raise ValueError("different PRT")
@@ -55,7 +58,7 @@ def verify(root, task, fixture, digest):
             or mp._snapshot(source) != identity):
         raise ValueError("job changed")
     body = data["body"]
-    if fixture != "block" and not math.isclose(
+    if fixture not in ("block", "serial_box") and not math.isclose(
             body["volume_mm3"], before[0]["volume_mm3"], rel_tol=1e-6, abs_tol=0.00051):
         raise ValueError("volume changed")
     geom = data["geometry"]

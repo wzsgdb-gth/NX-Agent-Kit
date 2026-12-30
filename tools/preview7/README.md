@@ -1,3 +1,24 @@
+# NX Agent Kit 07.3 · 批次停止与逐件复验
+
+Windows，外部 Python 3.12，NX 1872.1500。解压后在包根目录运行。预览只用标准库。复验需要本机 NX 执行器，提交另需外部 mcp 1.29.0。只指定可信的本机 NX 安装。隔离进程会占用许可。例中命令分别为预览、一次提交和重开复验。
+
+~~~powershell
+$nx = 'D:\Program Files\Siemens\NX1872'
+$case = 'profile'
+python -I -S -B audit_batch.py $case --root $nx
+$id = '替换为已核对的预览指纹'
+python -I -B audit_batch.py $case --root $nx --approve $id
+python -I -S -B audit_batch.py $case --root $nx --audit $id
+~~~
+
+- serial 按顺序建立 48 × 32 × 16 mm 长方体、两段阶梯轴和四孔法兰。
+- stop 是专用停止演练。仅在没有其他后台作业时使用。首项法兰进入运行状态后自动请求停止，允许该件完成。检查启动时间、停止时间、完成时间与新建目录数量。没有确认停止则阻断后续项。阶梯轴和长方体均不应启动。
+- profile 按顺序建立四孔板、带通孔的梯形拉伸件、绕 X 轴回转件和 90° 扇形拉伸件。
+
+固定验收清单位于 v2/examples。每项完成后校验保存回执和文件摘要，独立重开副本核对几何后才继续。材料、加工公差和制造可行性不在验收范围内。--audit 只检查已有批次，不会提交或补做任务。该入口使用本机进度与文件时间，复制到另一台电脑的记录不可作为原机时序证据。
+
+有旧记录或状态不明时禁止重复提交。可在包的 v2 目录执行 python -B background_batch.py --status $id 查询，在运行中用 --stop $id 请求在当前项后停止。批次记录与任务保存在用户主目录 .nxak-v2 下。旧版未保存摘要的记录不能通过复验。普通自定义计划仍使用 v2/background_batch.py，仅核对保存回执和摘要，额外的几何复验只适用于上述固定计划。
+
 # NX Agent Kit 07.2 · 重开核验后台样件
 
 verify_job.py 只复核已完成的本机任务。先从 nx_background_result 取得 task_id 和 artifact_sha256，确认 state 为 completed、artifact_integrity 为 matched。下例在解压目录使用 PowerShell，$result 是该工具返回的结构化对象。
