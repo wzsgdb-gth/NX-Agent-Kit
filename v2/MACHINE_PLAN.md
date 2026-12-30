@@ -1,4 +1,4 @@
-# 07.27 本机 Agent 适配前台预览与后台建模
+# 07.28 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -56,7 +56,9 @@ $ready.artifact
 若确认已授权，用原始准备结果发起双心跳。使用自定义 --store 时沿用原缓存根。多会话等限定参数也须沿用。
 
 ~~~powershell
-python -I -S -B agent_local.py $channel @targetArgs --store $ready.original_store --heartbeat --binding $ready.binding --sha256 $ready.artifact.dll_sha256
+$hb = python -I -S -B agent_local.py $channel @targetArgs --store $ready.original_store --heartbeat --binding $ready.binding --sha256 $ready.artifact.dll_sha256 | ConvertFrom-Json
+if ($LASTEXITCODE -or $hb.status -ne ($channel + '_verified')) { throw 'Check original grant' }
+$hb.status
 ~~~
 
 心跳模式不创建缓存或编译。仅在登记唯一、两次状态一致且构建匹配时返回 readonly_verified 或 preview_verified。这个过程不授予写入权限，也不释放桥。其他细节见下方实时桥诊断。
@@ -74,7 +76,23 @@ $receipt.observation
 
 只接受唯一匹配的只读登记。先复核会话、候选摘要和两次心跳，再核对两次读取的工作件标识、单位、实体和特征数。没有工作件时计数为 null，不记作零实体。登记和构建仍匹配时只发一次释放请求。成功要求端点移除、原登记不再可用、同一进程未出现其他登记，且会话和缓存复核一致。回执不含工作件标识或登记凭据。释放不会退出 NX 或卸载 DLL。
 
---heartbeat 仍保留授权。--verify-and-release 只适用于 readonly，不能与 --heartbeat 合用。失败时检查 next_action，尤其是 inspect_release_outcome_do_not_replay 表示最终状态需人工核实，禁止自动重试或重复加载。
+--heartbeat 仍保留授权。--verify-and-release 不能与 --heartbeat 合用。失败时检查 next_action，尤其是 inspect_release_outcome_do_not_replay 表示最终状态需人工核实，禁止自动重试或重复加载。
+
+### 预览核验并释放
+
+07.28 在预览心跳成功时返回 grant_binding，绑定本次登记、会话及 DLL 摘要。保留开始预览前的 $hb、$ready 和 $targetArgs。不要用新授权的心跳覆盖原报告。仅在确定没有待处理请求、工作件仍是该桥创建的空测试件时执行。
+
+下例适用于刚授权、未提交过操作的预览桥。完成预览后，应将 $next 改为最后一份已确认 rolled_back 回执中的 dispatch.receipt.seq 加一。若操作结果不明，先检查历史及现场，禁止猜测序号或重放。
+
+~~~powershell
+if ($ready.channel -ne 'preview' -or $ready.status -ne 'prepared' -or $hb.status -ne 'preview_verified' -or !$hb.grant_binding -or $hb.binding -ne $ready.binding) { throw 'Check original preview heartbeat' }
+$next = 0
+$receipt = python -I -S -B agent_local.py preview @targetArgs --store $ready.original_store --verify-and-release --binding $ready.binding --sha256 $ready.artifact.dll_sha256 --grant-binding $hb.grant_binding --expected-sequence $next | ConvertFrom-Json
+if ($LASTEXITCODE -or $receipt.status -ne 'preview_released') { throw 'Inspect grant manually. Do not replay.' }
+$receipt.observation
+~~~
+
+释放时核对唯一登记和两次空件状态，只发一次请求。先等原登记消失，再通过新连接确认原登记失效，最后复查进程、缓存和空登记。失败后禁止自动重发。此操作不会关闭测试件、保存文件或退出 NX。
 
 ### 后台
 

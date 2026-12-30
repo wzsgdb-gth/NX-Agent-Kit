@@ -1,5 +1,6 @@
-"""Prepare a local NX channel or explicitly verify and end a read-only grant. Never load a bridge, approve a request or start NX."""
+"""Prepare a local NX channel or explicitly verify and end a pinned foreground grant. Never load a bridge, approve a request or start NX."""
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import bridge_doctor
 import bridge_registrations
 import bridge_repair
 import bridge_slots
+import preview_release
 from resident import candidates, lifecycle
 
 FLAGS = dict(protocol="nxak.agent-local/1", automatic_load=False, execution_authorized=False,
@@ -71,6 +73,38 @@ def _locate(route, base, sha256):
     return base
 
 
+def _grant(binding, sha256, profile):
+    # Each grant receives a new random profile, even on the same NX process.
+    return hashlib.sha256(f"preview/1:{binding}:{sha256}:{profile}".encode("ascii")).hexdigest()
+
+
+def _end_preview(route, rows, roots, opts, path, sha256, profile, sequence):
+    pid = route["process"]["pid"]
+    root = Path(route["installation"]["root"])
+    candidate = bridge_cache.inspect(route, path, sha256)
+    if (any(path.is_relative_to(Path(row["root"])) for row in rows)
+            or adapt_local.resolve("preview", roots, **opts) != (route, rows)):
+        raise Stop("rescan_changed_target")
+    try:
+        # The normal heartbeat requires remaining capacity. Release also works
+        # after the final attempt, using its own two pinned status reads.
+        result = preview_release.check(root, pid, profile, route["build_key"], sequence)
+        remaining = result["remaining"]
+        expected = dict(sequence=sequence, remaining=remaining, bodies=0, consistent_reads=2,
+                        endpoint_removed=True, new_request_rejected=True)
+        if (type(remaining) is not int or not 0 <= remaining <= 150 or result != expected
+                or any(type(result[k]) is not type(v) for k, v in expected.items())
+                or adapt_local.resolve("preview", roots, **opts) != (route, rows)
+                or bridge_cache.inspect(route, path, sha256) != candidate
+                or bridge_registrations.snapshot(root, pid) != ()):
+            raise ValueError()
+        return dict(FLAGS, status="preview_released", channel="preview", binding=route["binding"],
+                    build_verified=True, heartbeat_attempted=True, dll_sha256=sha256,
+                    observation=expected, next_action="none")
+    except bridge_doctor.ERRORS:
+        raise Stop("inspect_release_outcome_do_not_replay") from None
+
+
 def _release(route, rows, roots, opts, path, sha256, profile):
     """No retry after entering lifecycle, even if the final scan fails."""
     pid = route["process"]["pid"]
@@ -98,11 +132,18 @@ def _release(route, rows, roots, opts, path, sha256, profile):
 
 
 def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, output=None,
-        heartbeat=False, binding=None, sha256=None, started=None, verify_release=False):
+        heartbeat=False, binding=None, sha256=None, started=None, verify_release=False,
+        grant_binding=None, expected_sequence=None):
     if channel not in adapt_local.CHANNELS or type(heartbeat) is not bool:
         raise Stop("check_channel")
-    if type(verify_release) is not bool or (verify_release and (channel != "readonly" or heartbeat)):
-        raise Stop("verify_release_requires_readonly_only")
+    if type(verify_release) is not bool or (verify_release and (channel == "background" or heartbeat)):
+        raise Stop("check_release_mode")
+    if verify_release and channel == "preview":
+        if (type(grant_binding) is not str or not re.fullmatch("[a-f0-9]{64}", grant_binding)
+                or type(expected_sequence) is not int or not 0 <= expected_sequence <= 255):
+            raise Stop("supply_preview_grant_and_sequence")
+    elif grant_binding is not None or expected_sequence is not None:
+        raise Stop("pins_require_preview_release")
     check = heartbeat or verify_release
     if started is not None and (channel == "background" or pid is None or fingerprint is None
                                 or type(started) is not str or not re.fullmatch("[1-9][0-9]{0,18}", started)):
@@ -141,14 +182,20 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
     if check:
         if not profiles:
             raise Stop("check_missing_grant_do_not_reload")
+        if grant_binding is not None and grant_binding != _grant(binding, sha256, profiles[0]):
+            raise Stop("inspect_changed_grant_do_not_release")
         base = agent_store.resolve(store, rows, create=False)
         path = _locate(route, base, sha256)
+        if verify_release and channel == "preview":
+            return _end_preview(route, rows, roots, opts, path, sha256, profiles[0], expected_sequence)
         report = bridge_doctor.diagnose(channel, roots, path, binding, sha256, **opts,
                                         heartbeat=True, expected_profiles=profiles)
         if report["status"] != channel + "_verified" or report["build_verified"] is not True:
             raise Stop("check_grant_and_build_do_not_reload")
         if verify_release:
             return _release(route, rows, roots, opts, path, sha256, profiles[0])
+        if channel == "preview":
+            common["grant_binding"] = _grant(binding, sha256, profiles[0])
         return dict(common, status=report["status"], build_verified=True, heartbeat_attempted=True,
                     dll_sha256=sha256, next_action="review_request_separately")
     if profiles:
@@ -190,9 +237,11 @@ def main():
             sub.add_argument("--started", help="UTC start ticks from sessions, with PID and fingerprint")
             mode = sub.add_mutually_exclusive_group()
             mode.add_argument("--heartbeat", action="store_true")
-            if name == "readonly":
-                mode.add_argument("--verify-and-release", dest="verify_release", action="store_true",
-                                  help="verify this exact read-only grant, read twice and end it")
+            mode.add_argument("--verify-and-release", dest="verify_release", action="store_true",
+                              help="verify this pinned grant, read twice and end it")
+            if name == "preview":
+                sub.add_argument("--grant-binding", help="grant_binding from the original preview heartbeat")
+                sub.add_argument("--expected-sequence", type=int, help="next sequence after confirmed rollback")
             sub.add_argument("--binding")
             sub.add_argument("--sha256")
     args = vars(cli.parse_args())

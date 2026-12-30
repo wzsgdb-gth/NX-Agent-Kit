@@ -22,7 +22,7 @@ FILES = tuple(sorted([
         bundle_cli.py core_bundle.py core_check.py core_versions.py core_recovery.py package_v2.py
         CORE_BUNDLE.md CORE_RECOVERY.md MODEL.md MACHINE_PLAN.md BACKGROUND_READY.md
         BRIDGE_CHECK.md FRONT_CHECK.md MEASURE.md
-        agent_local.py agent_background.py agent_store.py
+        agent_local.py agent_background.py agent_store.py preview_release.py
         bridge_repair.py bridge_lock.py bridge_slots.py
         bridge_doctor.py bridge_cache.py bridge_registrations.py bridge_heartbeat.py
         adapt_local.py background_route.py session_route.py readonly_ready.py
@@ -48,7 +48,7 @@ FILES = tuple(sorted([
       ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py")),
     *("v2/tests/test_" + name + ".py" for name in """
         history_sources history_binding history_review
-        agent_local agent_background agent_store lifecycle
+        agent_local agent_background agent_store lifecycle preview_release
         bridge_repair bridge_lock bridge_slots
         bridge_doctor bridge_cache bridge_registrations bridge_heartbeat
         adapt_local background_route session_route readonly_ready

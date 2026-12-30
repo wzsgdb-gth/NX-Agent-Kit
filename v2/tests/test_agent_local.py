@@ -123,6 +123,62 @@ class LocalAgent(unittest.TestCase):
         self.repair.assert_not_called()
         self.adapt.assert_not_called()
 
+    def preview_fixture(self):
+        self.reg.return_value = (self.profile,)
+        pins = dict(binding=self.binding, sha256=self.sha)
+        hb = self.foreground("preview", heartbeat=True, **pins)
+        self.assertNotIn(self.profile, json.dumps(hb))
+        self.assertRegex(hb["grant_binding"], "^[a-f0-9]{64}$")
+        self.enterContext(patch.object(agent_local.bridge_cache, "inspect", return_value={"dll": self.dll}))
+        check = self.enterContext(patch.object(agent_local.preview_release, "check", autospec=True))
+        check.return_value = dict(sequence=2, remaining=148, bodies=0, consistent_reads=2,
+                                  endpoint_removed=True, new_request_rejected=True)
+        return check, dict(pins, verify_release=True, grant_binding=hb["grant_binding"], expected_sequence=2)
+
+    def test_end_exact_preview_grant(self):
+        check, options = self.preview_fixture()
+        self.reg.side_effect = [(self.profile,), ()]
+        result = self.foreground("preview", **options)
+        check.assert_called_once_with(self.root, 42, self.profile, self.key, 2)
+        self.assertEqual(result["status"], "preview_released")
+        self.assertEqual(result["observation"], check.return_value)
+        self.assertNotIn(self.profile, json.dumps(result))
+        self.assertFalse(result["retry_allowed"])
+        self.repair.assert_not_called()
+
+    def test_release_cannot_follow_replacement_grant(self):
+        check, options = self.preview_fixture()
+        self.reg.return_value = ("res" + "1"*24,)
+        with self.assertRaisesRegex(agent_local.Stop, "changed_grant"):
+            self.foreground("preview", **options)
+        check.assert_not_called()
+        self.assertEqual(self.doctor.call_count, 1)
+
+    def test_release_invalid_modes_and_pins(self):
+        check, options = self.preview_fixture()
+        for change in (dict(expected_sequence=True), dict(expected_sequence=256), dict(expected_sequence=-1),
+                       dict(expected_sequence=None), dict(grant_binding=None), dict(grant_binding=""),
+                       dict(heartbeat=True), dict(verify_release=False), dict(sha256="a"*64)):
+            with self.subTest(change=change), self.assertRaises(agent_local.Stop):
+                self.foreground("preview", **dict(options, **change))
+        with self.assertRaises(agent_local.Stop):
+            self.foreground("readonly", **options)
+        check.assert_not_called()
+
+    def test_preview_uncertain_never_retries(self):
+        check, options = self.preview_fixture()
+        valid = check.return_value
+        for reply in (ValueError(), dict(valid, bodies=False), dict(valid, remaining=True),
+                      dict(valid, sequence=3), dict(valid, endpoint_removed=False),
+                      dict(valid, new_request_rejected=1), valid):
+            check.reset_mock()
+            check.side_effect = [reply]
+            self.reg.side_effect = [(self.profile,), (self.profile,) if reply is valid else ()]
+            with self.assertRaisesRegex(agent_local.Stop, "do_not_replay"):
+                self.foreground("preview", **options)
+            check.assert_called_once()
+        self.repair.assert_not_called()
+
     def release_fixture(self):
         self.reg.side_effect = [(self.profile,), ()]
         check = self.enterContext(patch.object(agent_local.lifecycle, "check", autospec=True))
