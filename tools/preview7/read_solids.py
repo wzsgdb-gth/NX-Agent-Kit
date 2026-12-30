@@ -42,6 +42,9 @@ def main():
         raise ValueError("requires a single metric part")
     uf = NXOpen.UF.UFSession.GetUFSession()
     report = {"v2": solid_probe.probe(part, uf)}
+    if os.environ.get("NXAK_VERIFY_SHAPE") == "1":
+        import shape_probe
+        report["geometry"] = shape_probe.geometry(part, uf)
     if os.environ["NXAK_COMPARE_V1"] == "1":
         import reference_probe
         report["v1"] = reference_probe.probe(part, uf)

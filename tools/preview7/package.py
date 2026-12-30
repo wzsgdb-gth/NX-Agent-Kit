@@ -21,6 +21,8 @@ measure, = [item for item in json.loads((root / "docs/tools.json").read_bytes())
             if item["name"] == "nx_measure"]
 if measure != json.loads((here / "measure.json").read_bytes()):
     raise ValueError("V1 measurement schema changed")
+names += ["shape_probe.py", "shape_checks.py", "test_shape_checks.py", "test_shape_probe.py",
+          "verify_job.py", "test_verify_job.py"]
 names += ["measure.json", "measure_part.py", "read_solids.py", "solid_mcp.py", "solid_probe.py",
           "test_measure_part.py", "test_solid_probe.py", "verify_solids.py"]
 if args.migration:

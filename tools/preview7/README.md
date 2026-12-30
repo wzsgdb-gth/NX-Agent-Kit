@@ -1,3 +1,14 @@
+# NX Agent Kit 07.2 · 重开核验后台样件
+
+verify_job.py 只复核已完成的本机任务。先从 nx_background_result 取得 task_id 和 artifact_sha256，确认 state 为 completed、artifact_integrity 为 matched。下例在解压目录使用 PowerShell，$result 是该工具返回的结构化对象。
+
+~~~powershell
+$nx = 'D:\Program Files\Siemens\NX1872'
+python -I -S -B verify_job.py --root $nx --task $result.task_id --sha256 $result.artifact_sha256 --fixture block
+~~~
+
+仅适用默认 40 × 30 × 20 mm 长方体 block、两段直径及长度为 20 × 10 与 12 × 20 mm 的 +X 阶梯轴 shaft、外径 80 内径 30 高 10 分度圆 60 孔径 8 的 +Z 四孔 flange。限定验收单 C、F 的参数、方向和原点。校验请求、完成状态、保存回执和零件摘要，在隔离进程打开副本，核对实体数、平面与圆柱面、边数、范围、面积、体积和孔位。校验失败时不提交新任务。测量不改变原文件。前台验收 B 的双服务客户端另在仓库 v2/acceptance.py 中。
+
 # NX Agent Kit 07.1 · 已保存零件的实体测量
 
 2026-12-30，Windows、Python 3.12、NX 1872.1500。独立版不需要 V1。命令行只需标准库与可运行 Journal 的本机 NX。MCP 服务另需外部 mcp 1.29.0。两个工具是独立入口。

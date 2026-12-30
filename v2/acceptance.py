@@ -122,10 +122,16 @@ async def run_service(root, role, term):
             await client.initialize()
             if role == "api":
                 return await inspect_docs(client, root, term)
-            return await probe.check(client, channel.state_path("default"))
+            async with probe.adaptation(root, errlog=err) as adapter:
+                return await probe.check(
+                    client,
+                    channel.state_path("default"),
+                    adapt_client=adapter,
+                    expected=adapt.identifier(root),
+                )
 
 
-async def assess(root, term, live):
+async def assess(root, term, live, *, live_only=False):
     if not adapt.installed(root):
         raise ValueError("invalid NX installation")
     report = {
@@ -133,7 +139,8 @@ async def assess(root, term, live):
         "model_writes": False,
         "acceptance": "manual_review_required",
     }
-    for role in ("api", "runtime") if live else ("api",):
+    roles = ("api", "runtime") if live else ("api",)
+    for role in ("runtime",) if live_only else roles:
         try:
             report[role] = await asyncio.wait_for(
                 run_service(root, role, term), timeout=300 if role == "api" else 120
@@ -149,19 +156,26 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--query", default="CreateBlockFeatureBuilder")
-    parser.add_argument("--live", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--live", action="store_true")
+    mode.add_argument("--live-only", action="store_true", help="run B without API indexing")
     args = parser.parse_args()
     if not 1 <= len(args.query.strip()) <= 200:
         parser.error("use a 1..200 character search term")
     try:
         report = asyncio.run(
-            assess(args.root.resolve(strict=True), args.query, args.live)
+            assess(
+                args.root.resolve(strict=True), args.query, args.live,
+                live_only=args.live_only,
+            )
         )
     except (OSError, RuntimeError, ValueError):
         parser.exit(2, "Select a valid local NX installation.\n")
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    if report["api"]["status"] != "review" or (
-        args.live and report["runtime"]["status"] != "review"
+    if any(
+        report[role]["status"] != "review"
+        for role in ("api", "runtime")
+        if role in report
     ):
         raise SystemExit(2)
 

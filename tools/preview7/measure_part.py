@@ -73,7 +73,7 @@ def compare(report, legacy):
                 raise ValueError("different totals")
 
 
-def capture(root, part, *, baseline=False):
+def capture(root, part, *, baseline=False, fixture=None):
     _local(root)
     exe = root / "NXBIN/run_journal.exe"
     _local(exe)
@@ -89,11 +89,14 @@ def capture(root, part, *, baseline=False):
         scripts = [SHARED / "measure_journal.py", HERE / "solid_probe.py", HERE / "read_solids.py"]
         if baseline:
             scripts.append(HERE / "reference_probe.py")
+        if fixture is not None:
+            scripts.append(HERE / "shape_probe.py")
         for script in scripts:
             _regular(script)
             shutil.copyfile(script, folder / script.name)
         env = dict(journal_environment(folder), UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
                    NXAK_LOAD_ENUM=load_enum(root), NXAK_PRT_HASH=identity[-1],
+                   NXAK_VERIFY_SHAPE="1" if fixture is not None else "0",
                    NXAK_COMPARE_V1="1" if baseline else "0")
         if baseline:
             env.setdefault("NXAK_V1_ROOT", str(HERE.parents[1]))
@@ -106,9 +109,15 @@ def capture(root, part, *, baseline=False):
                 or _snapshot(part) != identity):
             raise ValueError("part or result changed")
         data = json.loads(path.read_bytes(), object_pairs_hook=_unique)
+        geometry = data.pop("geometry") if fixture is not None else None
         if set(data) != ({"v1", "v2"} if baseline else {"v2"}):
             raise ValueError("unexpected result")
         validate(data["v2"])
+        if fixture is not None:
+            import shape_checks
+            body, = data["v2"]["bodies"]
+            shape_checks.verify(fixture, geometry, body)
+            return identity, {"body": body, "geometry": geometry}
         if baseline:
             compare(data["v2"], data["v1"])
         return identity, data["v2"]
