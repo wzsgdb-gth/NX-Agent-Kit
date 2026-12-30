@@ -11,6 +11,9 @@ class Ready(TestCase):
         self.store = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.root = self.store / "NX"
         self.root.mkdir()
+        self.exe = self.root / "NXBIN/ugraf.exe"
+        self.exe.parent.mkdir()
+        self.exe.touch()
         self.row = dict(root=str(self.root), version="1872", fingerprint="a"*64)
         self.key = "b"*64
         self.enterContext(patch.object(app.local, "choose", return_value=self.row))
@@ -40,6 +43,17 @@ class Ready(TestCase):
         result = self.review(info["dll_sha256"])
         self.assertEqual(result["next_action"], "load_in_idle_test_session_and_confirm")
         self.assertFalse(result["write_authorized"] or result["automatic_load"])
+
+    def test_review_checks_exact_executable(self):
+        digest = self.prepare()["dll_sha256"]
+        self.review(digest)
+        self.assertEqual(self.proc.call_args.args[0]["executable"], str(self.exe))
+        legacy = self.root / "UGII/ugraf.exe"
+        legacy.parent.mkdir()
+        legacy.touch()
+        app.run("review", self.root, self.store, self.key, expected=digest, executable=str(legacy))
+        self.assertEqual(self.proc.call_args.args[0]["executable"], str(legacy))
+        self.assertNotIn("executable", self.row)
 
     def test_no_implicit_repair(self):
         with self.assertRaises(ValueError):

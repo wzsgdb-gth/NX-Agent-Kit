@@ -30,6 +30,9 @@ def inputs(row):
     root = Path(row["root"])
     candidates = [root / sub / "ugraf.exe" for sub in ("NXBIN", "UGII")]
     found = [exe for exe in candidates if exe.is_file()]
+    if "executable" in row:
+        pinned = target._local(row["executable"])
+        found = [exe for exe in found if exe == pinned]
     require(found, "select_unambiguous_executable")
     return dict(root=row["root"], product_version=row["version"], executable=str(found[0]))
 
@@ -84,10 +87,14 @@ def validate(row, folder, *, origin=None):
 def run(action, root, folder, pid=None, *, origin=None):
     require(action in ("prepare", "review", *LIVE), "unknown_action")
     require(action != "prepare" or origin is None, "unexpected_origin")
-    row = local.choose(root)
-    root = Path(row["root"])
+    inventory = local.choose(root)
+    root = Path(inventory["root"])
+    proc = target.select(inventory, pid, with_executable=True)
+    row = inventory
+    if proc is not None:
+        row = dict(inventory, executable=proc["executable"])
+        proc = dict(pid=proc["pid"], started=proc["started"])
     selected = inputs(row)
-    proc = target.select(selected, pid)
     result = dict(protocol=PROTOCOL, action=action, version=row["version"],
                   installation_id=session.installation(root), fingerprint=row["fingerprint"],
                   write_authorized=False, automatic_retry=False, process=proc)
@@ -97,7 +104,7 @@ def run(action, root, folder, pid=None, *, origin=None):
         local.output_folder(folder, root)
         built = compiler.build(selected, folder, stamped=True)
         require("dll" in built, "review_compile_error")
-        local.assert_same(row)
+        local.assert_same(inventory)
         require(identity == build_key.identity(files) and built["inputs"] == compiler.snapshot(files))
         local.write(folder / "candidate.json",
                     dict(protocol=PROTOCOL, directory=Path(built["dll"]).parent.name,
@@ -122,7 +129,7 @@ def run(action, root, folder, pid=None, *, origin=None):
     require(proc is not None, "start_matching_nx")
     try:
         observed = lifecycle.check(root, proc["pid"], action, build_id=key)
-        local.assert_same(row)
+        local.assert_same(inventory)
         require(target.select(selected, pid) == proc and validate(row, folder, origin=origin) == (dll, key))
     except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
         raise Halt("inspect_session_do_not_replay") from None

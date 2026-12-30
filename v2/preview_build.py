@@ -24,19 +24,36 @@ _FLAGS = (
 _SOURCES = ("resident/Bridge.cs", "p9/Writer.cs", "p9/NxModel.cs", "p9/Plugin.cs")
 
 
+def _executable(root, row):
+    nxbin = root / "NXBIN/ugraf.exe"
+    ugii = root / "UGII/ugraf.exe"
+    if "executable" in row:
+        if type(row["executable"]) is not str:
+            raise ValueError("invalid NX executable")
+        exe = Path(row["executable"])
+    else:
+        # Static discovery has no live process. Preserve the NXBIN default.
+        exe = nxbin if os.path.lexists(nxbin) else ugii
+    if not exe.is_absolute() or exe not in (nxbin, ugii) or not exe.is_file():
+        raise ValueError("expected NXBIN or UGII ugraf.exe")
+    return exe
+
+
 def _recipe(row):
     root = Path(row["root"])
     fingerprint = row["fingerprint"]
     if type(fingerprint) is not str or not re.fullmatch("[a-f0-9]{64}", fingerprint):
         raise ValueError("invalid installation fingerprint")
     compiler = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    refs = bridge_probe.managed(root)
-    if refs[0].parent != root / "NXBIN/managed":
-        raise ValueError("expected NXBIN managed assemblies")
+    exe = _executable(root, row)
+    flags = _FLAGS
+    if exe == root / "UGII/ugraf.exe":
+        flags = (_FLAGS[0] + ",NXAK_UGII", *_FLAGS[1:])
+    refs = bridge_probe.managed(root, executable=exe, require_uf=True)
     refs.append(refs[0].with_name("NXOpen.UF.dll"))
     sources = tuple(HERE / name for name in _SOURCES)
     # Keep package paths relative. Only machine-specific inputs bind absolute locations.
-    machine = (compiler, *refs)
+    machine = (exe, compiler, *refs)
     implementation = (HERE / "preview_build.py", Path(bridge_probe.__file__), Path(build_key.__file__))
     paths = (*machine, *sources, *implementation)
     before = [build_key._stamp(path) for path in paths]
@@ -44,9 +61,9 @@ def _recipe(row):
     rows = [(name, build_key._digest(path, stamp)) for name, path, stamp in zip(labels, paths, before)]
     if before != [build_key._stamp(path) for path in paths]:
         raise ValueError("build inputs changed")
-    payload = ["nxak.preview079/1", fingerprint, DLL, _FLAGS, rows]
+    payload = ["nxak.preview079/1", fingerprint, DLL, flags, rows]
     key = hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
-    return key, compiler, refs, sources
+    return key, compiler, flags, refs, sources
 
 
 def identity(row):
@@ -72,11 +89,11 @@ def build(row, folder):
     folder = Path(folder)
     root = Path(row["root"])
     target = _empty(folder, root)
-    key, compiler, refs, sources = _recipe(row)
+    key, compiler, flags, refs, sources = _recipe(row)
     with tempfile.TemporaryDirectory(dir=folder, prefix="compile-") as tmp:
         (Path(tmp) / "preview.key").write_bytes(key.encode("ascii"))
         output = Path(tmp) / DLL
-        args = [str(compiler), *_FLAGS, "/out:" + str(output),
+        args = [str(compiler), *flags, "/out:" + str(output),
                 *("/reference:" + str(ref) for ref in refs), *map(str, sources)]
         result = subprocess.run(
             args, cwd=tmp, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,

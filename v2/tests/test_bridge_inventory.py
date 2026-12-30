@@ -71,6 +71,22 @@ class Inventory(TestCase):
         self.files[-1].write_bytes(b"new code")
         self.assertEqual(self.check()["rejected_count"], 1)
 
+    def test_static_inventory_requires_one_matching_layout(self):
+        legacy = self.base / "UGII/ugraf.exe"
+        legacy.parent.mkdir()
+        legacy.write_bytes(b"legacy")
+        self.files[0] = legacy
+        self.candidate()
+        # A stub that accepts both layouts must not count as a unique match.
+        self.assertEqual(self.check()["rejected_count"], 1)
+        def paths(row, *, stamped):
+            return [Path(row["executable"]), *self.files[1:]]
+        with patch.object(api.compiler, "inputs", side_effect=paths):
+            self.assertEqual(self.check()["next_action"], "review_candidate")
+            with self.assertRaises(ValueError):
+                inventory._match(dict(self.row, executable=str(self.base / "NXBIN/ugraf.exe")),
+                                 self.store / ("a" * 32), None, True)
+
     def test_legacy_requires_origin(self):
         origin = self.candidate(legacy=True)
         self.assertEqual(self.check()["rejected_count"], 1)

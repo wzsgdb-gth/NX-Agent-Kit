@@ -25,7 +25,8 @@ class PreviewBuild(TestCase):
         self.sources = [self.pkg / name for name in pb._SOURCES]
         self.refs = [self.root / "NXBIN/managed" / name for name in
                      ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll")]
-        for path in [self.compiler, *self.sources, *self.refs, self.pkg / "preview_build.py"]:
+        self.exe = self.root / "NXBIN/ugraf.exe"
+        for path in [self.exe, self.compiler, *self.sources, *self.refs, self.pkg / "preview_build.py"]:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(path.name.encode())
         self.enterContext(patch.object(pb, "HERE", self.pkg))
@@ -59,6 +60,41 @@ class PreviewBuild(TestCase):
             pb.build(self.row, self.out)
         self.process.assert_called_once()
 
+    def test_dual_executables_bind_runtime_layout(self):
+        ugii = self.root / "UGII/ugraf.exe"
+        ugii.parent.mkdir()
+        shutil.copyfile(self.exe, ugii)
+        nxbin_key = pb.identity(self.row)
+        self.assertEqual(pb.identity(dict(self.row, executable=str(self.exe))), nxbin_key)
+        self.row["executable"] = str(ugii)
+        self.assertNotEqual(pb.identity(self.row), nxbin_key)
+        pb.build(self.row, self.out)
+        args = self.process.call_args.args[0]
+        self.assertEqual([a for a in args if a.startswith("/define:")],
+                         ["/define:NXAK_PREVIEW,NXAK_SHAFT_PREVIEW,NXAK_UGII"])
+        for path in self.refs:
+            self.assertIn("/reference:" + str(path), args)
+
+    def test_static_ugii_only_layout(self):
+        self.exe.parent.rename(self.root / "UGII")
+        ugii = self.root / "UGII/ugraf.exe"
+        self.assertEqual(pb.identity(self.row), pb.identity(dict(self.row, executable=str(ugii))))
+        pb.build(self.row, self.out)
+        args = self.process.call_args.args[0]
+        self.assertIn("/define:NXAK_PREVIEW,NXAK_SHAFT_PREVIEW,NXAK_UGII", args)
+        for path in self.refs:
+            self.assertIn("/reference:" + str(ugii.parent / "managed" / path.name), args)
+
+    def test_reject_unrecognized_or_missing_executable(self):
+        foreign = self.base / "elsewhere/NXBIN/ugraf.exe"
+        foreign.parent.mkdir(parents=True)
+        shutil.copyfile(self.exe, foreign)
+        for value in (None, self.exe, "NXBIN/ugraf.exe", str(foreign), str(self.refs[0]),
+                      str(self.root / "UGII/ugraf.exe"), str(self.root / "other/../NXBIN/ugraf.exe")):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                pb.build(dict(self.row, executable=value), self.out)
+        self.process.assert_not_called()
+
     def test_relocated_identical_package(self):
         key = pb.identity(self.row)
         self.assertRegex(key, "^[a-f0-9]{64}$")
@@ -73,7 +109,7 @@ class PreviewBuild(TestCase):
         self.assertNotEqual(key, pb.identity(dict(self.row, fingerprint="b"*64)))
         with patch.object(pb, "_FLAGS", (*pb._FLAGS, "/debug")):
             self.assertNotEqual(key, pb.identity(self.row))
-        for path in [self.compiler, *self.refs, *self.sources, self.pkg / "preview_build.py"]:
+        for path in [self.exe, self.compiler, *self.refs, *self.sources, self.pkg / "preview_build.py"]:
             data = path.read_bytes()
             path.write_bytes(data + b"!")
             self.assertNotEqual(key, pb.identity(self.row))

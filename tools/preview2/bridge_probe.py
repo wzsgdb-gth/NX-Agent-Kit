@@ -61,20 +61,37 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def managed(root):
-
-    names = ["NXOpen.dll", "NXOpen.Utilities.dll"]
-    choices = [root / bin_name / "managed" for bin_name in ("NXBIN", "UGII")]
-    complete = [p for p in choices if all((p / n).is_file() for n in names)]
+def managed(root, *, executable=None, require_uf=False):
+    """Use one complete reference set, preferring the selected executable's layout."""
+    names = ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll")
+    required = names if require_uf else names[:2]
+    choices = [root / sub / "managed" for sub in ("NXBIN", "UGII")]
+    if executable is not None:
+        if not isinstance(executable, (str, Path)):
+            raise ValueError("check_managed_references")
+        exe = Path(executable)
+        if (not exe.is_absolute() or ".." in exe.parts
+                or exe not in [folder.parent / "ugraf.exe" for folder in choices]
+                or not exe.is_file() or exe.resolve(strict=True) != exe):
+            raise ValueError("check_managed_references")
+        local = exe.parent / "managed"
+        # Even a single local assembly indicates this layout is in use. Do not
+        # silently switch to another set if this installation is incomplete.
+        if any(os.path.lexists(local / name) for name in names):
+            choices = [local]
+    complete = [folder for folder in choices if all((folder / name).is_file() for name in required)]
     if len(complete) != 1:
         raise ValueError("check_managed_references")
-    return [complete[0] / n for n in names]
+    folder = complete[0]
+    if any((folder / name).resolve(strict=True) != folder / name for name in required):
+        raise ValueError("check_managed_references")
+    return [folder / name for name in names[:2]]
 
 
 def inputs(row, *, measure=False, stamped=False):
     if stamped and measure:
         raise ValueError("stamp_requires_read_only")
-    refs = managed(Path(row["root"]))
+    refs = managed(Path(row["root"]), executable=row["executable"], require_uf=measure)
     csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not csc.is_file():
         raise ValueError("compiler_unavailable")
@@ -109,7 +126,8 @@ def build(row, parent, *, measure=False, stamped=False):
                   + build_id + '"; }').encode("ascii")
         with stamp.open("xb") as stream:
             stream.write(source)
-        flags.extend(["/define:NXAK_STAMP", str(stamp)])
+        layout = "NXAK_UGII" if files[0].parent.name.upper() == "UGII" else "NXAK_NXBIN"
+        flags.extend(["/define:NXAK_STAMP", "/define:" + layout, str(stamp)])
     proc = subprocess.run([str(compiler), "/nologo", "/noconfig", "/platform:x64", "/target:library",
                            "/out:" + str(dll), "/reference:System.dll", "/reference:System.Core.dll",
                            "/reference:System.Windows.Forms.dll", "/reference:" + str(nx),

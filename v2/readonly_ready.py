@@ -64,13 +64,14 @@ def prepare(row, store: Path, key: str, *, pid=None):
     try:
         if type(key) is not str or not re.fullmatch("[0-9a-f]{64}", key):
             raise ValueError()
+        inventory = {k: v for k, v in row.items() if k != "executable"}
         root = Path(row["root"])
         candidates._local(root)
         store_id = candidates._local(store)[:2]
         folder = store / ("ro-" + key)
         if store.is_relative_to(root) or folder.is_relative_to(root):
             raise ValueError()
-        bridge.local.assert_same(row)
+        bridge.local.assert_same(inventory)
         selected = bridge.inputs(row)
         files = bridge.compiler.inputs(selected, stamped=True)
         compiler_key = build_key.identity(files)
@@ -85,7 +86,7 @@ def prepare(row, store: Path, key: str, *, pid=None):
             folder_id = candidates._local(folder)[:2]
             built = bridge.compiler.build(selected, folder, stamped=True)
             dll = Path(built["dll"])
-            bridge.local.assert_same(row)
+            bridge.local.assert_same(inventory)
             if (dll.parent.parent != folder or candidates._local(folder)[:2] != folder_id
                     or identity(row) != key or built["inputs"] != bridge.compiler.snapshot(files)):
                 raise ValueError()
@@ -94,7 +95,7 @@ def prepare(row, store: Path, key: str, *, pid=None):
                 fingerprint=row["fingerprint"], dll_sha256=built["dll_sha256"],
                 build_key=compiler_key, original_inputs=built["inputs"]))
         checked = _validate(row, folder, key)
-        bridge.local.assert_same(row)
+        bridge.local.assert_same(inventory)
         if (candidates._local(store)[:2] != store_id or identity(row) != key
                 or bridge.target.select(selected, pid) != process or _validate(row, folder, key) != checked):
             raise ValueError()

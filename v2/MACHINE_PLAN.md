@@ -1,4 +1,4 @@
-# 07.24 本机 Agent 适配前台预览与后台建模
+# 07.25 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -20,7 +20,15 @@ $targetArgs = @($scan.sessions[0].args)
 
 多会话时按已确认的安装路径、版本及 PID 选定一行，取该行的 args。不要默认选第一行。若安装位置非标准，使用 sessions --root 指定绝对路径，返回参数会带上原范围。将数组逐项传给前台准备和心跳命令。--started 为字符串形式的 UTC ticks，须同时给出 PID 和安装指纹。即使进程号被复用，启动时刻不匹配也会在读取登记和创建缓存前停止。重启 NX 后重新扫描。
 
-仅给 --fingerprint 时，若该安装只有一个运行进程，可在其他版本同时运行时选定它。同一安装多开仍需 PID。没有选择条件时要求全机仅一个 NX 进程。指纹只标识安装，不代表实机验收或许可。若 NXBIN 与 UGII 都有 ugraf.exe，只读桥仍按 NXBIN 优先核对，实际进程不匹配时停止。
+仅给 --fingerprint 时，若该安装只有一个运行进程，可在其他版本同时运行时选定它。同一安装多开仍需 PID。没有选择条件时要求全机仅一个 NX 进程。指纹只标识安装，不代表实机验收或许可。版本文本来自安装清单，启动路径以 sessions 中各行的 installation.executable 为准。
+
+### 双目录实时桥
+
+07.25 的前台入口从同一进程快照取得 PID、启动时间和实际 ugraf.exe 路径。只接受选定安装内 NXBIN 或 UGII 下的程序。两者同时存在时，按进程路径构建只读桥与预览桥。路径进入绑定和构建标识，两个入口各自缓存。旧版准备结果需要重新扫描，勿直接复用旧构建编号。
+
+两种桥需要同一 managed 目录中的 NXOpen.dll 和 NXOpen.Utilities.dll，预览另需 NXOpen.UF.dll。先检查实际入口旁的 managed。三项文件全部不存在时才可使用另一目录中的完整依赖。只要同侧有部分文件却不满足本次构建，立即停止。工具不会跨目录拼接依赖或修改 NX 安装。
+
+建议使用 agent_local.py 自动准备。单独使用 preview_ready.py 复查已有前台候选时，传 --executable 指定原准备报告中的 installation.executable，另传相同的根目录、缓存目录、构建编号、DLL 摘要和 PID。静态扫描没有进程上下文，两入口同时存在时以 NXBIN 为默认，不能代替实际会话选择。
 
 ### 前台
 
@@ -152,7 +160,7 @@ $plan.installations | ConvertTo-Json -Depth 5
 自动识别本机安装，连续两次检查一致后输出。可重复加 --root 指定绝对路径。当 selection 为 ambiguous 时，确认目标后仅传该安装的 --root 重新扫描。missing 或 rejected 时先检查安装路径。扫描不启动 NX，不读许可证内容，不验证实际许可或写入权限。
 
 - 后台 runner_present 表示找到了 run_journal.exe。用[后台验收](BACKGROUND_READY.md)复核已有任务或进行隔离实测。按 [建模入口](MODEL.md)先离线 plan，再对指定安装和新输出目录核对 create 的执行请求。预览桥不可用时仍能检查后台条件。
-- 前台 inputs_identified 表示可核对编译输入。inputs_unavailable 时检查 Windows .NET Framework x64 编译器、NXBIN/managed 中的 NXOpen、NXOpen.Utilities 和 NXOpen.UF 程序集，以及发行包完整性。只读查询另见[只读桥](BRIDGE_CHECK.md)。
+- 前台 inputs_identified 表示可核对编译输入。inputs_unavailable 时检查 Windows .NET Framework x64 编译器、NXBIN/managed 或 UGII/managed 中的 NXOpen、NXOpen.Utilities 和 NXOpen.UF 程序集，以及发行包完整性。只读查询另见[只读桥](BRIDGE_CHECK.md)。
 
 ## 第二步，按当前安装生成或复用预览 DLL
 

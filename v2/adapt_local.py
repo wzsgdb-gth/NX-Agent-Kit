@@ -39,7 +39,7 @@ def resolve(channel, roots, *, pid=None, fingerprint=None):
         process = key = None
     else:
         try:
-            row, process = session_route.select(rows, pid, fingerprint=fingerprint)
+            row, process = session_route.select(rows, pid, fingerprint=fingerprint, with_executable=True)
         except ValueError as exc:
             raise Stop("check_running_nx_or_specify_pid") from exc
         if fingerprint is not None and row["fingerprint"] != fingerprint:
@@ -87,7 +87,7 @@ def run(channel, roots, *, pid=None, fingerprint=None, binding=None, store=None,
             if channel == "readonly":
                 artifact = readonly_ready.prepare(row.copy(), store, key, pid=report["process"]["pid"])
             else:
-                artifact = preview_ready.run("prepare", root, store, key)
+                artifact = preview_ready.run("prepare", root, store, key, executable=row["executable"])
             if artifact["build_key"] != key:
                 raise Stop("rescan_changed_target")
     if resolve(channel, roots, **opts) != (report, rows):

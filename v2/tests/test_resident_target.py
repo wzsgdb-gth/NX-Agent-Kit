@@ -57,6 +57,8 @@ class Target(TestCase):
         self.respond([extra, self.first])
         row = dict(self.row, executable=str(self.exe))
         self.assertEqual(target.select(row)["pid"], 103)
+        self.assertEqual(target.select(self.row, 104, with_executable=True),
+                         dict(pid=104, started=extra["started"], executable=str(legacy)))
         self.assertEqual(target.select(dict(row, executable=str(legacy)))["pid"], 104)
         with self.assertRaises(ValueError):
             target.select(row, 104)

@@ -45,7 +45,7 @@ python -I -S -B bridge_check.py prepare --out $out
 python -I -S -B bridge_check.py review --out $out
 ~~~
 
-只有一套安装和一个匹配进程时可自动选择。多套安装时每条命令加 --root 指定安装根目录，多个匹配进程再加 --pid 指定进程号。NXBIN 和 UGII 同时存在时优先 NXBIN。尚未启动 NX 也可先生成候选，启动后再 review。进程不匹配时停止。prepare 不会自动启动 NX、加载 DLL、申请权限或写入模型。
+只有一套安装和一个匹配进程时可自动选择。多套安装时每条命令加 --root 指定安装根目录，多个匹配进程再加 --pid 指定进程号。已运行时使用实际进程路径，未运行且两个入口同时存在时静态准备优先 NXBIN。详见[双目录实时桥](MACHINE_PLAN.md#双目录实时桥)。尚未启动 NX 也可先生成候选，启动后再 review。进程不匹配时停止。prepare 不会自动启动 NX、加载 DLL、申请权限或写入模型。
 
 仅当 review 输出 candidate_matches 和 load_in_nx_and_confirm，在刚核对的进程中通过 Ctrl+U 加载返回的 dll，按现场意愿决定是否同意 15 分钟只读查询。出现 check_existing_bridge 时先核对当前授权，勿重复加载。拒绝后不应出现新的活动端点。
 

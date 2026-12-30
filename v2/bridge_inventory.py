@@ -9,6 +9,23 @@ import bridge_check as bridge
 from resident import candidates, observations
 
 
+def _match(row, folder, origin, stamped):
+    # Static inventory may see both launchers. A stamped build binds exactly one.
+    if not stamped or "executable" in row:
+        return bridge.validate(row, folder, origin=origin)
+    matches = []
+    for sub in ("NXBIN", "UGII"):
+        exe = Path(row["root"]) / sub / "ugraf.exe"
+        if exe.is_file():
+            try:
+                matches.append(bridge.validate(dict(row, executable=str(exe)), folder, origin=origin))
+            except ValueError:
+                continue
+    if len(matches) != 1:
+        raise ValueError("ambiguous or missing build")
+    return matches[0]
+
+
 def inspect(roots, store, origin=None, reports=()):
     paths = candidates.discover(store)
     rows = bridge.local.compat_inventory.scan(roots)
@@ -31,7 +48,7 @@ def inspect(roots, store, origin=None, reports=()):
             if data.get("fingerprint") != row["fingerprint"]:
                 continue
             try:
-                dll, build = bridge.validate(row, folder, origin=origin)
+                dll, build = _match(row, folder, origin, "build_key" in data)
             except (ValueError, KeyError, OSError, TypeError):
                 excluded += 1
                 continue

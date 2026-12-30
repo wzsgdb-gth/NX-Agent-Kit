@@ -9,7 +9,7 @@ def _digest(value):
     return type(value) is str and re.fullmatch("[0-9a-f]{64}", value) is not None
 
 
-def sessions(rows):
+def sessions(rows, *, with_executable=False):
     """Pair each validated process with its inventory row or None, ordered by PID."""
     try:
         if type(rows) is not list:
@@ -47,20 +47,22 @@ def sessions(rows):
             row = roots.get(root)
             if row is not None and "executable" in row and target._local(row["executable"]) != exe:
                 raise ValueError()
+            if row is not None and with_executable:
+                row = dict(row, executable=str(exe))
             by_pid[key] = row, {"pid": key, "started": ticks}
         return [by_pid[key] for key in sorted(by_pid)]
     except (KeyError, TypeError, ValueError, OSError, RuntimeError, subprocess.SubprocessError):
         raise ValueError("cannot validate installed NX sessions") from None
 
 
-def select(rows, pid=None, *, fingerprint=None):
+def select(rows, pid=None, *, fingerprint=None, with_executable=False):
     """Require a unique session within all explicit constraints. Never guess a target."""
     if (type(rows) is not list or not rows or (pid is not None and not target._pid(pid))
             or (fingerprint is not None and not _digest(fingerprint))):
         raise ValueError("invalid NX session selection")
     # Without an installation pin unknown processes also count towards ambiguity.
     matches = [
-        (row, process) for row, process in sessions(rows)
+        (row, process) for row, process in sessions(rows, with_executable=with_executable)
         if (pid is None or process["pid"] == pid)
         and (fingerprint is None or (row is not None and row["fingerprint"] == fingerprint))
     ]

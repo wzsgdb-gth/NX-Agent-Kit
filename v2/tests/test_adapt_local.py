@@ -60,7 +60,8 @@ class Adapt(TestCase):
                 adapt.run("preview", [], binding=first["binding"], store=self.store)
             compile.assert_not_called()
             adapt.run("preview", [], binding=second["binding"], store=self.store)
-            compile.assert_called_once_with("prepare", self.roots[0], self.store, "b"*64)
+            compile.assert_called_once_with("prepare", self.roots[0], self.store, "b"*64,
+                                            executable=self.proc["path"])
 
     def test_pid_reused_or_inputs_changed(self):
         binding = adapt.run("readonly", [])["binding"]
@@ -76,7 +77,8 @@ class Adapt(TestCase):
 
     def test_changed_while_compiling(self):
         binding = adapt.run("preview", [])["binding"]
-        def build(*args):
+        def build(*args, executable):
+            self.assertEqual(executable, self.proc["path"])
             self.proc["started"] = "222"
             return dict(build_key="b"*64)
         with patch.object(adapt.preview_ready, "run", side_effect=build), self.assertRaises(adapt.Stop):
@@ -126,6 +128,24 @@ class Adapt(TestCase):
                           side_effect=[report["installations"], report["installations"][:1]]):
             with self.assertRaises(agent_local.Stop):
                 agent_local.sessions([])
+
+    def test_running_ugii_wins_even_when_both_launchers_exist(self):
+        root = self.roots[0]
+        legacy = root / "UGII/ugraf.exe"
+        legacy.parent.mkdir()
+        legacy.write_bytes(b"legacy")
+        for channel in ("readonly", "preview"):
+            self.proc["path"] = str(root / "NXBIN/ugraf.exe")
+            first = adapt.run(channel, [])
+            self.proc["path"] = str(legacy)
+            second = adapt.run(channel, [])
+            self.assertEqual(second["installation"]["executable"], str(legacy))
+            self.assertNotEqual(first["binding"], second["binding"])
+            with self.assertRaises(adapt.Stop):
+                adapt.run(channel, [], binding=first["binding"], store=self.store)
+        info = agent_local.sessions([])
+        self.assertNotIn("executable", info["installations"][0])
+        self.assertEqual(info["sessions"][0]["installation"]["executable"], str(legacy))
 
     def test_two_processes_require_exact_pid(self):
         other = dict(pid=12, started="123", path=str(self.roots[1] / "NXBIN/ugraf.exe"))

@@ -58,17 +58,20 @@ def review_process(row, pid):
         raise Stop("check_installation_and_pid") from exc
 
 
-def run(action, root, store, key, pid=None, expected=None):
+def run(action, root, store, key, pid=None, expected=None, *, executable=None):
     if (action not in ("prepare", "review") or (pid is not None and action != "review")
             or not re.fullmatch("[0-9a-f]{64}", key)):
         raise Stop("rescan_machine_plan")
     if ((action == "review" and not re.fullmatch("[0-9a-f]{64}", expected or ""))
             or (action == "prepare" and expected is not None)):
         raise Stop("check_prepared_sha256")
-    row = local.choose(root)
+    original = local.choose(root)
+    row = original if executable is None else dict(original, executable=executable)
     installation = Path(row["root"])
     if preview_build.identity(row) != key:
         raise Stop("rescan_machine_plan")
+    if action == "review":
+        row = dict(row, executable=str(preview_build._executable(installation, row)))
     if (not store.is_absolute() or store.drive.startswith(chr(92))
             or ":" in str(store)[len(store.drive):] or store.is_relative_to(installation)
             or not store.is_dir() or store.resolve(strict=True) != store):
@@ -83,7 +86,7 @@ def run(action, root, store, key, pid=None, expected=None):
         if preview_build.build(row, folder) != dll:
             raise Stop("check_compiler_output")
         info = record(row, key, dll)
-        local.assert_same(row)
+        local.assert_same(original)
         if preview_build.identity(row) != key:
             raise Stop("rescan_machine_plan")
         local.write(folder / "preview.json", info)
@@ -94,7 +97,7 @@ def run(action, root, store, key, pid=None, expected=None):
         if info["dll_sha256"] != expected:
             raise Stop("check_prepared_sha256")
         process, step = review_process(row, pid)
-    local.assert_same(row)
+    local.assert_same(original)
     if preview_build.identity(row) != key or validate(row, key, folder) != info:
         raise Stop("rescan_machine_plan")
     if process and target.select(row, pid) != process:
@@ -109,12 +112,14 @@ def main():
     cli.add_argument("action", choices=("prepare", "review"))
     cli.add_argument("--root", type=Path)
     cli.add_argument("--pid", type=int)
+    cli.add_argument("--executable", help="exact installed ugraf.exe from the foreground route")
     cli.add_argument("--store", type=Path, required=True)
     cli.add_argument("--build-key", required=True)
     cli.add_argument("--sha256")
     args = cli.parse_args()
     try:
-        result = run(args.action, args.root, args.store, args.build_key, args.pid, args.sha256)
+        result = run(args.action, args.root, args.store, args.build_key, args.pid, args.sha256,
+                     executable=args.executable)
     except (ValueError, OSError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         print(json.dumps(dict(status="unverified", write_authorized=False, automatic_load=False,
                               next_action=str(exc) if isinstance(exc, Stop) else "check_installation_and_cache")))

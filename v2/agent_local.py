@@ -29,7 +29,7 @@ def _inventory(roots):
     rows = adapt_local.model.dispatch.compat_inventory.scan(roots)
     sessions = []
     unknown = []
-    for row, process in adapt_local.session_route.sessions(rows):
+    for row, process in adapt_local.session_route.sessions(rows, with_executable=True):
         if row is None:
             unknown.append(process)
             continue

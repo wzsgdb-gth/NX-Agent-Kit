@@ -34,7 +34,12 @@ public class NxakTestWriter {
             var home=Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
             string root=Environment.GetEnvironmentVariable("UGII_BASE_DIR");
             string bin=System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
-            if (!String.Equals(Path.GetFullPath(Path.Combine(root,"NXBIN","ugraf.exe")),bin,StringComparison.OrdinalIgnoreCase))
+#if NXAK_PREVIEW && NXAK_SHAFT_PREVIEW && NXAK_UGII
+            const string directory="UGII";
+#else
+            const string directory="NXBIN";
+#endif
+            if (!String.Equals(Path.GetFullPath(Path.Combine(root,directory,"ugraf.exe")),bin,StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException("NX root mismatch");
             string folder=Path.Combine(home,".nxak-v2");
             if ((Directory.CreateDirectory(folder).Attributes & FileAttributes.ReparsePoint)!=0) throw new IOException();

@@ -1,5 +1,6 @@
 using System;
 using System.Windows.Forms;
+using System.IO;
 using NXOpen;
 using Nxak.Resident;
 
@@ -18,6 +19,19 @@ public class NxakReadOnly
     {
         if (bridge != null && !bridge.Closed) { Stop(); return; }
         Stop();
+#if NXAK_NXBIN || NXAK_UGII
+#if NXAK_UGII
+        const string directory = "UGII";
+#else
+        const string directory = "NXBIN";
+#endif
+        var root = Environment.GetEnvironmentVariable("UGII_BASE_DIR");
+        var bin = System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName;
+        if (String.IsNullOrEmpty(root) || !Path.IsPathRooted(root) ||
+            !String.Equals(Path.GetFullPath(Path.Combine(root, directory, "ugraf.exe")), bin,
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("NX root mismatch");
+#endif
 #if NXAK_MEASURE
         const string permission = "Allow local NXAK read-only status, units, part counts and solid bounding box measurements for 15 minutes?";
 #else

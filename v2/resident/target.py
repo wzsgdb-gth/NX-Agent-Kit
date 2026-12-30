@@ -70,7 +70,7 @@ def _pid(value):
     return type(value) is int and 0 < value <= 2147483647
 
 
-def select(row, pid=None):
+def select(row, pid=None, *, with_executable=False):
     """Return a PID and UTC start ticks. Never guess when selection is ambiguous."""
     try:
         if type(row) is not dict or (pid is not None and not _pid(pid)):
@@ -108,7 +108,10 @@ def select(row, pid=None):
             if not path.is_file() or path.name.lower() != "ugraf.exe":
                 raise ValueError()
             if path in targets and (pid is None or key == pid):
-                matches.append({"pid": key, "started": ticks})
+                match = {"pid": key, "started": ticks}
+                if with_executable:
+                    match["executable"] = str(path)
+                matches.append(match)
         if not processes and pid is None:
             return None
         if len(matches) != 1:

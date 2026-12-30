@@ -141,5 +141,78 @@ class ReadOnlyReady(unittest.TestCase):
             self.prepare()
 
 
+class ManagedLayouts(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.enterContext(patch.dict(os.environ, SystemRoot=str(self.root)))
+        self.probe = ready.bridge.compiler
+        self.nx = self.root / "NXBIN/ugraf.exe"
+        self.ug = self.root / "UGII/ugraf.exe"
+        for item in (self.nx, self.ug, self.root / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"):
+            item.parent.mkdir(parents=True)
+            item.write_bytes(b"test")
+        self.names = ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll")
+
+    def add(self, exe, names):
+        folder = exe.parent / "managed"
+        folder.mkdir(exist_ok=True)
+        for name in names:
+            (folder / name).write_bytes(name.encode())
+        return [folder / name for name in names]
+
+    def test_dual_layout_uses_executable_side(self):
+        for exe in (self.nx, self.ug):
+            self.add(exe, self.names)
+        with self.assertRaises(ValueError):
+            self.probe.managed(self.root)
+        for exe in (self.nx, self.ug):
+            row = dict(root=str(self.root), executable=str(exe))
+            expected = [exe.parent / "managed" / name for name in self.names]
+            self.assertEqual(self.probe.inputs(row, stamped=True)[2:4], expected[:2])
+            self.assertEqual(self.probe.inputs(row, measure=True)[2:5], expected)
+
+    def test_stamped_compiler_binds_selected_layout(self):
+        self.add(self.nx, self.names)
+        for exe, macro in ((self.nx, "NXAK_NXBIN"), (self.ug, "NXAK_UGII")):
+            row = dict(root=str(self.root), executable=str(exe), product_version="1872")
+            def compile(args, **kwargs):
+                self.assertIn("/define:" + macro, args)
+                self.assertEqual(sum(arg.startswith("/define:") for arg in args), 2)
+                dll, = [Path(arg[5:]) for arg in args if arg.startswith("/out:")]
+                dll.write_bytes(b"fixture")
+                return subprocess.CompletedProcess(args, 0)
+            with patch.object(self.probe.subprocess, "run", side_effect=compile) as run:
+                self.probe.build(row, self.root / "output", stamped=True)
+                run.assert_called_once()
+
+    def test_only_other_side_has_assemblies(self):
+        refs = self.add(self.nx, self.names)
+        self.assertEqual(self.probe.managed(self.root, executable=self.ug, require_uf=True), refs[:2])
+        self.assertEqual(self.probe.managed(self.root), refs[:2])
+
+    def test_partial_local_references_never_borrow(self):
+        self.add(self.nx, self.names)
+        self.add(self.ug, self.names[:1])
+        with self.assertRaises(ValueError):
+            self.probe.managed(self.root, executable=self.ug)
+        self.add(self.ug, self.names[1:2])
+        row = dict(root=str(self.root), executable=str(self.ug))
+        self.assertEqual(self.probe.inputs(row)[2].parent, self.ug.parent / "managed")
+        with self.assertRaises(ValueError):
+            self.probe.inputs(row, measure=True)
+
+    def test_reject_foreign_or_nonstandard_executable(self):
+        self.add(self.nx, self.names)
+        for path in (self.root / "other/NXBIN/ugraf.exe", self.root / "custom/ugraf.exe",
+                     self.nx.with_name("other.exe")):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+            with self.assertRaises(ValueError):
+                self.probe.managed(self.root, executable=path)
+        for invalid in ("NXBIN/ugraf.exe", self.root / "NXBIN/../UGII/ugraf.exe", 42):
+            with self.assertRaises(ValueError):
+                self.probe.managed(self.root, executable=invalid)
+
+
 if __name__ == "__main__":
     unittest.main()
