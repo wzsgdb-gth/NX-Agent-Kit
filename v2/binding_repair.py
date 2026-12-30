@@ -210,7 +210,16 @@ def unique(pairs):
     return data
 
 
-def prepare(source, proof, root, save_id=None):
+def _store(store):
+    if store is None:
+        return directory()
+    folder = Path(store)
+    if not folder.is_absolute() or not folder.is_dir() or folder.resolve() != folder:
+        raise ValueError("select an existing local revision directory")
+    return folder
+
+
+def prepare(source, proof, root, save_id=None, *, store=None):
     raw = read(source)
     evidence = json.loads(read(proof).decode("utf-8-sig"), object_pairs_hook=unique)
     candidate = rewrite(raw, evidence, root)
@@ -228,7 +237,7 @@ def prepare(source, proof, root, save_id=None):
     if save_id is not None:
         if token != save_id:
             raise ValueError("preview changed")
-        folder = directory() / token
+        folder = _store(store) / token
         folder.mkdir(mode=0o700)
         for name, data in (
             ("original.bin", raw),
@@ -243,10 +252,10 @@ def prepare(source, proof, root, save_id=None):
     return result
 
 
-def rollback(token):
+def rollback(token, *, store=None):
     if not re.fullmatch("[a-f0-9]{64}", token):
         raise ValueError("bad revision")
-    folder = directory() / token
+    folder = _store(store) / token
     original = read(folder / "original.bin")
     candidate = folder / "candidate.py"
     current = read(candidate)

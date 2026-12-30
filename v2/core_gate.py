@@ -88,7 +88,7 @@ def check(path):
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 with dest.open("xb") as stream:
                     stream.write(archive.read(name))
-        sources = provenance.audit_sources(code)
+        sources = provenance.audit_sources(code.parent)
         if sources["legacy_import_hints"]:
             raise ValueError("unexpected legacy imports")
         run("import runpy;sys.argv=['pip','check'];runpy.run_module('pip',run_name='__main__')",
