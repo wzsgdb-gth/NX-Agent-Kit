@@ -1,4 +1,4 @@
-# 07.18 本机 Agent 适配前台预览与后台建模
+# 07.19 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -20,7 +20,7 @@ if ($LASTEXITCODE -or !$ready.artifact.dll) { throw 'Review cache and rescan' }
 $ready.artifact
 ~~~
 
-created 为 false 表示已核对并复用候选。只读桥后续用 [bridge_check.py review](BRIDGE_CHECK.md) 核对，--out 为 $store 下的 ro- 加 $route.build_key。预览桥按下文第三步核对，使用 $route.installation.root、$route.build_key、$ready.artifact.dll_sha256 和同一缓存。两种桥都不会自动加载、连接或申请权限。手工加载前应再次核对 PID 和启动时间。安装、程序集、编译输入或目标会话变化时重新扫描。若准备中断或缓存损坏，保留原目录供排查，另选干净缓存。
+created 为 false 表示已核对并复用候选。只读桥后续用 [bridge_check.py review](BRIDGE_CHECK.md) 核对，--out 为 $store 下的 ro- 加 $route.build_key。预览桥按下文第三步核对，使用 $route.installation.root、$route.build_key、$ready.artifact.dll_sha256 和同一缓存。两种桥都不会自动加载、连接或申请权限。手工加载前应再次核对 PID 和启动时间。安装、程序集、编译输入或目标会话变化时重新扫描。若准备中断或缓存损坏，按下方步骤保留原目录并恢复。
 
 后台独立匹配唯一有 run_journal.exe 的安装。多个执行器时两步都传 --fingerprint 指定下方清单中的完整指纹。前台进程不决定后台目标。将 $output 设为已有本地父目录下尚不存在的绝对路径。
 
@@ -33,6 +33,26 @@ $job.artifact | ConvertTo-Json -Depth 10
 ~~~
 
 后台仅生成待核对的执行请求，未启动 NX 或创建输出。需要执行时按 [MODEL.md](MODEL.md) 核对计划、目标和审批摘要。此入口没有执行参数。所有通道都可重复传 --root 指定扫描范围，失败退出 2，禁止按版本号、时间或其他通道自动回退。
+
+## 桥缓存恢复
+
+仅适用于前台 readonly 和 preview。原缓存目录必须是现有、可信、本机个人目录，放在 NX 和发行包之外。使用本次扫描的 $route.binding 及原始缓存根目录。若原先使用 --pid、--root 或 --fingerprint，恢复和诊断时沿用相同限定。安装或目标会话变化时先重新扫描。
+
+~~~powershell
+$originalStore = $store
+$repairArgs = @($channel,'--store',$originalStore,'--binding',$route.binding)
+if ($ready -and $ready.artifact.dll_sha256) {
+    $repairArgs += @('--sha256',$ready.artifact.dll_sha256)
+}
+$fixed = python -I -S -B bridge_repair.py @repairArgs | ConvertFrom-Json
+if ($LASTEXITCODE -or $fixed.status -ne 'prepared') { throw $fixed.next_action }
+$ready = $fixed
+$store = $fixed.store
+~~~
+
+若编译中断且没有原摘要，省略 --sha256。只有摘要与原件完全匹配才复用原件。否则按固定编号检查同一安装及构建的恢复目录，复核完成标记、编译输入和 DLL。没有可用副本时只在一个全新目录编译一次，不改动原件。新摘要需重新核对。created 为 false 表示已复用。后续诊断使用返回的 store，再次恢复始终使用 original_store，不把恢复目录当作缓存根。
+
+已有目标登记、登记无法分类、进程变化、同库并发恢复或缓存路径异常时停止。恢复失败的目录原样保留，不自动清理。每种通道、构建前缀最多八个目录，耗尽时返回 review_full_cache，检查原记录后另选干净目录。空文件 .nxak-bridge.lock 在进程退出后保留，锁由操作系统释放。该锁只协调恢复命令。恢复不连接、加载或重启 NX，也不重新提交模型。缓存标记用于一致性核对，不能鉴别不可信来源。
 
 ## 实时桥诊断
 
