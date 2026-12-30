@@ -1,4 +1,4 @@
-# 07.17 本机 Agent 适配前台预览与后台建模
+# 07.18 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -33,6 +33,33 @@ $job.artifact | ConvertTo-Json -Depth 10
 ~~~
 
 后台仅生成待核对的执行请求，未启动 NX 或创建输出。需要执行时按 [MODEL.md](MODEL.md) 核对计划、目标和审批摘要。此入口没有执行参数。所有通道都可重复传 --root 指定扫描范围，失败退出 2，禁止按版本号、时间或其他通道自动回退。
+
+## 实时桥诊断
+
+沿用上面的前台 $channel、$route、$ready 和 $store。多会话时把原来的 --pid 参数也传给诊断入口。扫描曾限制 --root 或 --fingerprint 时也沿用。禁止用后台任务的 binding。
+
+~~~powershell
+$opts = @($channel,'--store',$store,'--binding',$route.binding,'--sha256',$ready.artifact.dll_sha256)
+$diagnosis = python -I -S -B bridge_doctor.py @opts | ConvertFrom-Json
+$diagnosis
+~~~
+
+默认只核对本机安装、进程、缓存、DLL 摘要和登记文件。前后两次检查一致才输出结果。不会编译、加载 DLL、联系端点或修改授权。输出含本机路径，勿公开。
+
+| 状态 | 含义与处理 |
+|---|---|
+| no_registration | 未找到目标登记，无法推断 DLL 是否仍在内存中，也不能判断过期、拒绝或撤销。仅在确定是空闲、干净的测试会话时，按对应桥的说明核对后加载，并由操作者决定是否授权。 |
+| registered | 有唯一登记，勿重复加载。确认 NX 已授权后再显式检查心跳。 |
+| unverified | 按 next_action 检查原安装及进程、缓存或登记。过期、旧构建、通道错误、登记歧义、状态变化均不得自动重载或重试。 |
+| readonly_verified / preview_verified | 本次双读状态一致，目标进程和构建标识匹配。授权仍可能随后结束，操作须另行核对。 |
+
+~~~powershell
+python -I -S -B bridge_doctor.py @opts --heartbeat
+~~~
+
+仅 --heartbeat 且唯一登记时请求两次 nx_status。主动模式仅两类 verified 返回 0，其余返回 2。被动模式无登记或唯一登记返回 0。登记项超过 32 个或任一旧格式、损坏、无法分类即停。检查不返回端点凭据，不触发写入或释放。
+
+自动编译的预览桥在状态回复中附带编译输入摘要。旧版或手工编译缺少该摘要，不能通过新心跳检查。只读桥核对原构建编号。磁盘 DLL 单独核对 SHA-256。相同编译输入可产生不同的预览 DLL，心跳不证明内存与磁盘逐字节相同。只使用可信本地安装和候选库。
 
 ## 第一步，分别核对两条通道
 

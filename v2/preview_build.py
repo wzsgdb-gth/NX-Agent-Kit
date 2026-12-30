@@ -18,7 +18,7 @@ from resident import build_key
 DLL = "NxakPreview079.dll"
 _FLAGS = (
     "/define:NXAK_PREVIEW,NXAK_SHAFT_PREVIEW", "/nologo", "/noconfig",
-    "/platform:x64", "/target:library", "/reference:System.dll",
+    "/resource:preview.key,nxak.preview.key,private", "/platform:x64", "/target:library", "/reference:System.dll",
     "/reference:System.Core.dll", "/reference:System.Windows.Forms.dll",
 )
 _SOURCES = ("resident/Bridge.cs", "p9/Writer.cs", "p9/NxModel.cs", "p9/Plugin.cs")
@@ -74,6 +74,7 @@ def build(row, folder):
     target = _empty(folder, root)
     key, compiler, refs, sources = _recipe(row)
     with tempfile.TemporaryDirectory(dir=folder, prefix="compile-") as tmp:
+        (Path(tmp) / "preview.key").write_bytes(key.encode("ascii"))
         output = Path(tmp) / DLL
         args = [str(compiler), *_FLAGS, "/out:" + str(output),
                 *("/reference:" + str(ref) for ref in refs), *map(str, sources)]

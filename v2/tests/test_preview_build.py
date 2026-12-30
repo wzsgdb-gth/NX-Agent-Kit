@@ -35,6 +35,8 @@ class PreviewBuild(TestCase):
         out, = [Path(arg[5:]) for arg in args if arg.startswith("/out:")]
         self.assertEqual(out.name, "NxakPreview079.dll")
         self.assertEqual(out.parent, Path(kwargs["cwd"]))
+        self.assertIn("/resource:preview.key,nxak.preview.key,private", args)
+        self.assertEqual((out.parent / "preview.key").read_bytes(), pb.identity(self.row).encode("ascii"))
         out.write_bytes(b"fixture")
         return pb.subprocess.CompletedProcess(args, 0)
 

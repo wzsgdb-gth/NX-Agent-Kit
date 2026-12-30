@@ -37,6 +37,23 @@ namespace Nxak.Resident
             internal readonly TaskCompletionSource<string> Answer = new TaskCompletionSource<string>();
         }
 
+#if NXAK_SHAFT_PREVIEW
+        // Only the automatic builder embeds this immutable recipe identifier.
+        private static readonly string PreviewKey = ReadPreviewKey();
+        private static string ReadPreviewKey()
+        {
+            using (Stream input = typeof(Bridge).Assembly.GetManifestResourceStream("nxak.preview.key"))
+            {
+                if (input == null || input.Length != 64) return null;
+                using (var reader = new StreamReader(input, Encoding.ASCII))
+                {
+                    string value = reader.ReadToEnd();
+                    return Regex.IsMatch(value, @"\A[a-f0-9]{64}\z") ? value : null;
+                }
+            }
+        }
+#endif
+
         private static byte[] RandomBytes()
         {
             byte[] data = new byte[32];
@@ -204,6 +221,10 @@ namespace Nxak.Resident
             string result = release ? "{\"release_requested\":true,\"model_modified\":false}" : Dispatch(method);
             string reply = "{\"profile\":\"" + Profile + "\",\"id\":\"" + id + "\"," + (result == null
                 ? "\"error\":\"UnavailableOrDenied\"" : "\"result\":" + result) + "}";
+#if NXAK_SHAFT_PREVIEW
+            if (method == "nx_status" && PreviewKey != null)
+                reply = "{\"preview_key\":\"" + PreviewKey + "\"," + reply.Substring(1);
+#endif
             byte[] body = Encoding.UTF8.GetBytes(reply);
             byte[] signature = Mac("reply", nonce, id, body);
             byte[] header = BitConverter.GetBytes(IPAddress.HostToNetworkOrder(body.Length));
