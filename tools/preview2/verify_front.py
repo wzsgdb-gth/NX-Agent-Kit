@@ -1,5 +1,8 @@
 """Opt-in real NXOpen preview verification in a disposable standalone host."""
 import argparse
+import hashlib
+import re
+import stat
 import json
 import os
 from pathlib import Path
@@ -22,23 +25,60 @@ EXPECTED = {
 }
 
 
-def compile_host(root, folder):
+PREVIEW_DLL = "NxakPreview079.dll"
+
+
+def _checked_bytes(path, sha256):
+    if (not isinstance(path, Path) or not path.is_absolute() or path.name != PREVIEW_DLL
+            or str(path).startswith(("//", "\\\\")) or ":" in str(path)[len(path.drive):]
+            or path.resolve(strict=True) != path or not isinstance(sha256, str)
+            or not re.fullmatch("[a-fA-F0-9]{64}", sha256)):
+        raise ValueError("expected the absolute local 07.9 preview DLL and its SHA-256")
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not 0 < info.st_size <= 4194304
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ValueError("invalid preview DLL")
+    with path.open("rb") as stream:
+        if not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise ValueError("preview DLL changed")
+        raw = stream.read(info.st_size + 1)
+    if len(raw) != info.st_size or hashlib.sha256(raw).hexdigest() != sha256.lower():
+        raise ValueError("preview DLL digest mismatch")
+    return raw
+
+
+def compile_host(root, folder, *, preview_dll=None, preview_sha256=None):
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     managed = root / "NXBIN/managed"
     p9 = V2 / "p9"
-    dll = folder / "NxakPreview037.dll"
+    external = preview_dll is not None
+    if external != (preview_sha256 is not None):
+        raise ValueError("supply both preview DLL and SHA-256")
+    dll = folder / (PREVIEW_DLL if external else "NxakPreview037.dll")
     exe = folder / "TestHost.exe"
-    common = [compiler, "/nologo", "/platform:x64"]
-    refs = ["/r:" + str(managed / name) for name in
-            ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll")]
-    for args in (
-        ["/define:NXAK_PREVIEW,NXAK_SHAFT_PREVIEW" if SHAFT else "/define:NXAK_PREVIEW", "/target:library", "/out:" + str(dll),
-         "/r:System.Windows.Forms.dll", *refs, V2 / "resident/Bridge.cs",
-         p9 / "Writer.cs", p9 / "NxModel.cs", p9 / "Plugin.cs"],
-        ["/out:" + str(exe), "/r:" + str(dll), p9 / "TestHost.cs"],
-    ):
-        subprocess.run(common + args, cwd=folder, check=True, timeout=60,
-                       creationflags=subprocess.CREATE_NO_WINDOW)
+    if os.path.lexists(dll) or os.path.lexists(exe):
+        raise ValueError("expected a fresh host directory")
+
+    def compile_cs(*args):
+        subprocess.run([compiler, "/nologo", "/platform:x64", *args],
+                       cwd=folder, check=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+    if external:
+        # Stage only the exact verified bytes. Never compile a replacement library.
+        raw = _checked_bytes(preview_dll, preview_sha256)
+        with dll.open("xb") as stream:
+            stream.write(raw)
+        _checked_bytes(dll, preview_sha256)
+    else:
+        refs = ["/r:" + str(managed / name) for name in
+                ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll")]
+        compile_cs("/define:NXAK_PREVIEW,NXAK_SHAFT_PREVIEW" if SHAFT else "/define:NXAK_PREVIEW",
+                   "/target:library", "/out:" + str(dll), "/r:System.Windows.Forms.dll",
+                   *refs, V2 / "resident/Bridge.cs", p9 / "Writer.cs", p9 / "NxModel.cs", p9 / "Plugin.cs")
+    compile_cs("/out:" + str(exe), "/r:" + str(dll), p9 / "TestHost.cs")
+    if external:
+        _checked_bytes(dll, preview_sha256)
     return exe
 
 
@@ -52,13 +92,14 @@ def profile_for(host, folder):
     raise RuntimeError("isolated NX host unavailable")
 
 
-def exercise(host, root, folder, mode, dispatch, compare_part):
+def exercise(host, root, folder, mode, dispatch, compare_part, *, external=False):
     from p9.client import Writer
 
     profile = profile_for(host, folder)
     writer = Writer(root, profile)
     status = writer.status()
     if (status.get("session_pid") != host.pid or status.get("preview_only") is not True
+            or (external and status.get("shaft_measurement") is not True)
             or status.get("seq") != 0 or status.get("bodies") != 0 or status.get("locked") is not False):
         raise RuntimeError("expected a fresh isolated preview-only writer")
     try:
@@ -66,7 +107,7 @@ def exercise(host, root, folder, mode, dispatch, compare_part):
             # Only against the isolated, empty test host checked above.
             for seq, (command, steps) in enumerate((
                 ("keep", [{"shape": "flange"}]),
-                ("preview", [{"shape": "box", "l": 2, "w": 2, "h": 2}] if SHAFT else [{"shape": "shaft"}]),
+                ("preview", [{"shape": "box", "l": 2, "w": 2, "h": 2}] if SHAFT or external else [{"shape": "shaft"}]),
                 ("preview", [{"shape": "flange"}] * 2),
             )):
                 key = "%032x" % (seq + 1)
@@ -135,8 +176,8 @@ def exercise(host, root, folder, mode, dispatch, compare_part):
         raise RuntimeError("unexpected rollback receipt")
 
 
-def verify(root, mode, folder, dispatch=False, compare_part=None):
-    exe = compile_host(root, folder)
+def verify(root, mode, folder, dispatch=False, compare_part=None, *, preview_dll=None, preview_sha256=None):
+    exe = compile_host(root, folder, preview_dll=preview_dll, preview_sha256=preview_sha256)
     env = dict(os.environ, NXAK_P9_TEST=mode, UGII_BASE_DIR=str(root),
                UGII_ROOT_DIR=str(root / "UGII") + os.sep,
                PATH=os.pathsep.join([str(root / "NXBIN"), str(root / "NXBIN/managed"), os.environ["PATH"]]))
@@ -145,7 +186,7 @@ def verify(root, mode, folder, dispatch=False, compare_part=None):
         host = subprocess.Popen([exe], cwd=folder, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            exercise(host, root, folder, mode, dispatch, compare_part)
+            exercise(host, root, folder, mode, dispatch, compare_part, external=preview_dll is not None)
             if host.wait(timeout=30) != 0: raise RuntimeError("NX host exit failed")
         finally:
             if host.poll() is None:
@@ -154,6 +195,10 @@ def verify(root, mode, folder, dispatch=False, compare_part=None):
                 except subprocess.TimeoutExpired:
                     host.kill()
                     host.wait(timeout=10)
+    if preview_dll is not None:
+        _checked_bytes(folder / PREVIEW_DLL, preview_sha256)
+        _checked_bytes(preview_dll, preview_sha256)
+        print("verified preview sha256", preview_sha256.lower())
     report = log.read_bytes().splitlines()
     if mode == "switch":
         if (b"otherSelected=True otherBodies=0 otherFeatures=0" not in report
@@ -175,7 +220,13 @@ def main():
     group.add_argument("--dispatch", action="store_true", help="use the two-phase dispatcher")
     parser.add_argument("--compare-part", type=Path)
     parser.add_argument("--shaft", action="store_true", help="test the opt-in shaft preview build")
+    parser.add_argument("--preview-dll", type=Path, help="trusted absolute NxakPreview079.dll to test as built")
+    parser.add_argument("--preview-sha256", help="required SHA-256 of the supplied preview DLL")
     args = parser.parse_args()
+    if (args.preview_dll is None) != (args.preview_sha256 is None):
+        parser.error("--preview-dll and --preview-sha256 must be supplied together")
+    if args.preview_dll is not None and args.model_package is None:
+        parser.error("--preview-dll requires --model-package")
     if args.shaft and args.model_package is None:
         parser.error("--shaft requires --model-package")
     SHAFT = args.shaft
@@ -193,7 +244,8 @@ def main():
     root = args.root.resolve(strict=True)
     sys.path.insert(0, str(V2))
     with tempfile.TemporaryDirectory(prefix="nxak-front-") as temp:
-        verify(root, args.mode, Path(temp).resolve(), args.dispatch, args.compare_part)
+        verify(root, args.mode, Path(temp).resolve(), args.dispatch, args.compare_part,
+               preview_dll=args.preview_dll, preview_sha256=args.preview_sha256)
     print("PASS", args.mode, EXPECTED[args.mode], "no saved part or live endpoint")
 
 

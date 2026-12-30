@@ -1,0 +1,42 @@
+# 07.11 本机 Agent 适配前台预览与后台建模
+
+在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
+
+## 第一步，分别核对两条通道
+
+~~~powershell
+$plan = python -I -S -B machine_plan.py | ConvertFrom-Json
+$plan.installations | ConvertTo-Json -Depth 5
+~~~
+
+自动识别本机安装，连续两次检查一致后输出。可重复加 --root 指定绝对路径。当 selection 为 ambiguous 时，确认目标后仅传该安装的 --root 重新扫描。missing 或 rejected 时先检查安装路径。扫描不启动 NX，不读许可证内容，不验证实际许可或写入权限。
+
+- 后台 runner_present 表示找到了 run_journal.exe。按 [建模入口](MODEL.md)先离线 plan，再对指定安装和新输出目录核对 create 的执行请求。预览桥不可用时仍能检查后台条件。
+- 前台 inputs_identified 表示可核对编译输入。inputs_unavailable 时检查 Windows .NET Framework x64 编译器、NXBIN/managed 中的 NXOpen、NXOpen.Utilities 和 NXOpen.UF 程序集，以及发行包完整性。只读查询另见[只读桥](BRIDGE_CHECK.md)。
+
+## 第二步，按当前安装生成或复用预览 DLL
+
+~~~powershell
+if ($plan.selection -ne 'unique') { throw 'Select one installation' }
+$nx = $plan.selected_root
+$key = $plan.installations[0].preview.build_key
+if (!$key) { throw 'Check preview inputs' }
+$store = Join-Path $env:LOCALAPPDATA 'NXAK-Preview'
+if (!(Test-Path -LiteralPath $store)) { New-Item -ItemType Directory -Path $store | Out-Null }
+$opts = @('--root',$nx,'--store',$store,'--build-key',$key)
+$built = python -I -S -B preview_ready.py prepare @opts | ConvertFrom-Json
+if ($LASTEXITCODE -or $built.status -ne 'candidate_matches') { throw 'Check build and cache' }
+$built
+~~~
+
+首次创建以 build_key 命名的目录，后续仅复用核对通过的文件。相同内容的发行包可换位置。NX 安装指纹、程序集、编译器、编译参数或受检源码变化后重新扫描，使用新键，保留旧候选。缓存损坏或中断时先检查，再选择新的空缓存目录。文件摘要用于检测变化，不能证明来源。
+
+## 第三步，核对目标进程
+
+~~~powershell
+python -I -S -B preview_ready.py review @opts --sha256 $built.dll_sha256
+~~~
+
+多个匹配进程另加 --pid 指定。review 复核 DLL、安装指纹、进程路径、PID 与启动时间，仅查看本机桥登记信息，不发起心跳。check_existing_bridge 时先核对已有授权，不重复加载。start_matching_nx_then_review 时先启动对应 NX，再复核。
+
+仅在返回 load_in_idle_test_session_and_confirm 且已确认当前为空闲测试会话时，通过 Ctrl+U 加载返回的 NxakPreview079.dll。以前已加载其他版本的会话应先保存工作并另开干净测试会话。NX 弹窗由操作者确认。此桥仅支持法兰和固定阶梯轴预览，操作后自动回滚。按 [MODEL.md](MODEL.md) 单独核对请求和执行结果。命令不会自动加载 DLL、保存零件、切换通道或重试。

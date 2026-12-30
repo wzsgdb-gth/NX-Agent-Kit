@@ -50,6 +50,8 @@ python -I -S -B model.py inspect $plan --root $nx --part (Join-Path $out 'model.
 
 ## 前台预览
 
+推荐先用[本机适配入口](MACHINE_PLAN.md)生成并复核支持两种样件的预览桥。手动编译方式如下。
+
 需要单独的 [P9 预览桥](p9/README.md)。在 v2 目录使用 PowerShell 执行 `./p9/build.ps1 -Root $nx -OutDir $newFolder -PreviewOnly`，其中 $newFolder 指向新的本机编译目录。仅法兰时加载 NxakPreview037.dll。要同时支持固定阶梯轴，编译时另加 -ShaftPreview，核对后在 NX 按 Ctrl+U 加载 NxakPreview079.dll。请选择一种预览桥，不要在同一会话混用。在空闲测试会话中使用本机编译的 PreviewOnly 版，经 NX 操作者同意后仅对授权的新建未保存毫米测试件预览。07.6 只读桥不能授予写入权限。多会话可加 --profile 明确指定已确认的预览会话。准备和执行必须使用同一目标。
 
 ~~~powershell

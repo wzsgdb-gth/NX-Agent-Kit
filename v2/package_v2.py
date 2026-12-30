@@ -116,6 +116,13 @@ V2_FILES = [
     "planning.py",
     "plugin_sdk.py",
     "preview_journal.py",
+    "preview_ready.py",
+    "preview_build.py",
+    "machine_plan.py",
+    "MACHINE_PLAN.md",
+    "tests/test_preview_ready.py",
+    "tests/test_preview_build.py",
+    "tests/test_machine_plan.py",
     "probe.py",
     "production.py",
     "production_tools.py",
@@ -210,7 +217,7 @@ PLUGIN_TESTS = (
     "mcp_format", "mcp_store", "mcp_worker", "mcp_live",
 )
 DISPATCH_TESTS = (
-    "shaft_spec", "shaft_build", "shaft_front",
+    "shaft_spec", "shaft_build", "shaft_front", "verify_front",
     "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
     "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
     "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
