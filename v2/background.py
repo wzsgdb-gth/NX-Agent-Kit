@@ -300,6 +300,23 @@ def register(server, root):
             raise ValueError("Expected the fingerprint from nx_background_inspect")
         return inspect_job(root, task_id, intent=intent, expected_fingerprint=expected_fingerprint)
 
+    @server.tool()
+    def nx_background_preview_chamfer(
+        task_id: str, expected_fingerprint: str, diameter_mm: StrictFloat,
+        expected_count: StrictInt, setback_mm: StrictFloat,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Preview symmetric 45 degree chamfers on all matching Z through-hole rims.
+        Uses a verified job copy in a separate licensed NX process. Checks measured geometry
+        and removal volume, then undoes. No save, no edits to the open part.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, diameter_mm, expected_count, side,
+                           expected_fingerprint=expected_fingerprint, setback_mm=setback_mm)
+
 
 if __name__ == "__main__":
     worker(sys.argv[1], sys.argv[2], sys.argv[3])

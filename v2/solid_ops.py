@@ -308,18 +308,20 @@ def combine(nx, part, a, b, operation):
 
 def finish(nx, part, body, k, p):
     edges = list(body.GetEdges())
+    finish_edges(nx, part, [edges[i] for i in p["indices"]], k, p["size"])
+
+
+def finish_edges(nx, part, selected_edges, k, size):
     collector = part.ScCollectors.CreateCollector()
-    rule = part.ScRuleFactory.CreateRuleEdgeDumb([edges[i] for i in p["indices"]])
+    rule = part.ScRuleFactory.CreateRuleEdgeDumb(selected_edges)
     collector.ReplaceRules([rule], False)
     with builder(part, nx, "Chamfer" if k == "chamfer" else "EdgeBlend") as b:
         if k == "chamfer":
             b.SmartCollector = collector
-            b.OffsetMethod = (
-                nx.Features.ChamferBuilder.OffsetMethodType.SymmetricOffsets
-            )
-            b.FirstOffset = length(p["size"])
+            b.Option = nx.Features.ChamferBuilder.ChamferOption.SymmetricOffsets
+            b.FirstOffsetExp.RightHandSide = length(size)
         else:
-            b.AddChainset(collector, length(p["size"]))
+            b.AddChainset(collector, length(size))
         b.CommitFeature()
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 
-def extract(nx, uf, body):
+def extract(nx, uf, body, edge_map=None):
     def bounds(obj):
         return list(uf.ModlGeneral.AskBoundingBox(obj.Tag))
 
@@ -19,6 +19,8 @@ def extract(nx, uf, body):
     for index, edge in enumerate(edges, 1):
         key = "e" + str(index)
         ids[str(edge.Tag)] = key
+        if edge_map is not None:
+            edge_map[key] = edge
         box = bounds(edge)
         kind = "other"
         if edge.SolidEdgeType == nx.Edge.EdgeType.Linear:
@@ -50,11 +52,13 @@ def extract(nx, uf, body):
                 raise ValueError("Unknown face orientation")
             row.update(kind="cylinder", axis=list(axis), radius_mm=radius,
                        internal=orientation == -1)
+        elif face.SolidFaceType == nx.Face.FaceType.Conical:
+            row["kind"] = "cone"
         surfaces.append(row)
     return dict(schema=1, units="mm", bounds_mm=bounds(body), faces=surfaces, edges=rows)
 
 
-def main():
+def open_copy():
     import NXOpen
     import NXOpen.UF
 
@@ -83,6 +87,13 @@ def main():
     if not body.IsSolidBody:
         raise ValueError("Expected a solid")
     uf = NXOpen.UF.UFSession.GetUFSession()
+    return folder, session, part, body, uf
+
+
+def main():
+    import NXOpen
+
+    folder, session, part, body, uf = open_copy()
     snapshot = extract(NXOpen, uf, body)
     volume = uf.Modeling.AskMassProps3d(
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10

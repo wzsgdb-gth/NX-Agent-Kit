@@ -10,7 +10,7 @@
 .\.venv\Scripts\python.exe extensions.py --config
 ~~~
 
-保持 v2、resources、tools 位于同一个仓库。单独复制 v2 时仍可使用本地笔记。搜索结果中的 unavailable 会列出不可访问的类别。这个服务不属于 adapt.py 生成的基本配置，现有 runtime 和 V2 的 146 个工具保持原样。
+保持 v2、resources、tools 位于同一个仓库。单独复制 v2 时仍可使用本地笔记。搜索结果中的 unavailable 会列出不可访问的类别。这个服务不属于 adapt.py 生成的基本配置，现有 runtime 和 V2 的 147 个工具保持原样。
 
 ## 默认只有两个入口
 

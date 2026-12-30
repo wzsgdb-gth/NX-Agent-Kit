@@ -92,7 +92,7 @@ $p = '.\.venv\Scripts\python.exe'
 
 ## P9.5 只读选择与孔型统计
 
-nx_background_inspect 的 bore_counts 按内圆柱壁分类。through 是无台阶直通孔，blind 是平底盲孔，counterbore 是两个同轴圆柱段共享平肩的贯穿沉孔。unsupported 表示无法可靠分类的内圆柱壁数量，不代表完整孔数。外圆不计入。只有上下端面之间的标准 Z 向整圆直通孔可按直径选择。沉孔和盲孔仅统计。倒角孔、锥形沉头孔、分割孔壁及复杂孔可能归入 unsupported 或未被识别。
+nx_background_inspect 的 bore_counts 按内圆柱壁分类。through 是无台阶直通孔，blind 是平底盲孔，counterbore 是两个同轴圆柱段共享平肩的贯穿沉孔。unsupported 表示无法可靠分类的内圆柱壁数量，不代表完整孔数。外圆不计入。只有上下端面之间的标准 Z 向整圆直通孔可按直径选择。沉孔和盲孔仅统计。单侧完整的同轴外扩圆锥入口可归入 conical_entry。分割孔壁和其他复杂孔可能归入 unsupported 或未被识别。
 
 使用 nx_background_select 时，先从 nx_background_inspect 取得本次任务的 fingerprint，然后选择一种几何意图。示例中的编号及指纹需要替换为实际返回值。
 
@@ -106,4 +106,20 @@ nx_background_inspect 的 bore_counts 按内圆柱壁分类。through 是无台�
 
 服务重新打开已核验的任务副本并复算几何指纹。发生变化时拒绝旧请求，需重新检查。end_plane 只选择实体 Z 极值处唯一的水平端面，返回边界列表，不推断外圈顺序。side 必须为 top 或 bottom。孔数范围为 1 至 32。选择条件不接受 Tag、面号或边号。返回的编号仅在对应报告中有效，不能用于前台写入。
 
-混合孔板验收脚本 p9/bore_fixture.py 仅供独立 NX 测试进程使用。需在新的空测试目录运行 run_journal.exe，子进程环境设置 NXAK_BORE_FIXTURE=isolated。它创建未保存的 100 × 60 × 20 mm 板件，输出 fixture.json。按 X 坐标顺序预期为通孔、平底盲孔、平肩沉孔和不支持的倒角孔。不要从前台播放。
+混合孔板验收脚本 p9/bore_fixture.py 仅供独立 NX 测试进程使用。需在新的空测试目录运行 run_journal.exe，子进程环境设置 NXAK_BORE_FIXTURE=isolated。它创建未保存的 100 × 60 × 20 mm 板件，输出 fixture.json。按 X 坐标顺序预期为通孔、平底盲孔、平肩沉孔和锥形入口孔。不要从前台播放。
+
+
+## P9i 对称倒角预览
+
+仅处理有可核验完成记录的后台任务。先用 nx_background_inspect 读取任务的 fingerprint。含圆锥的旧报告需重新生成。新报告中的 conical_entries 最多列出 32 个确定匹配的外扩入口，记录孔径、入口直径、轴向深度和圆锥夹角。相同的几何可以来自倒角或沉头加工，不能仅凭外形确定设计用途。
+
+向 nx_background_preview_chamfer 传入以下参数，替换任务号和指纹。该调用消耗一次独立 NX 进程，返回数值预览，不保存新件或图片，也不改变当前窗口。
+
+~~~json
+{"task_id":"本机任务号","expected_fingerprint":"当前检查报告中的64位指纹","diameter_mm":8,"expected_count":4,"side":"top","setback_mm":1}
+~~~
+
+- side 取 top 或 bottom。仅处理所选一侧的完整 Z 向直通孔口，按孔径筛选并严格核对数量。输入为 0.01 至 10 mm 的等距退让量，孔口截面的倒角为 45°。
+- 用同端面的圆边及直线边包围盒估算净距。退让量加 0.001 mm 必须小于壁高与半净距的较小值。尺寸不合格、边界不明确、指纹变化或数量不符时拒绝预览。该筛查不覆盖内部所有干涉，也不能推导出可加工的圆角半径。
+- 在副本内重新解析边，预览后按每个孔心复核入口直径、深度、90° 夹角、锥面数量与总去除体积。撤销后体积和几何指纹均应恢复。只有 rolled_back_preview 表示验证完成。失败或超时时核对原始任务状态，不自动重试。
+- 单孔去除体积为 π × s² × (r + s/3)，r 为原孔半径，s 为等距退让量。预览回执中的 removed_mm3 是 NX 实测差值，expected_mm3 是几何理论值。

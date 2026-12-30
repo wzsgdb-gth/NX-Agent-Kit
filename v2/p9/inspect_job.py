@@ -15,7 +15,7 @@ from p9.intent import resolve_selection
 from p9.topology_schema import validate_snapshot
 
 
-def _read_snapshot(root, source, digest):
+def _read_snapshot(root, source, digest, preview=None):
     import background as bg
 
     exe = bg.runner(root)
@@ -34,9 +34,13 @@ def _read_snapshot(root, source, digest):
         env = dict(os.environ, NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest,
                    UGII_BASE_DIR=str(exe.parent.parent),
                    UGII_ROOT_DIR=str(exe.parent.parent / "UGII") + os.sep)
+        journal = "topology_journal.py"
+        if preview is not None:
+            journal = "chamfer_journal.py"
+            env["NXAK_CHAMFER_PREVIEW"] = json.dumps(preview, allow_nan=False)
         try:
             subprocess.run(
-                [str(exe), str(Path(__file__).resolve().with_name("topology_journal.py"))],
+                [str(exe), str(Path(__file__).resolve().with_name(journal))],
                 env=env, cwd=folder, check=True, timeout=120,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             )
@@ -60,7 +64,7 @@ def _read_snapshot(root, source, digest):
 
 
 def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top",
-                *, intent=None, expected_fingerprint=None):
+                *, intent=None, expected_fingerprint=None, setback_mm=None):
     """Return compact evidence only. Never return NX tags or reuse a prior selection."""
     import background as bg
 
@@ -76,10 +80,25 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
     if result.get("artifact_integrity") != "matched":
         raise ValueError("Only completed jobs with verified artifacts can be inspected")
     source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
-    data = _read_snapshot(root, source, result["artifact_sha256"])
+    preview = None
+    if setback_mm is not None:
+        if (diameter_mm is None or type(setback_mm) not in (float, int)
+                or not .01 <= setback_mm <= 10 or not expected_fingerprint):
+            raise ValueError("Preview requires a fingerprint, hole selection and 0.01..10 mm setback")
+        preview = dict(intent=dict(kind="hole_rims", diameter_mm=diameter_mm,
+                                   expected_count=expected_count, side=side),
+                       fingerprint=expected_fingerprint, setback_mm=setback_mm)
+    data = _read_snapshot(root, source, result["artifact_sha256"], preview)
     if bg.status(task_id, True) != result:
         raise ValueError("Job changed during inspection")
-    if not isinstance(data, dict) or set(data) != {"snapshot", "volume_mm3"}:
+    if preview and isinstance(data, dict) and data.get("denied") in (
+        "selection_or_clearance", "stale_fingerprint"
+    ):
+        raise ValueError("Preview declined: " + data["denied"])
+    fields = {"snapshot", "volume_mm3"}
+    if preview:
+        fields.add("preview")
+    if not isinstance(data, dict) or set(data) != fields:
         raise ValueError("Invalid inspection response")
     snapshot = validate_snapshot(data["snapshot"])
     expected = (math.prod(result["dimensions_mm"].values()) if result["shape"] == "box"
@@ -93,15 +112,20 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         selection = resolve_selection(snapshot, intent, expected_fingerprint)
     elif expected_fingerprint is not None:
         raise ValueError("Selection required for a fingerprint check")
+    bores = classify_bores(snapshot)
+    cones = [row for row in bores if row["kind"] == "conical_entry"]
     report = {
         "task_id": task_id, "scope": "reopened_copy", "units": "mm",
         "schema": snapshot["schema"],
         "fingerprint": selection["fingerprint"] if selection else geometry_fingerprint(snapshot),
-        "bore_counts": dict(Counter(row["kind"] for row in classify_bores(snapshot))),
+        "bore_counts": dict(Counter(row["kind"] for row in bores)),
         "bounds_mm": snapshot["bounds_mm"], "volume_mm3": data["volume_mm3"],
         "faces": len(snapshot["faces"]), "edges": len(snapshot["edges"]),
         "cylinders": sum(f["kind"] == "cylinder" for f in snapshot["faces"]),
     }
+    if cones:
+        report["conical_entries"] = cones[:32]
+        report["entries_truncated"] = len(cones) > 32
     if selection and intent["kind"] == "end_plane":
         report["end_plane"] = selection["items"][0]
     elif selection:
@@ -109,6 +133,15 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         report["rims"] = selection["items"]
         for rim in report["rims"]:
             rim["center_mm"] = [round(value, 9) or 0.0 for value in rim["center_mm"]]
+    if preview:
+        receipt = data["preview"]
+        if (receipt["state"] != "rolled_back_preview" or receipt["count"] != expected_count
+                or receipt["side"] != side or receipt["setback_mm"] != setback_mm):
+            raise ValueError("Preview receipt mismatch")
+        removed = math.pi * setback_mm**2 * sum(
+            rim["diameter_mm"]/2 + setback_mm/3 for rim in report["rims"])
+        shapes.verify_volume(receipt["removed_mm3"], removed)
+        report["preview"] = receipt
     return report
 
 
