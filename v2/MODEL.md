@@ -64,6 +64,22 @@ python -I -S -B model.py preview $plan --root $nx --preview-key $ready.build_key
 
 预览成功返回 rolled_back，核对回执和工作件状态，不保存、不保留实体。没有可用预览桥时停止，绝不自动转到后台。
 
+## 前后台历史几何复核
+
+07.29 在 v2 目录使用 model_review.py 只读核对单件历史。无需启动 NX、持有当前授权或加载插件。保留原计划文件 $plan、预览时 model.py 返回的顶层 approval 和当时准备报告中的 build_key。$out 指向相同计划的既有单件后台输出目录。只核对前台时省略 --output。
+
+~~~powershell
+$previewApproval = '替换为原预览批准指纹'
+$previewKey = '替换为原预览桥构建标识'
+python -I -S -B model_review.py $plan --preview-approval $previewApproval --preview-key $previewKey --output $out
+~~~
+
+- preview_record_verified 只确认本用户的前台历史记录一致。检查原计划字节、批准记录、当前 model.py 与 dispatch_receipt.py 摘要、构建标识、序号和撤销测量。仅支持明确指定构建标识的固定轴或法兰预览。
+- geometry_verified 还核对后台原始计划、保存体积、重开测量记录和当前 model.prt 摘要。比对前后台体积、包围盒、轴段或法兰圆柱面与孔位。报告给出两次体积及绝对差，单位为 mm³。
+- unverified 或退出码 2 表示无法确认。检查 next_action，保留原文件。不要自动重做任务、覆盖记录或重新授权。换行不同也会改变摘要。代码变化时使用保留的相同代码发行物。
+
+这是对可信本地记录的复核。无法重建已释放会话的瞬时状态、鉴定记录来源或证明两个通道使用了相同 NX 版本。未重新打开模型，也未核验后台批准人。需要独立重测时使用上文 inspect。
+
 ## 异常处理
 
 批准指纹绑定计划原始字节、通道、安装及关键代码摘要、输出目标或预览会话状态。指纹只绑定操作内容，不能证明授权人的身份。确认后执行前先在用户目录 .nxak-v2/dispatch 下独占创建记录。同一指纹再次调用时返回 already_claimed。此约束只覆盖本入口与同一本地记录库，不能替代人工检查或防止换目录创建新任务。

@@ -19,6 +19,35 @@ class CrossCheck(unittest.TestCase):
                           cylinders=cylinder_fixture.cylinders()[::-1])
         self.read = self.enterContext(patch.object(check_part.build, "reopen", return_value=self.data))
 
+    def test_offline_matches_reopen_without_starting_nx(self):
+        import math
+        shaft = dict(units="mm", bounds=[0,-10,-10,30,10,10], volume_mm3=1720*math.pi,
+                     solid_count=1, face_count=5, cylinders=[[0,0,20,0,10,1], [0,0,12,10,30,1]])
+        axis = dict(bounds_mm=shaft["bounds"], volume_mm3=shaft["volume_mm3"],
+                    cylinders=shaft["cylinders"][::-1])
+        with patch("subprocess.Popen", side_effect=AssertionError("no process")):
+            for raw, measured, front in ((self.raw, self.data, self.front),
+                                         ((HERE / "shaft.json").read_bytes(), shaft, axis)):
+                self.read.return_value = measured
+                for preview in (None, front, dict(front, cylinders=[])):
+                    expected = check_part.check(raw, None, None, front=preview)
+                    self.read.reset_mock()
+                    self.assertEqual(check_part.compare(raw, measured, front=preview), expected)
+                    self.read.assert_not_called()
+
+    def test_offline_missing_or_invalid_evidence(self):
+        self.assertEqual(check_part.compare(b"{}", self.data)["status"], "rejected")
+        for measured in (None, {}, dict(self.data, units="in")):
+            self.assertEqual(check_part.compare(self.raw, measured)["error"], "geometry_mismatch")
+        self.read.assert_not_called()
+
+    def test_failed_reopen_still_rejects(self):
+        self.read.side_effect = OSError()
+        result = check_part.check(self.raw, None, None, front=self.front)
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["error"], "reopen_failed")
+        self.read.assert_called_once_with(None, None)
+
     def test_unordered(self):
         result = check_part.check(self.raw, None, None, front=self.front)
         self.assertEqual(result["status"], "verified")

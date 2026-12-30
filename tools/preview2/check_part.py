@@ -11,20 +11,36 @@ import hole_check
 import plan
 
 
+def _reply(evaluated):
+    return {"request_id": evaluated["request_id"], "status": "rejected",
+            "retry_allowed": False, "error": evaluated["error"]}
+
+
 def check(raw, root, source, *, front=None):
     evaluated = plan.evaluate(raw)
-    reply = {"request_id": evaluated["request_id"], "status": "rejected",
-             "retry_allowed": False, "error": evaluated["error"]}
+    if evaluated["status"] != "validated":
+        return _reply(evaluated)
+    try:
+        shaft = evaluated["plan"].get("operation") == "shaft"
+        measured = build.reopen(root, source, shaft=True) if shaft else build.reopen(root, source)
+    except (ValueError, OSError):
+        return {**_reply(evaluated), "error": "reopen_failed"}
+    return _compare(evaluated, measured, front)
+
+
+def compare(raw, measured, *, front=None):
+    """Compare supplied measurements only. Never open a part or start NX."""
+    return _compare(plan.evaluate(raw), measured, front)
+
+
+def _compare(evaluated, measured, front):
+    reply = _reply(evaluated)
     if evaluated["status"] != "validated":
         return reply
     normalized = evaluated["plan"]
+    shaft = normalized.get("operation") == "shaft"
     params, expected = normalized["params"], normalized["expected"]
-    try:
-        shaft = normalized.get("operation") == "shaft"
-        measured = build.reopen(root, source, shaft=True) if shaft else build.reopen(root, source)
-    except (ValueError, OSError):
-        return {**reply, "error": "reopen_failed"}
-    if not build.matches(measured, expected, params, measured.get("volume_mm3")):
+    if type(measured) is not dict or not build.matches(measured, expected, params, measured.get("volume_mm3")):
         return {**reply, "status": "mismatch", "error": "geometry_mismatch", "measured": measured}
     if shaft:
         import shaft_spec

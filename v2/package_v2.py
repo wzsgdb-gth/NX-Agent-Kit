@@ -134,10 +134,14 @@ V2_FILES = [
     "preview_build.py",
     "agent_local.py",
     "preview_release.py",
+    "preview_history.py",
+    "model_review.py",
     "agent_background.py",
     "agent_store.py",
     "tests/test_agent_local.py",
     "tests/test_preview_release.py",
+    "tests/test_preview_history.py",
+    "tests/test_model_review.py",
     "tests/test_agent_background.py",
     "tests/test_agent_store.py",
     "bridge_repair.py",
@@ -283,7 +287,7 @@ PLUGIN_TESTS = (
     "mcp_format", "mcp_store", "mcp_worker", "mcp_job", "mcp_live", "grant_policy",
 )
 DISPATCH_TESTS = (
-    "shaft_spec", "shaft_build", "shaft_front", "verify_front",
+    "shaft_spec", "shaft_build", "shaft_front", "verify_front", "check_part",
     "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
     "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
     "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
