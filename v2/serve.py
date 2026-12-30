@@ -11,8 +11,51 @@ from engineering import installation_id
 from task_journal import bound_installation
 
 
+ROLES = (
+    "api",
+    "compat",
+    "guide",
+    "session",
+    "motion",
+    "scripts",
+    "gui",
+    "adapt",
+    "direct",
+    "assembly",
+    "background",
+    "rotary",
+    "batch",
+    "drawings",
+    "reports",
+    "analysis",
+    "runtime",
+    "inspect",
+    "plan",
+    "model",
+    "files",
+    "sketch",
+    "geometry",
+    "machining",
+    "surface",
+    "parameters",
+    "display",
+    "exchange",
+    "drafting",
+    "primitive",
+    "copy",
+    "edit",
+)
+
+
 class BoundMenu(FastMCP):
     expected = None
+
+    def add_tool(self, fn, name=None, *args, **kwargs):
+        # FastMCP normally logs duplicate registrations and keeps the first.
+        key = name or fn.__name__
+        if self._tool_manager.get_tool(key) is not None:
+            raise ValueError(f"Duplicate tool registration: {key}")
+        super().add_tool(fn, name, *args, **kwargs)
 
     async def call_tool(self, name, arguments):
         token = bound_installation.set(self.expected)
@@ -35,6 +78,8 @@ class StrictMenu(BoundMenu):
 
 
 def create(role, root, db):
+    if role not in ROLES:
+        raise ValueError("unknown server")
     menu = (
         StrictMenu
         if role
@@ -265,40 +310,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "role",
-        choices=[
-            "api",
-            "compat",
-            "guide",
-            "session",
-            "motion",
-            "scripts",
-            "gui",
-            "adapt",
-            "direct",
-            "assembly",
-            "background",
-            "rotary",
-            "batch",
-            "drawings",
-            "reports",
-            "analysis",
-            "runtime",
-            "inspect",
-            "plan",
-            "model",
-            "files",
-            "sketch",
-            "geometry",
-            "machining",
-            "surface",
-            "parameters",
-            "display",
-            "exchange",
-            "drafting",
-            "primitive",
-            "copy",
-            "edit",
-        ],
+        choices=ROLES,
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument(
