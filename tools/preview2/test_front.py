@@ -4,6 +4,7 @@ import math
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import MagicMock, Mock, call
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -43,6 +44,49 @@ class FakeWriter(front.PreviewWriter):
     def recover(self, seq):
         self.lookups.append(seq)
         return {"id": self.submissions[0][0], "seq": seq, **self.outcome}
+
+
+class PreviewBuildIdentity(unittest.TestCase):
+    def setUp(self):
+        self.key = "a1"*32
+        self.status = FakeWriter().before
+        self.writer = object.__new__(front.PreviewWriter)
+        self.writer.live = Mock(pinned={"protocol": 2})
+        self.writer.profile = "res" + "b"*24
+        self.writer.folder = MagicMock()
+        self.writer.expected_preview_key = self.key
+
+    def test_part_changed_on_final_read(self):
+        self.writer.live.ask.side_effect = [
+            {"result": state, "preview_key": self.key}
+            for state in (self.status, dict(self.status, work_part_tag="8888"))]
+        answer = front.preview((HERE / "flange.json").read_bytes(), self.writer, allow_preview=True)
+        self.assertEqual(answer["status"], "uncertain")
+        self.assertEqual(self.writer.live.ask.call_count, 2)
+        self.assertEqual(self.writer.folder.mock_calls, [])
+        self.assertIsNone(self.writer.publication_status)
+
+    def test_only_outer_reply_can_identify_build(self):
+        for reply in ({"result": dict(self.status, preview_key=self.key)},
+                      {"result": self.status, "preview_key": self.key, "error": "expired"},
+                      {"result": self.status, "preview_key": self.key.upper()},
+                      {"result": self.status, "preview_key": True}):
+            with self.subTest(reply=reply), self.assertRaises(ValueError):
+                self.writer.live.ask.return_value = reply
+                self.writer.status()
+
+    def test_submit_rechecks_build_before_reserving_id(self):
+        for fields in ({}, {"preview_key": "b"*64}, {"preview_key": self.key, "error": "expired"}):
+            with self.subTest(fields=fields):
+                ask = self.writer.live.ask
+                ask.reset_mock()
+                ask.side_effect = [{"result": self.status, "preview_key": self.key},
+                                   {"result": self.status, **fields}]
+                self.assertEqual(self.writer.status(), self.status)
+                with self.assertRaises(ValueError):
+                    self.writer.submit("a"*32, 7, "preview", [{"shape": "flange"}])
+                self.assertEqual(ask.call_args_list, [call("nx_status")]*2)
+                self.assertEqual(self.writer.folder.mock_calls, [])
 
 
 class ForegroundPreview(unittest.TestCase):

@@ -54,10 +54,12 @@ python -I -S -B model.py inspect $plan --root $nx --part (Join-Path $out 'model.
 
 需要单独的 [P9 预览桥](p9/README.md)。在 v2 目录使用 PowerShell 执行 `./p9/build.ps1 -Root $nx -OutDir $newFolder -PreviewOnly`，其中 $newFolder 指向新的本机编译目录。仅法兰时加载 NxakPreview037.dll。要同时支持固定阶梯轴，编译时另加 -ShaftPreview，核对后在 NX 按 Ctrl+U 加载 NxakPreview079.dll。请选择一种预览桥，不要在同一会话混用。在空闲测试会话中使用本机编译的 PreviewOnly 版，经 NX 操作者同意后仅对授权的新建未保存毫米测试件预览。07.6 只读桥不能授予写入权限。多会话可加 --profile 明确指定已确认的预览会话。准备和执行必须使用同一目标。
 
+07.27 推荐使用 [本机 Agent](MACHINE_PLAN.md) 的预览准备报告 `$ready`。添加、更换或移除构建标识都会使批准指纹失效。兼容手动编译的旧桥时可在两次调用中同时省略该参数，此时没有构建标识校验。升级后重新准备审批，旧后台记录如提示代码变化，请用原发行包复核。
+
 ~~~powershell
-python -I -S -B model.py preview $plan --root $nx
+python -I -S -B model.py preview $plan --root $nx --preview-key $ready.build_key
 $key = '替换为前台预览独立的批准指纹'
-python -I -S -B model.py preview $plan --root $nx --approve $key
+python -I -S -B model.py preview $plan --root $nx --preview-key $ready.build_key --approve $key
 ~~~
 
 预览成功返回 rolled_back，核对回执和工作件状态，不保存、不保留实体。没有可用预览桥时停止，绝不自动转到后台。

@@ -49,6 +49,33 @@ class SelectionTests(unittest.TestCase):
         self.factory.assert_called_once_with(ROOT, A)
         self.assertEqual(writer.method_calls, [call.status()])
 
+    def test_preview_key_checked_before_discovery(self):
+        for key in ("", False, 1, b"a"*64, "a"*63, "a"*65, "A"*64, "g"*64, "a"*64+"\n"):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                route_target.select_front(ROOT, A, preview_key=key)
+        self.discover.assert_not_called()
+        self.factory.assert_not_called()
+
+    def test_pin_before_first_status_for_each_candidate(self):
+        key = "a1"*32
+        self.found["candidates"].insert(0, entry(B, 92))
+        stale = Mock()
+        self.factory.side_effect = [stale, self.writer]
+
+        def heartbeat(candidate):
+            self.assertEqual(candidate.expected_preview_key, key)
+            if candidate is stale:
+                raise ValueError("preview_key_mismatch")
+            return dict(ready(), shaft_measurement=True)
+
+        stale.status.side_effect = lambda: heartbeat(stale)
+        self.writer.status.side_effect = lambda: heartbeat(self.writer)
+        writer, status = route_target.select_front(ROOT, shaft=True, preview_key=key)
+        self.assertIs(writer, self.writer)
+        self.assertEqual(status, dict(ready(), shaft_measurement=True))
+        stale.status.assert_called_once_with()
+        self.writer.status.assert_called_once_with()
+
     def test_explicit_only(self):
         self.found["candidates"].insert(0, entry(B, 92))
         self.assertIs(route_target.select_front(ROOT, A)[0], self.writer)

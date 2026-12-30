@@ -2,7 +2,7 @@
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，已接入 Windows 离线 CI，尚未完成 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[07.23 插件版本授权与资源限制](PLUGINS.md) · [07.26 只读核验并释放](MACHINE_PLAN.md#只读核验并释放) · [07.25 双目录实时桥](MACHINE_PLAN.md#双目录实时桥) · [07.24 多版本会话选择](MACHINE_PLAN.md#多版本会话选择) · [07.20 本机 Agent 入口](MACHINE_PLAN.md#一条命令准备任务) · [07.19 桥缓存恢复](MACHINE_PLAN.md#桥缓存恢复) · [07.18 实时桥诊断](MACHINE_PLAN.md#实时桥诊断) · [07.17 本机通道适配](MACHINE_PLAN.md) · [07.16 跨版本复核](CORE_BUNDLE.md#跨版本复核) · [07.15 独立核心包](CORE_BUNDLE.md) · [07.14 实体测量](MEASURE.md) · [07.13 兼容计算](PLANNERS.md) · [07.12 后台验收](BACKGROUND_READY.md) · [07.11 本机适配](MACHINE_PLAN.md) · [07.10 可选插件](PLUGINS.md) · [第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
+[07.23 插件版本授权与资源限制](PLUGINS.md) · [07.27 绑定预览桥构建](MACHINE_PLAN.md#绑定预览桥构建) · [07.26 只读核验并释放](MACHINE_PLAN.md#只读核验并释放) · [07.25 双目录实时桥](MACHINE_PLAN.md#双目录实时桥) · [07.24 多版本会话选择](MACHINE_PLAN.md#多版本会话选择) · [07.20 本机 Agent 入口](MACHINE_PLAN.md#一条命令准备任务) · [07.19 桥缓存恢复](MACHINE_PLAN.md#桥缓存恢复) · [07.18 实时桥诊断](MACHINE_PLAN.md#实时桥诊断) · [07.17 本机通道适配](MACHINE_PLAN.md) · [07.16 跨版本复核](CORE_BUNDLE.md#跨版本复核) · [07.15 独立核心包](CORE_BUNDLE.md) · [07.14 实体测量](MEASURE.md) · [07.13 兼容计算](PLANNERS.md) · [07.12 后台验收](BACKGROUND_READY.md) · [07.11 本机适配](MACHINE_PLAN.md) · [07.10 可选插件](PLUGINS.md) · [第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
 
 ## 核心框架升级
 

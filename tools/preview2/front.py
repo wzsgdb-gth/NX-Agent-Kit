@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import secrets
 import sys
 import time
@@ -16,12 +17,32 @@ from p9.client import Writer
 from resident import session
 
 
+def validate_preview_key(value):
+    if value is not None and (type(value) is not str or not re.fullmatch("[a-f0-9]{64}", value)):
+        raise ValueError("invalid_preview_key")
+
+
 class PreviewWriter(Writer):
+    expected_preview_key = None
+    publication_status = None
+
     def status(self):
-        data = super().status()
+        # Keep P9 checks and build identity on the same reply, including submit's recheck.
+        key = self.expected_preview_key
+        validate_preview_key(key)
+        reply = self.live.ask("nx_status")
+        if type(reply) is not dict or "error" in reply:
+            raise ValueError("preview_bridge_required")
+        if key is not None and (type(reply.get("preview_key")) is not str or reply["preview_key"] != key):
+            raise ValueError("preview_key_mismatch")
+        data = reply.get("result")
+        if type(data) is not dict or not data.get("work_part") or data.get("writer") != "p9-v2":
+            raise ValueError("Select the approved P9 test part and matching p9-v2 writer")
         if (data.get("preview_only") is not True or data.get("hole_measurement") is not True
                 or self.live.pinned.get("protocol") != 2):
             raise ValueError("preview_bridge_required")
+        if self.publication_status is not None and data != self.publication_status:
+            raise ValueError('target_changed')
         return data
 
 
@@ -49,7 +70,14 @@ def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=Non
     result.update(status="uncertain", seq=seq, operation_id=key, changes=None,
                   recovery="inspect_session_do_not_replay", error="publication_unconfirmed")
     try:
-        ack = writer.submit(key, seq, "preview", [{"shape": shape}])
+        # Writer.submit obtains the part tag for publication from one last status read.
+        if isinstance(writer, PreviewWriter):
+            writer.publication_status = before
+        try:
+            ack = writer.submit(key, seq, "preview", [{"shape": shape}])
+        finally:
+            if isinstance(writer, PreviewWriter):
+                writer.publication_status = None
         if ack != {"id": key, "seq": seq, "state": "submitted"} or type(ack["seq"]) is not int:
             return result
         result["error"] = "rollback_unconfirmed"

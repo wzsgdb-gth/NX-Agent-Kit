@@ -103,10 +103,12 @@ def binding(raw, prepared):
                 output=prepared.get("output"), request_ids=prepared["request_ids"])
 
 
-def submit(raw, intent, root, *, output=None, profile=None, approval=None):
+def submit(raw, intent, root, *, output=None, profile=None, approval=None, preview_key=None):
     if approval is not None and os.path.lexists(location(approval)):
         return result("already_claimed", approval=approval, next_action="status")
     options = dict(output=output, profile=profile)
+    if preview_key is not None:
+        options['preview_key'] = preview_key
     plan = dispatch.dispatch(raw, intent, root, **options)
     if plan["status"] != "prepared":
         return result("rejected", error=plan["error"])
@@ -166,6 +168,7 @@ def main():
             p.add_argument("--output", type=Path, required=True)
         if action == "preview":
             p.add_argument("--profile")
+            p.add_argument("--preview-key", help="Expected build_key from agent_local.py preview")
         if action in ("preview", "create"):
             p.add_argument("--root", type=Path)
             p.add_argument("--approve")
@@ -188,7 +191,8 @@ def main():
                 answer = dispatch_receipt.verify(args.output, raw)
             else:
                 answer = submit(raw, args.action, args.root, output=getattr(args, "output", None),
-                                profile=getattr(args, "profile", None), approval=args.approve)
+                                profile=getattr(args, "profile", None), approval=args.approve,
+                                preview_key=getattr(args, "preview_key", None))
     except (OSError, ValueError, RuntimeError, TypeError, KeyError, OverflowError):
         answer = result("rejected", error="check_input_or_local_records")
     print(encode(answer).decode())

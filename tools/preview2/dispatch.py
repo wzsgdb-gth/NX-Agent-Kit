@@ -77,7 +77,16 @@ def installation(root, engine):
     return root, runtime
 
 
-def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None):
+def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None, preview_key=None):
+    pins = {}
+    if preview_key is not None:
+        try:
+            front.validate_preview_key(preview_key)
+        except ValueError:
+            return reject("check_preview_key")
+        if intent != "preview":
+            return reject("check_preview_key")
+        pins["preview_key"] = preview_key
     try:
         route = route_plan.resolve(raw, intent)
         grouped = plan.plan_receipt.parse(raw)["protocol"] == "nxak.batch/1"
@@ -95,11 +104,11 @@ def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None
             return reject("preview_has_no_output")
         try:
             if "segments" in route["params_mm"][0]:
-                writer, current = route_target.select_front(root, profile, shaft=True)
+                writer, current = route_target.select_front(root, profile, shaft=True, **pins)
             else:
-                writer, current = route_target.select_front(root, profile)
+                writer, current = route_target.select_front(root, profile, **pins)
             binding.update(profile=writer.profile, status=current)
-            result.update(pid=current["session_pid"], sequence=current["seq"])
+            result.update(pid=current["session_pid"], sequence=current["seq"], **pins)
         except Exception:
             return reject("select_authorized_preview_session")
     else:
@@ -159,6 +168,7 @@ def main():
     cli.add_argument("source")
     cli.add_argument("--root", type=Path)
     cli.add_argument("--profile")
+    cli.add_argument("--preview-key")
     cli.add_argument("--output", type=Path)
     cli.add_argument("--approve", help="explicit approval of this inspected target fingerprint")
     args = cli.parse_args()
@@ -168,7 +178,7 @@ def main():
         result = reject("check_input_file")
     else:
         result = dispatch(raw, args.intent, args.root, output=args.output,
-                          profile=args.profile, approval=args.approve)
+                          profile=args.profile, approval=args.approve, preview_key=args.preview_key)
     print(json.dumps(result, allow_nan=False))
     return {"rejected": 2, "uncertain": 3, "stopped": 4}.get(result["status"], 0)
 

@@ -9,9 +9,10 @@ else:
     import front_checks
 
 
-def select_front(root: Path, profile: str | None = None, *, shaft=False):
+def select_front(root: Path, profile: str | None = None, *, shaft=False, preview_key=None):
     """Return the pinned writer and its fresh status. Never fall back on explicit selection."""
     try:
+        front.validate_preview_key(preview_key)
         found = front.session.discover(root)
         rows = found["candidates"]
         if found["partial"] is not False or type(rows) is not list or len(rows) > 32:
@@ -34,6 +35,7 @@ def select_front(root: Path, profile: str | None = None, *, shaft=False):
                 raise ValueError
             try:
                 writer = front.PreviewWriter(root, name)
+                writer.expected_preview_key = preview_key
                 status = writer.status()
                 front_checks.validate_before(status, shaft=shaft)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError):

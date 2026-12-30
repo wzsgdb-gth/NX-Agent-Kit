@@ -33,6 +33,29 @@ class ShaftRoute(TestCase):
         with self.assertRaises(ValueError):
             model.offline(self.mixed, "preview")
 
+    def test_preview_build_bound_to_approval(self):
+        key = "a" * 64
+        with (patch.object(model.dispatch, "installation", return_value=(HERE, {})),
+              patch.object(model.dispatch.route_target, "select_front") as select,
+              patch.object(model.dispatch.front, "preview") as preview):
+            select.return_value = (type("Writer", (), {"profile": "sample"})(), {"session_pid": 1, "seq": 0})
+            for name in ("shaft", "flange"):
+                raw = (HERE / (name + ".json")).read_bytes()
+                prepared = model.submit(raw, "preview", HERE, preview_key=key)
+                self.assertEqual(prepared["plan"]["preview_key"], key)
+                self.assertEqual(select.call_args.kwargs["preview_key"], key)
+                for changed in (None, "b" * 64):
+                    result = model.submit(raw, "preview", HERE, preview_key=changed, approval=prepared["approval"])
+                    self.assertEqual(result["error"], "approval_mismatch")
+            preview.assert_not_called()
+
+    def test_invalid_preview_build_before_discovery(self):
+        with patch.object(model.dispatch, "installation") as discover:
+            for intent, key in (("preview", ""), ("preview", False), ("create", "a" * 64)):
+                answer = model.submit(self.raw, intent, HERE, preview_key=key)
+                self.assertEqual(answer["error"], "check_preview_key")
+            discover.assert_not_called()
+
     def test_no_legacy_preview(self):
         with patch.object(model.dispatch, "installation", return_value=(HERE, {})), \
              patch.object(model.dispatch.route_target, "select_front", side_effect=ValueError) as select, \
