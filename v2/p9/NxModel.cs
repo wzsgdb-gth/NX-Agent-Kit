@@ -32,14 +32,23 @@ namespace Nxak.P9 {
         } }
         public void Rollback() { s.UndoToMark(mark,null); s.DeleteUndoMark(mark,null); }
         static string F(double x) { return x.ToString("R",CultureInfo.InvariantCulture); }
-        double[] Measure(Body body) {
+        const double GapMm=20.0;
+        const double ToleranceMm=0.001;
+        double[] Bounds(Body body) {
             var bounds=new double[6];
             uf.AskBoundingBox(body.Tag,bounds);
+            if (!body.IsSolidBody || bounds.Any(v=>Double.IsNaN(v)||Double.IsInfinity(v))
+                || bounds[3]<bounds[0] || bounds[4]<bounds[1] || bounds[5]<bounds[2])
+                throw new InvalidOperationException("bad bounding box");
+            return bounds;
+        }
+        double[] Measure(Body body) {
+            var bounds=Bounds(body);
             var settings=new double[11]; settings[0]=0.99999;
             var mass=new double[47];
             uf.AskMassProps3d(new[]{body.Tag},1,1,3,1.0,1,settings,mass,new double[13]);
             double[] data=bounds.Concat(new[]{mass[1]*1000.0}).ToArray();
-            if (!body.IsSolidBody || data.Any(v=>Double.IsNaN(v)||Double.IsInfinity(v)) || data[6]<=0)
+            if (Double.IsNaN(data[6]) || Double.IsInfinity(data[6]) || data[6]<=0)
                 throw new InvalidOperationException("bad measurement");
             return data;
         }
@@ -65,7 +74,10 @@ namespace Nxak.P9 {
         }
         public string Add(Step step) {
             var old=Bodies();
-            double x=120.0*old.Length;
+            // A flange is centered on its origin; blocks and shafts start at it.
+            // Recompute from the part after every undo instead of caching a cursor.
+            double localMinX=step.Shape=="flange" ? -40.0 : 0.0;
+            double x=old.Length==0 ? 0.0 : old.Max(b=>Bounds(b)[3])+GapMm-localMinX;
             double[] origin={x,0,0}, along={1,0,0}, up={0,0,1};
             double[] expected;
             if(step.Shape=="box") {
@@ -87,8 +99,10 @@ namespace Nxak.P9 {
             Body body=Added(old);
             var data=Measure(body);
             for(int i=0;i<7;i++)
-                if(Math.Abs(data[i]-expected[i])>(i==6 ? expected[i]*0.001 : 0.001))
+                if(Math.Abs(data[i]-expected[i])>(i==6 ? expected[i]*0.001 : ToleranceMm))
                     throw new InvalidOperationException("dimensions");
+            if(old.Any(b=>data[0]-Bounds(b)[3]<GapMm-ToleranceMm))
+                throw new InvalidOperationException("insufficient X clearance");
             if(step.Shape=="flange" && body.GetFaces().Length!=8) throw new InvalidOperationException("flange faces");
             return "{\"shape\":\""+step.Shape+"\",\"tag\":\""+body.Tag+"\",\"bounds_mm\":["+
                 String.Join(",",data.Take(6).Select(F))+"],\"volume_mm3\":"+F(data[6])+"}";

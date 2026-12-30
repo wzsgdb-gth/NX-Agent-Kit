@@ -11,6 +11,7 @@ from p9.client import profile_config
 
 BOX = dict(shape="box", l=40, w=30, h=20)
 SHAPES = [BOX, dict(shape="shaft"), dict(shape="flange")]
+LIMIT_PAIR = [dict(shape="box", l=100, w=100, h=100), dict(shape="flange")]
 
 
 async def verify(root, profile, repeats=10):
@@ -39,14 +40,22 @@ async def verify(root, profile, repeats=10):
             assert await call("recover",seq=r["seq"]) == receipt
             print(json.dumps(receipt),flush=True)
             assert receipt["state"]==expected and len(receipt["steps"])==len(steps)
+            right = None
             for row, step in zip(receipt["steps"],steps):
-                target = {"box":24000,"shaft":1720*math.pi,"flange":13110*math.pi}[step["shape"]]
+                bounds = row["bounds_mm"]
+                if right is not None:
+                    assert bounds[0] - right >= 20 - .001
+                right = bounds[3]
+                if step["shape"] == "box":
+                    target = step["l"] * step["w"] * step["h"]
+                else:
+                    target = {"shaft":1720*math.pi,"flange":13110*math.pi}[step["shape"]]
                 assert row["shape"]==step["shape"] and math.isclose(row["volume_mm3"],target,rel_tol=.001)
             return receipt
 
         initial=await call("status")
         assert initial["seq"]==0 and initial["bodies"]==0 and initial["remaining"]==150
-        for group in [[BOX], SHAPES]:
+        for group in [[BOX], SHAPES, LIMIT_PAIR]:
             assert (await send("keep",group,"completed"))["bodies"]==len(group)
             assert (await send("undo",[],"undone"))["bodies"]==0
         for _ in range(repeats):

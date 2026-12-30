@@ -27,10 +27,11 @@ def check(exe, test):
     with (folder/"host.log").open("xb") as log, patch.object(Path, "home", return_value=folder):
         host = subprocess.Popen([exe], env=env, cwd=folder, stdout=log, stderr=log,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
-        if test == "stability":
+        if test in ("stability", "layout"):
             assert host.wait(timeout=90)==0
-            assert "stable bodies=0 features=0" in (folder/"host.log").read_text()
-            print("stability passed", flush=True)
+            expected = "stable" if test == "stability" else "layout passed"
+            assert expected + " bodies=0 features=0" in (folder/"host.log").read_text()
+            print(test, "passed", flush=True)
             return
         source = folder/"profile.txt"
         wait_until(lambda: source.is_file() and source.stat().st_size == 27, host)
@@ -93,5 +94,5 @@ def check(exe, test):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Run without optimization")
-    for case in ("stability", "expiry", "disconnect", "switch", "stop", "release", "fail"):
+    for case in ("layout", "stability", "expiry", "disconnect", "switch", "stop", "release", "fail"):
         check(Path(sys.argv[1]).resolve(strict=True), case)

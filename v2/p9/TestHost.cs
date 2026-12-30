@@ -1,8 +1,10 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading;
+using System.Text.RegularExpressions;
 using Nxak.P9;
 
 // Standalone acceptance process only. No existing NX session or loaded user part.
@@ -47,6 +49,47 @@ class TestHost {
         }
     }
 
+    static void CheckX(NxModel model, string spec, double left, double right) {
+        string row=model.Add(Step.Parse(spec));
+        var match=Regex.Match(row,"\"bounds_mm\":\\[([^\\]]+)\\]");
+        var coords=match.Groups[1].Value.Split(',');
+        if(coords.Length!=6 ||
+            Math.Abs(Double.Parse(coords[0],CultureInfo.InvariantCulture)-left)>0.001 ||
+            Math.Abs(Double.Parse(coords[3],CultureInfo.InvariantCulture)-right)>0.001)
+            throw new InvalidOperationException("layout mismatch: "+row);
+    }
+    static void Layout(NxModel model) {
+        var initial=model.Snapshot();
+        model.Begin();
+        CheckX(model,"flange",-40,40);
+        CheckX(model,"box 1.125 2 3",60,61.125);
+        model.Rollback();
+        if(model.Snapshot()!=initial) throw new InvalidOperationException("initial rollback");
+
+        model.Begin();
+        CheckX(model,"box 100 100 100",0,100);
+        var kept=model.Snapshot();
+        // Save the outer test cleanup mark without adding a production undo API.
+        var mark=typeof(NxModel).GetField("mark",BindingFlags.Instance|BindingFlags.NonPublic);
+        var outer=mark.GetValue(model);
+        for(int i=0;i<2;i++) {
+            model.Begin();
+            CheckX(model,"flange",120,200);
+            CheckX(model,"shaft",220,250);
+            CheckX(model,"box 100 30 20",270,370);
+            CheckX(model,"flange",390,470);
+            if(model.Count!=5) throw new InvalidOperationException("layout count");
+            model.Rollback();
+            if(model.Snapshot()!=kept) throw new InvalidOperationException("retained batch changed");
+        }
+        mark.SetValue(model,outer);
+        if(!model.CanUndo) throw new InvalidOperationException("missing cleanup mark");
+        model.Rollback();
+        if(model.Snapshot()!=initial || model.Count!=0 || model.Features!=0)
+            throw new InvalidOperationException("layout cleanup");
+        Console.WriteLine("layout passed bodies="+model.Count+" features="+model.Features);
+    }
+
     public static void Main() {
         AppDomain.CurrentDomain.AssemblyResolve+=(obj,args)=>{
             var name=new AssemblyName(args.Name).Name;
@@ -61,6 +104,7 @@ class TestHost {
         var dir=Environment.CurrentDirectory;
         var m=new NxModel(Path.Combine(dir,Guid.NewGuid().ToString("N")+".prt"));
         string mode=Environment.GetEnvironmentVariable("NXAK_P9_TEST");
+        if(mode=="layout") { Layout(m); return; }
         if(mode=="stability") {
             for(int i=0;i<15;i++){
                 m.Begin();
