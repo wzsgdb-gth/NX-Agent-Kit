@@ -17,7 +17,9 @@ if not args.core_only:
               "v2/p9/Plugin.cs", "v2/p9/TestHost.cs", "v2/solid_ops.py", "tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
               "v2/recovery.py", "v2/doctor.py", "v2/channel.py", "v2/resident/session.py",
               "v2/resident/Bridge.cs", "v2/resident/NxPlugin.cs"]
-    local += ["check_part.py", "cylinder_fixture.py", "test_check_part.py", "dispatch.py", "route_plan.py", "route_target.py", "test_dispatch.py",
+    local += ["matrix.py", "test_matrix.py", "compat_records.py", "test_compat_records.py",
+              "compat_inventory.py", "test_compat_inventory.py", "compat_host.py", "test_compat_host.py",
+              "check_part.py", "cylinder_fixture.py", "test_check_part.py", "dispatch.py", "route_plan.py", "route_target.py", "test_dispatch.py",
               "test_route_plan.py", "test_route_target.py", "front.py", "front_checks.py", "test_front.py", "test_front_checks.py", "verify_front.py",
               "batch.py", "batch_plan.py", "batch_audit.py", "flanges.json", "test_batch.py",
               "test_batch_plan.py", "test_batch_audit.py", "test_batch_control.py",

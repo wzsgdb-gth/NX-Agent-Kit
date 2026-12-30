@@ -1,3 +1,18 @@
+# NXAK 06 · 按安装目录验收双引擎
+
+在解压目录用 Python 3.12 和已有本机独立记录目录操作。仓库下从 tools/preview2 运行。扫描无写入，不传 --root 可自动发现，多个目录可重复指定 --root。验收需显式指定一套可信安装，并允许创建测试件。
+
+~~~powershell
+$store = "D:\NXAK-Core-Lab-01\matrix06"
+python -I -S -B matrix.py scan --store $store
+python -I -S -B matrix.py test --store $store --root "D:\Program Files\Siemens\NX1872" --allow-test
+python -I -S -B matrix.py scan --store $store
+~~~
+
+test 在记录目录创建唯一 job 子目录，保留四孔法兰 model.prt、原请求和回执。后台重开复核后，另起隔离宿主编译运行预览桥，比较几何并检查自动撤销和退出。每次 test 新建样件。异常时检查 job 和进程，不自动重试。后台先失败时不运行宿主。
+
+只有同一 job 和模型摘要的两项通过才显示 isolated_pair_verified。安装目录、版本、所检查运行文件或包代码变化会改变记录键。记录含时间，只代表历史测试，不保证当前许可可用。摘要用于检测意外损坏，无法防止本机用户重写。未测的 interactive 指真实 NX 窗口，保持 unknown。扫描不会授予任何权限，原有 dispatch 授权流程独立。没有读取或修改许可文件。
+
 # NXAK 03.7 · 法兰逐孔核对
 
 前台预览在自动撤销前采集圆柱面，后台建模在独立进程重开副本时采集。可用原始单件计划复核已保存的可信毫米法兰，包含此前版本生成的 PRT。只在临时副本上测量。仅支持底面在 Z=0、中心在原点、轴线沿 Z、无倒角的单实体标准法兰。
