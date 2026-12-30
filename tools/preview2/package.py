@@ -16,7 +16,9 @@ if not args.core_only:
     files += ["v2/solid_ops.py", "tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
               "v2/recovery.py", "v2/doctor.py", "v2/channel.py", "v2/resident/session.py",
               "v2/resident/Bridge.cs", "v2/resident/NxPlugin.cs"]
-    local += ["build.py", "build_journal.py", "test_build.py", "test_reopen.py", "flange_inch.json",
+    local += ["batch.py", "batch_plan.py", "batch_audit.py", "flanges.json", "test_batch.py",
+              "test_batch_plan.py", "test_batch_audit.py", "test_batch_control.py",
+              "build.py", "build_journal.py", "test_build.py", "test_reopen.py", "flange_inch.json",
               "measure.py", "measure_background.py", "measure_journal.py",
               "test_measure.py", "test_measure_background.py", "experience.py",
               "test_experience.py", "repair.py", "remedies.py", "test_remedies.py",

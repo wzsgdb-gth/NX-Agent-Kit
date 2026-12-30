@@ -1,3 +1,28 @@
+# NXAK 03.4 · 后台批量法兰
+
+在可信的解压目录使用外部 Python 3.12。样例 flanges.json 包含四孔、六孔和八孔法兰。每批 1 至 12 件，文件为不带 BOM 的 UTF-8 JSON，最多 16384 字节。每项都是 [原始单件计划](PLAN.md)，request_id 在批内唯一。首次运行先离线预检。
+
+~~~powershell
+$p = py -3.12 -I -S -B batch.py preview flanges.json | ConvertFrom-Json
+$p.items | ConvertTo-Json -Depth 5
+$p.batch_sha256
+~~~
+
+确认毫米参数、顺序、可信安装与个人输出目录后再执行。下例沿用预览结果，--approve 表示调用者明确允许执行该摘要对应的整批内容，不能用摘要代替用户授权。父目录必须存在，批次目录必须全新。会在独立进程逐件占用 NX 许可，生成 model.prt 并重开副本测量。
+
+~~~powershell
+$out = "D:\NXAK-Core-Lab-01\my-first-batch"
+py -3.12 -I -S -B batch.py run flanges.json --root "D:\Program Files\Siemens\NX1872" --output $out --approve $p.batch_sha256
+py -3.12 -I -S -B batch.py audit $out
+~~~
+
+- 预检失败或摘要不符返回 rejected（退出码 2）。整批校验通过才建目录。输出按 01、02 等编号隔离，每件有 request.json 和完成时的 receipt.json。批次保留 batch.json、start.json、逐件开始与验证记录、最终 batch-receipt.json。
+- 如需停止，在批次目录新建名为 STOP 的空文件（无扩展名）。当前件继续完成，下一件开始前返回 stopped（退出码 4）。最后一件已开始时会继续完成整批核验。
+- 遇到写入或复测异常停止，返回 uncertain（退出码 3）。缺少最终回执也应按结果未知处理。保留现场，检查已运行的各件，不自动重试或更换目录重放。相同目录无法重复执行，不同目录之间不按请求编号去重。
+- 整批 verified（退出码 0）要求每件均通过，并在最后重新核对所有文件。audit 仅读取完整批次的请求、回执及 PRT 摘要，不打开 NX，也不恢复任务。它检查本地一致性，无法证明文件来源或替代重新测量。逐孔位置不在本版复测范围。
+
+停用本版本时直接切回 03.3 的独立解压目录即可。
+
 # NXAK 03.3 · 后台新建并复测法兰
 
 将完整包解压至可信的本地目录，使用外部 Python 3.12。在下方命令中指定可信的 NX 安装目录和个人控制的本地输出位置。输出目录的父目录必须存在，最后一级必须是新目录。一次建模和一次复测依次使用 NX 许可。仅在 NX 1872.1500 实机验证。
