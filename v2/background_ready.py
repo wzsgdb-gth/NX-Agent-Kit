@@ -49,6 +49,10 @@ def corroborate(row, output, approval, claim, raw):
 
 def review(row, output, approval):
     """Never execute NX or repair a claim. Evidence is only for this installation and code."""
+    return _review(row, output, approval, background_binding.reconstruct)
+
+
+def _review(row, output, approval, reconstruct):
     flags = dict(protocol="nxak.background-evidence/1", historical_only=True, retry_allowed=False,
                  nx_started=False, execution_authorized=False, license_checked=False)
     try:
@@ -60,14 +64,14 @@ def review(row, output, approval):
         raw = source(output)
         if model.digest(raw) != claim["source_sha256"]:
             raise ValueError("different source")
-        match(background_binding.reconstruct(raw, row, output), claim)
+        match(reconstruct(raw, row, output), claim)
         try:
             data = corroborate(row, output, approval, claim, raw)
         except ERRORS:
             progress = background_progress.describe(raw, output)
             data = dict(status="incomplete", progress=progress, next_action="inspect_target_do_not_replay")
         match(model.read(folder / "claim.json"), claim)
-        match(background_binding.reconstruct(raw, row, output), claim)
+        match(reconstruct(raw, row, output), claim)
         if source(output) != raw:
             raise ValueError("changed source")
         return dict(data, **flags)

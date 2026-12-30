@@ -23,6 +23,7 @@ FILES = tuple(sorted([
         CORE_BUNDLE.md CORE_RECOVERY.md MODEL.md MACHINE_PLAN.md BACKGROUND_READY.md
         BRIDGE_CHECK.md FRONT_CHECK.md MEASURE.md
         model.py dispatch_receipt.py machine_plan.py background_binding.py
+        history_sources.py history_binding.py history_review.py
         background_ready.py background_progress.py measure.py solid_capture.py
         solid_journal.py nx_process.py solid_ops.py local_check.py binding_repair.py
         preview_build.py preview_ready.py bridge_check.py bridge_inventory.py
@@ -42,6 +43,7 @@ FILES = tuple(sorted([
     *("tools/preview7/" + name for name in
       ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py")),
     *("v2/tests/test_" + name + ".py" for name in """
+        history_sources history_binding history_review
         core_flow core_versions model model_shaft background_binding background_ready
         background_progress dispatch_receipt machine_plan machine_evidence preview_ready
         preview_build part_measure nx_process solid_capture
