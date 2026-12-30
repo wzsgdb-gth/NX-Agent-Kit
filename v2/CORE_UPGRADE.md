@@ -112,3 +112,26 @@ try { $file.Write([Text.Encoding]::UTF8.GetBytes($data)) } finally { $file.Dispo
 前三步仅在内存准备，第四步生成 pending_manual_review。请在空白毫米测试件中按原流程复核，确认后才建模。Journal 按截面扣除圆孔后计算预计体积，测量实体并检查体积和 Z 上下界。体积相对容差 0.1%，绝对容差 1e-8 mm³，Z 容差 0.001 mm。超差会尝试撤销。通过检查仍不能证明每个孔的位置或直径都正确。
 
 V1 的非 XY 平面、草图名称和对目标实体做布尔运算不在本次适配范围。请勿把待确认状态当成 NX 已生成实体。
+
+## V1 正式版输入兼容入口
+
+07.38 完整包提供独立的 `release_mcp.py`。它只暴露 MVP-001.1 的 13 个工具，保留 V2 的任务回执、草稿和确认流程。需要完整包的 MCP 依赖，不加载 V1 实现。请单独试用，避免和 V1 同名工具混用。
+
+在完整包 v2 目录下运行。$p 为安装过依赖的 Python，$nx 为本机 UG 安装根目录，$observed 是前文采集的完整 tools/list 文件。
+
+~~~powershell
+& $p -I -B release_mcp.py --root $nx --check-inputs $observed
+& $p -I -B release_mcp.py --root $nx --only nx_create_sketch --only nx_sketch_rectangle --only nx_finish_sketch --only nx_extrude
+~~~
+
+第一行只比较名称和输入结构，匹配返回 0，差异或格式错误返回 2。第二行是独立 stdio 服务的启动示例。省略 --only 列出全部 13 项。inputs_match 不证明返回结构、执行时机或旧客户端自动化兼容，cutover_allowed 保持 false。
+
+| V1 工具 | V2 试用行为 |
+|---|---|
+| nx_status、nx_list_bodies、nx_check_body、nx_release | 需要已授权且与安装匹配的只读 Journal。检查按 mm³ 绝对误差。释放将结束 V2 只读监听，后续查询需要重新授权。 |
+| nx_create_part、nx_open_part | 仅测试目录 .prt 简名，新建只接受 mm。 |
+| nx_save_part、nx_close_part | 单独启动服务时指定 --part demo.prt。固定启动时文件状态，文件变化须重新绑定。关闭必须显式传 save=false，且工作件已保存、未修改。默认先保存再关闭的请求会被拒绝。 |
+| nx_export_step | 单独启动时指定 --snapshot，值取自 V2 geometry 服务对目标工作件的 nx_measure 结果。与 --part 互斥。仅导出新 .step 或 .stp 文件，确认时复查。 |
+| nx_create_sketch、nx_sketch_rectangle、nx_finish_sketch、nx_extrude | 同进程的未命名 XY 草稿，毫米制独立拉伸。拒绝其他平面、命名、减料及目标体。 |
+
+文件、导出与拉伸仅生成 pending_manual_review。请在 NX 按原流程确认，并通过独立 files 服务的 nx_task_status 核对 task_id。未确认前不能把草稿 ID 或任务号当成 NX 实体 ID。不要自动重试写操作。--part 只绑定保存与关闭，限制可见工具请使用 --only。

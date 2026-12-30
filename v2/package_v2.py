@@ -233,6 +233,8 @@ V2_FILES = [
     "resource_index.py",
     "scripts.py",
     "serve.py",
+    "release_mcp.py",
+    "tests/test_release_mcp.py",
     "solid_ops.py",
     "solid_tools.py",
     "task_journal.py",

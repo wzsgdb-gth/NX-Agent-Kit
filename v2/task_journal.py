@@ -343,7 +343,7 @@ def verify_installation(data):
         load_component(engineering=True).require_installation(data["installation_id"])
 
 
-def stage(job, *, approval=None):
+def stage(job, *, approval=None, expected_file=None):
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -351,6 +351,8 @@ def stage(job, *, approval=None):
     payload = {"created": time.time(), "job": job, "id": key}
     if job["op"] in FILE_OPS:
         payload["file_binding"] = file_binding(job)
+    if expected_file is not None and payload.get("file_binding") != expected_file:
+        raise ValueError("bound test part changed, recheck and restart")
     if bound_installation.get() is not None:
         payload["installation_id"] = bound_installation.get()
     evidence = None

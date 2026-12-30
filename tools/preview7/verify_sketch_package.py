@@ -15,8 +15,12 @@ TOOLS = ("nx_create_sketch", "nx_sketch_rectangle", "nx_finish_sketch", "nx_extr
 EMPTY = "bf4d840acf8872a625a08c53c92ec2ab8269ccaad05056b0e5091159b0090235"
 
 
-async def exercise(v2, folder):
-    args = ["-I", "-B", str(v2 / "serve.py"), "sketch"]
+async def exercise(v2, folder, root, release):
+    args = ["-I", "-B"]
+    if release:
+        args.extend([str(v2 / "release_mcp.py"), "--root", str(root)])
+    else:
+        args.extend([str(v2 / "serve.py"), "sketch"])
     for name in TOOLS:
         args.extend(["--only", name])
     env = dict.fromkeys(("HOME", "USERPROFILE", "TEMP", "TMP"), str(folder))
@@ -40,6 +44,10 @@ async def exercise(v2, folder):
         result = await call(TOOLS[3], sketch_id=key, distance=5, reverse=True, start_offset=3)
         pending = folder / ".nxak-v2" / "pending-task.json"
         data = json.loads(pending.read_bytes())
+        if release:
+            from engineering import installation_id
+            if data.get("installation_id") != installation_id(root):
+                raise ValueError("wrong target installation")
         expected = dict(op="extrude", lines=[[a,b],[b,c],[c,d],[d,a]], circles=[],
                         distance=5, reverse=True, offset=3)
         if (result["state"] != "pending_manual_review" or data["id"] != result["task_id"]
@@ -108,7 +116,7 @@ with (folder / "checked.json").open("x") as stream:
 """
 
 
-def run(package, root, part):
+def run(package, root, part, release=False):
     v2 = package.resolve(strict=True) / "v2"
     sys.path.insert(0, str(v2))
     import solid_capture as capture
@@ -119,7 +127,7 @@ def run(package, root, part):
     runner, stamp = files._runner_stamp(root)
     with TemporaryDirectory(prefix="nxak-sketch-") as temp:
         folder = Path(temp).resolve()
-        job = asyncio.run(exercise(v2, folder))
+        job = asyncio.run(exercise(v2, folder, root, release))
         (folder / "synthetic.json").write_text(json.dumps(job), encoding="ascii")
         import background_shapes
         vertices = [[0, 0], [20, 0], [20, 15], [14, 15], [14, 5], [6, 5], [6, 15], [0, 15]]
@@ -173,11 +181,12 @@ def run(package, root, part):
                 or abs(bracket["area_mm2"] - (890 + 8 * math.pi)) > 0.001
                 or any(abs(a-b) > 0.001 for a,b in zip(bracket["bounds_mm"], bounds, strict=True))):
             raise ValueError(bracket)
-        return dict(report, tools=TOOLS, ticket_approved=False, source_unchanged=True)
+        return dict(report, tools=TOOLS, release_inputs=release, ticket_approved=False, source_unchanged=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     for key in ("package", "root", "part"):
         parser.add_argument("--" + key, type=Path, required=True)
+    parser.add_argument("--release", action="store_true")
     print(json.dumps(run(**vars(parser.parse_args()))))
