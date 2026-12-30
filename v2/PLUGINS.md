@@ -1,4 +1,4 @@
-# 07.21 独立插件宿主
+# 07.22 独立插件宿主
 
 可单独安装和撤下插件宿主。基础建模、前台桥和后台执行器均不随插件包分发。插件宿主使用与核心分开的版本选择和插件数据目录。无需 NX、V1 或完整包。管理命令可禁用第三方库。宿主服务和完整验收使用已按 requirements.txt 准备好的 Python 3.12 环境。
 
@@ -8,8 +8,8 @@
 
 ~~~powershell
 $py = (Get-Command python).Source
-$zip = 'D:\Downloads\NXAK-07.21-plugins.zip'
-$report = Join-Path $HOME 'nxak-0721-plugins.json'
+$zip = 'D:\Downloads\NXAK-07.22-plugins.zip'
+$report = Join-Path $HOME 'nxak-0722-plugins.json'
 $store = Join-Path $env:LOCALAPPDATA 'NXAK-Versions'
 $hostCli = (Resolve-Path .\plugin_bundle.py).Path
 & $py -I -B $hostCli check $zip --report $report
@@ -44,9 +44,15 @@ Set-Location -LiteralPath $active.directory
 
 安装库和报告应由本机用户独占。摘要只核对文件一致性，不能认证来源。独立进程仍具有当前用户权限，不提供操作系统级沙箱。未审核的 MCP 程序不要启用。
 
+## Windows 后端资源限制
+
+每次探测、列出工具或调用工具时，新建的 Python 后端先等待宿主确认 Windows Job Object 已生效。每次启动限一个活动进程，提交内存上限为 128 MiB，包含解释器开销。绑定或核验失败时不会运行插件脚本。默认超时 8 秒。宿主关闭最后一个作业句柄时，系统终止仍在运行的后端。临时目录被占用时仅对原目录做有限次清理重试，不重放插件调用。
+
+这些限制仅覆盖 Windows 上的 MCP 插件后端，不覆盖 SDK 宿主、Skill 文本和 NX。其他系统的报告中 windows_job_verified 为 false。文件与网络权限不变，仍须审核来源与代码。
+
 ## 管理 Skill 与 MCP
 
-本地试用。管理命令仅需 Python 3.12 标准库。只有 serve 需要安装 v2/requirements.txt 的环境。插件默认关闭，建模命令 model.py 不读取插件库。插件升级不会切换 NX 版本、加载实时桥或授予建模权限。
+本地试用。管理命令仅需 Python 3.12 标准库。独立包 check 和服务 serve 需要安装 v2/requirements.txt 的环境。插件默认关闭，建模命令 model.py 不读取插件库。插件升级不会切换 NX 版本、加载实时桥或授予建模权限。
 
 ## 首次试用
 

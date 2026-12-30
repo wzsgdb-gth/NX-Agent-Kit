@@ -11,6 +11,20 @@ import tempfile
 import threading
 import time
 
+if __package__:
+    from . import mcp_job
+else:
+    import mcp_job
+
+# The trusted bootstrap must receive exactly one start byte before importing the
+# staged candidate. EOF (including parent death before assignment) means stop.
+_BOOT = """import sys
+if sys.stdin.buffer.read(1) != b'G':
+    raise SystemExit(2)
+import runpy
+runpy.run_path('server.py', run_name='__main__')
+"""
+
 PROTOCOL = "2025-06-18"
 MAX_FRAME = 65536
 MAX_TEXT = 16384
@@ -116,26 +130,48 @@ def _run(folder, tool, call, deadline):
     # redirector leaves that interpreter holding the pipes and working directory.
     # Target the actual interpreter so the one child we wait for owns both.
     executable = sys._base_executable if os.name == "nt" else sys.executable
-    proc = subprocess.Popen([executable, "-I", "-S", "-B", "server.py"],
+    if time.monotonic() >= deadline:
+        raise TimeoutError()
+    proc = subprocess.Popen([executable, "-I", "-S", "-B", "-c", _BOOT],
                             cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, shell=False,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    io = threading.Thread(target=_communicate, args=(proc, tool, call, future), daemon=True)
+    io = None
     try:
-        io.start()
-        text = future.result(timeout=deadline - time.monotonic())
-        if proc.wait(timeout=max(0, deadline - time.monotonic())):
-            raise ValueError()
-        return text
+        with mcp_job.limits(proc):
+            if time.monotonic() >= deadline:
+                raise TimeoutError()
+            io = threading.Thread(target=_communicate, args=(proc, tool, call, future), daemon=True)
+            proc.stdin.write(b"G")
+            proc.stdin.flush()
+            io.start()
+            text = future.result(timeout=deadline - time.monotonic())
+            if proc.wait(timeout=max(0, deadline - time.monotonic())):
+                raise ValueError()
+            return text
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait(timeout=2)
-        if io.ident is not None:
+        if io is not None and io.ident is not None:
             io.join(timeout=1)
         else:
             proc.stdin.close()
             proc.stdout.close()
+
+
+def _cleanup(tmp, folder, original):
+    # On Windows a terminated process can briefly retain its cwd (WinError 32).
+    # Only repeat removal of our own temporary directory, never the MCP request.
+    for delay in (0.01, 0.025, 0.05, 0.1, 0.2, None):
+        try:
+            tmp.cleanup()
+            return
+        except PermissionError as exc:
+            if (delay is None or getattr(exc, "winerror", None) != 32
+                    or not os.path.samestat(original, folder.lstat()) or folder.resolve() != folder):
+                raise
+            time.sleep(delay)
 
 
 def _execute(body, tool, arguments, timeout, listing):
@@ -153,11 +189,15 @@ def _execute(body, tool, arguments, timeout, listing):
             raise ValueError()
         call = _frame("tools/call", 3, {"name": tool, "arguments": arguments})
         deadline = time.monotonic() + timeout
-        with tempfile.TemporaryDirectory(prefix="nxak-mcp-") as tmp:
-            folder = Path(tmp).resolve()
+        tmp = tempfile.TemporaryDirectory(prefix="nxak-mcp-")
+        folder = Path(tmp.name).resolve()
+        original = folder.lstat()
+        try:
             with (folder / "server.py").open("xb") as stream:
                 stream.write(body)
             return _run(folder, tool, None if listing else call, deadline)
+        finally:
+            _cleanup(tmp, folder, original)
     except Exception:
         raise ValueError("mcp_call_failed_no_retry") from None
 

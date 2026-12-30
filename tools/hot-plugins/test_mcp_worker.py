@@ -115,6 +115,78 @@ class Worker(unittest.TestCase):
         self.assertEqual(pid, str(proc.pid))
         self.assertFalse(folder.exists())
 
+    def test_failed_limits_never_release_server_or_retry(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            marker = Path(tmp).resolve() / "server-started"
+            source = ("with open(" + ascii(str(marker)) + ", 'xb') as flag: flag.write(b'ran')\n"
+                      + SERVER).encode()
+
+            def deny(proc):
+                # Give an incorrectly launched server time to write the external marker.
+                try:
+                    proc.wait(timeout=.25)
+                except subprocess.TimeoutExpired:
+                    pass
+                raise OSError("synthetic limit failure")
+
+            for operation, args in ((worker.probe, ()), (worker.invoke, ({},))):
+                with self.subTest(operation=operation.__name__):
+                    before = len(self.procs)
+                    with patch.object(worker.mcp_job, "limits", side_effect=deny) as limits:
+                        with self.assertRaisesRegex(ValueError, "^mcp_call_failed_no_retry$"):
+                            operation(source, "echo", *args, timeout=3)
+                    self.assertEqual(len(self.procs), before + 1)
+                    proc, folder = self.procs[-1]
+                    limits.assert_called_once_with(proc)
+                    self.assertEqual(proc.args[1:5], ["-I", "-S", "-B", "-c"])
+                    self.assertNotIn(str(marker), " ".join(proc.args))
+                    self.assertFalse(marker.exists())
+                    self.assertIsNotNone(proc.poll())
+                    self.assertFalse(folder.exists())
+
+    def test_bootstrap_preserves_server_script_identity(self):
+        source = SERVER.replace('"text":text', '"text":json.dumps([sys.argv, __file__, __name__])')
+        argv, script, name = json.loads(worker.invoke(source.encode(), "echo", {}))
+        (proc, folder), = self.procs
+        self.assertEqual(proc.args[1:5], ["-I", "-S", "-B", "-c"])
+        self.assertEqual(name, "__main__")
+        self.assertEqual(len(argv), 1)
+        for value in (argv[0], script):
+            self.assertEqual(folder / value, folder / "server.py")
+
+    def test_cleanup_sharing_violation_does_not_replay(self):
+        cleanup = worker.tempfile.TemporaryDirectory.cleanup
+        calls = []
+        def delayed(tmp):
+            calls.append(tmp.name)
+            if len(calls) == 1:
+                error = PermissionError()
+                error.winerror = 32
+                raise error
+            return cleanup(tmp)
+        with patch.object(worker.tempfile.TemporaryDirectory, "cleanup", delayed):
+            self.assertEqual(worker.invoke(SERVER.encode(), "echo", {}), "{}")
+        self.assertEqual(len(self.procs), 1)
+        self.assertEqual(calls[0], calls[1])
+
+    def test_cleanup_only_retries_sharing_violations(self):
+        from unittest.mock import Mock
+        tmp = Mock()
+        folder = Path.cwd()
+        tmp.cleanup.side_effect = PermissionError()
+        with self.assertRaises(PermissionError):
+            worker._cleanup(tmp, folder, folder.lstat())
+        tmp.cleanup.assert_called_once_with()
+        busy = PermissionError()
+        busy.winerror = 32
+        tmp.cleanup.reset_mock()
+        tmp.cleanup.side_effect = busy
+        with patch.object(worker.time, "sleep"), self.assertRaises(PermissionError):
+            worker._cleanup(tmp, folder, folder.lstat())
+        self.assertEqual(tmp.cleanup.call_count, 6)
+
     def test_timeout_and_cleanup(self):
         start = time.monotonic()
         self.reject("import time;time.sleep(20)", timeout=.25)

@@ -278,7 +278,7 @@ V2_FILES = [
 ]
 PLUGIN_TESTS = (
     "skill_format", "skill_store", "skill_host", "skill_live",
-    "mcp_format", "mcp_store", "mcp_worker", "mcp_live",
+    "mcp_format", "mcp_store", "mcp_worker", "mcp_job", "mcp_live",
 )
 DISPATCH_TESTS = (
     "shaft_spec", "shaft_build", "shaft_front", "verify_front",
@@ -290,7 +290,7 @@ HOT_FILES = (
     *("tools/hot-plugins/" + name for name in (
         "registry_admin.py", "snapshot_store.py", "suite_host.py",
         "skill_store.py", "skill_format.py", "skill_admin.py", "skill_host.py",
-        "mcp_store.py", "mcp_format.py", "mcp_admin.py", "mcp_host.py", "mcp_worker.py",
+        "mcp_store.py", "mcp_format.py", "mcp_admin.py", "mcp_host.py", "mcp_worker.py", "mcp_job.py",
         "SKILLS.md", "MCP.md", "sample-flange/skill.json", "sample-flange/SKILL.md",
         "sample-volume/plugin.json", "sample-volume/server.py",
     )),

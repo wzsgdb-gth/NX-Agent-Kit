@@ -24,7 +24,8 @@ FILES = tuple(sorted([
         tests/test_plugins.py tests/test_plugins_live.py
     """.split()),
 ]))
-SUITE = dict(status="passed", total=52, skipped=0, default_denied=True, hot_switch=True)
+SUITE = dict(status="passed", total=59, skipped=0, default_denied=True, hot_switch=True,
+             worker_start_gate=True, windows_job_verified=(os.name == "nt"))
 
 
 def payload(root):

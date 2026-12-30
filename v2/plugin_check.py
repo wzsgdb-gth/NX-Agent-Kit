@@ -14,6 +14,16 @@ DEFAULT = "test_plugins_live.PluginsLive.test_default_denies_enabled_plugins"
 SWITCH = "test_plugins_live.PluginsLive.test_shared_connection_hot_switch"
 
 
+REQUIRED = {
+    DEFAULT, SWITCH,
+    "plugin_suite_mcp_job.JobTests.test_active_process_limit",
+    "plugin_suite_mcp_job.JobTests.test_memory_limit",
+    "plugin_suite_mcp_job.JobTests.test_close_terminates_active_worker",
+    "plugin_suite_mcp_worker.Worker.test_failed_limits_never_release_server_or_retry",
+    "plugin_suite_mcp_worker.Worker.test_cleanup_sharing_violation_does_not_replay",
+}
+
+
 class Result(unittest.TestResult):
     def __init__(self):
         super().__init__()
@@ -41,9 +51,10 @@ def check():
     result = suite.run(Result())
     if (not result.wasSuccessful() or result.skipped or result.expectedFailures
             or result.testsRun != count or len(result.passed) != count
-            or not {DEFAULT, SWITCH} <= result.passed):
+            or not REQUIRED <= result.passed):
         raise ValueError()
-    return dict(status="passed", total=count, skipped=0, default_denied=True, hot_switch=True)
+    return dict(status="passed", total=count, skipped=0, default_denied=True, hot_switch=True,
+                worker_start_gate=True, windows_job_verified=(os.name == "nt"))
 
 
 def main():
