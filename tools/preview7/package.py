@@ -17,9 +17,19 @@ if schema != json.loads((here / "roller.json").read_bytes()):
     raise ValueError("V1 tool schema changed")
 names = ["route.py", "roller_mcp.py", "roller_adapter.py", "roller.json", "parity.py",
          "test_parity.py", "test_roller_adapter.py", "test_route.py", "verify_live.py", "README.md"]
+measure, = [item for item in json.loads((root / "docs/tools.json").read_bytes())
+            if item["name"] == "nx_measure"]
+if measure != json.loads((here / "measure.json").read_bytes()):
+    raise ValueError("V1 measurement schema changed")
+names += ["measure.json", "measure_part.py", "read_solids.py", "solid_mcp.py", "solid_probe.py",
+          "test_measure_part.py", "test_solid_probe.py", "verify_solids.py"]
 if args.migration:
+    names += ["reference_probe.py", "test_reference_probe.py"]
     names += ["test_migration.py", "legacy_roller.py", "test_legacy_roller.py"]
 files = {name: here / name for name in names}
+files["journal_env.py"] = root / "src/journal_env.py"
+files.update({name: here.parent / "preview2" / name
+              for name in ("measure_background.py", "measure_journal.py")})
 files.update({name: root / name for name in ["v2/planning.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]})
 with zipfile.ZipFile(args.output, "x", zipfile.ZIP_DEFLATED) as archive:
     manifest = {}
