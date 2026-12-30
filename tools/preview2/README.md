@@ -1,3 +1,7 @@
+# NXAK 03.1 · 离线指令校验
+
+查看 [法兰计划用法](PLAN.md)。以下为独立保留的测量与诊断入口。
+
 # NXAK 03 · UG/NX 单件测量
 
 在可信的解压目录中使用 Windows 外部 Python 3.12，先运行 diagnose.py 检查目标。命令行显示中文摘要，给 measure.py 加 --json 可供 Agent 读取。两个入口均统计单个零件中的全部实体，忽略片体。装配件不支持。units 表示原件单位，bounds_mm 为绝对坐标系的最小 XYZ 和最大 XYZ，size_mm 为三个方向的跨度，均换算成毫米。空件或无实体返回 null，多个实体取整体范围。UF AskBoundingBox 给出轴向包围范围，复杂几何可能偏大，不作公差检验、最小旋转包围盒或体积依据。
