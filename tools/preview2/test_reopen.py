@@ -83,7 +83,7 @@ class Reopen(unittest.TestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         runner = self.root / "NXBIN/run_journal.exe"
         runner.parent.mkdir()
-        runner.touch()
+        runner.write_bytes(b"simulated runner")
         self.prt = self.root / "new.prt"
         self.prt.write_bytes(b"original")
         self.enterContext(patch.object(bg,"load_enum", return_value=""))
@@ -95,6 +95,34 @@ class Reopen(unittest.TestCase):
         self.assertNotIn(str(self.prt), args)
         self.assertEqual((cwd/"input.prt").read_bytes(), b"original")
         (cwd/"result.json").write_text(json.dumps(self.data))
+
+    def test_ugii_runner_command(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+        self.assertEqual(bg.reopen(self.root, self.prt), sample())
+        self.run.assert_called_once()
+        self.assertEqual(self.run.call_args.args[0][0], str(self.root / "UGII/run_journal.exe"))
+
+    def test_switch_while_staging_copy(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+
+        def switch(root):
+            (root / "NXBIN").mkdir()
+            (root / "NXBIN/run_journal.exe").write_bytes(b"other")
+            return ""
+
+        with patch.object(bg, "load_enum", side_effect=switch), self.assertRaises(ValueError):
+            bg.reopen(self.root, self.prt)
+        self.run.assert_not_called()
+
+    def test_runner_changed_while_measuring(self):
+        def change(*args, **kwargs):
+            self.fake(*args, **kwargs)
+            (self.root / "NXBIN/run_journal.exe").write_bytes(b"changed")
+
+        self.run.side_effect = change
+        with self.assertRaises(ValueError):
+            bg.reopen(self.root, self.prt)
+        self.run.assert_called_once()
 
     def test_single_copy(self):
         self.assertEqual(bg.reopen(self.root,self.prt), sample())

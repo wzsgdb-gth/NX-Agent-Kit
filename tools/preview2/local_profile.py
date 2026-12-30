@@ -66,9 +66,8 @@ def describe(row):
     if exe not in (base / "NXBIN/ugraf.exe", base / "UGII/ugraf.exe"):
         raise ValueError("unexpected_executable")
     files = [exe]
-    runner = base / "NXBIN/run_journal.exe"
-    if runner.is_file():
-        files.append(runner)
+    if any(os.path.lexists(base / folder / "run_journal.exe") for folder in ("NXBIN", "UGII")):
+        files.append(diag.runner_path.select(base))
     for sub in ("NXBIN", "UGII"):
         for name in ("NXOpen.dll", "NXOpen.Utilities.dll"):
             path = base / sub / "managed" / name

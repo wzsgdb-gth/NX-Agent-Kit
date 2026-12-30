@@ -24,7 +24,7 @@ if not args.core_only:
               "batch.py", "batch_plan.py", "batch_audit.py", "flanges.json", "test_batch.py",
               "test_batch_plan.py", "test_batch_audit.py", "test_batch_control.py",
               "build.py", "build_journal.py", "test_build.py", "test_reopen.py", "flange_inch.json",
-              "measure.py", "measure_background.py", "measure_journal.py",
+              "measure.py", "runner_path.py", "test_runner_path.py", "measure_background.py", "measure_journal.py",
               "test_measure.py", "test_measure_background.py", "experience.py",
               "test_experience.py", "repair.py", "remedies.py", "test_remedies.py",
               "test_repair.py", "test_records.py", "local_profile.py", "test_local_profile.py",

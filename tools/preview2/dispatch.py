@@ -18,6 +18,8 @@ import front
 import plan
 import route_plan
 import route_target
+import runner_path
+import measure_background
 from measure_background import _local, _snapshot
 
 
@@ -49,7 +51,7 @@ def installation(root, engine):
     if not files:
         raise ValueError("check_installation")
     if engine == "background":
-        files.append("NXBIN/run_journal.exe")
+        files.append(runner_path.select(root).relative_to(root).as_posix())
     for folder in ("NXBIN", "UGII"):
         for name in ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll"):
             relative = folder + "/managed/" + name
@@ -61,7 +63,7 @@ def installation(root, engine):
     runtime["discovery"] = _snapshot(compat_inventory.SCRIPT)[-1]
     names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec", "shaft_spec",
              "flange_steps", "hole_check", "engine_views", "measure_background",
-             "compat_inventory", "bridge_probe", "batch_plan"]
+             "compat_inventory", "bridge_probe", "batch_plan", "runner_path"]
     if engine == "background":
         names.extend(["build", "batch", "batch_audit", "build_journal",
                       "measure_journal"])
@@ -136,11 +138,14 @@ def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None
         if intent == "preview":
             reply = front.preview(raw, writer, allow_preview=True, expected_status=current)
             success = "rolled_back"
-        elif grouped:
-            reply = batch.run(raw, root, output, allow_write=True)
-            success = "verified"
         else:
-            reply = build.build(raw, root, output, allow_write=True)
+            with measure_background.pinned_runner(root) as (exe, stamp):
+                if files.get(exe.relative_to(root).as_posix()) != stamp[-1]:
+                    return reject("check_installation")
+                if grouped:
+                    reply = batch.run(raw, root, output, allow_write=True)
+                else:
+                    reply = build.build(raw, root, output, allow_write=True)
             success = "verified"
         status = reply["status"]
         if reply.get("engine") != route["engine"] or reply.get("retry_allowed") is not False:

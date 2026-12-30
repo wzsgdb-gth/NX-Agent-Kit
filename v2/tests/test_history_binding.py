@@ -64,6 +64,7 @@ class HistoryBinding(unittest.TestCase):
         binary = install / "NXBIN/ugraf.exe"
         binary.parent.mkdir(parents=True)
         binary.touch()
+        (binary.parent / "run_journal.exe").write_bytes(b"offline runner")
         touched = set()
 
         def snapshot(path):

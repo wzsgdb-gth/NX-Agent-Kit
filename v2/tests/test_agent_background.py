@@ -38,11 +38,26 @@ class Background(unittest.TestCase):
         for call in submit.call_args_list:
             self.assertNotIn("approval", call.kwargs)
         self.assertEqual(report, dict(route, status="prepared", artifact=expected,
+                                      runner=str(self.root / "NXBIN/run_journal.exe"),
                                       source_sha256=hashlib.sha256(raw).hexdigest(),
                                       estimates_mm3=agent.model.offline(raw, "create")["expected_mm3"]))
         self.assertEqual(len(report["estimates_mm3"]), 3)
         self.assertFalse(self.output.exists())
         self.assertFalse(agent.model.location(expected["approval"]).exists())
+
+    def test_ugii_only_and_approval_drift(self):
+        primary = self.root / "NXBIN/run_journal.exe"
+        alternate = self.root / "UGII/run_journal.exe"
+        alternate.parent.mkdir()
+        primary.rename(alternate)
+        report = agent.prepare([], self.source, self.output)
+        self.assertEqual(report["runner"], str(alternate))
+        primary.write_bytes(alternate.read_bytes())
+        result = agent.model.submit(self.source.read_bytes(), "create", self.root,
+                                    output=self.output, approval=report["artifact"]["approval"])
+        self.assertEqual(result["error"], "approval_mismatch")
+        self.assertFalse(self.output.exists())
+        self.assertEqual(agent.prepare([], self.source, self.output)["runner"], str(primary))
 
     def test_no_fallback_or_reuse(self):
         with self.assertRaises(ValueError):

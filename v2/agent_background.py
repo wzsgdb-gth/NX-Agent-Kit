@@ -30,6 +30,7 @@ def prepare(roots, source: Path, output: Path, *, fingerprint=None) -> dict:
         offline = model.offline(raw, "create")
         route, _ = adapt_local.resolve("background", roots, fingerprint=fingerprint)
         row = route["installation"]
+        runner = model.dispatch.runner_path.select(Path(row["root"]))
         report = adapt_local.run("background", roots, fingerprint=fingerprint,
                                  binding=route["binding"], source=path, output=output)
         artifact = report["artifact"]
@@ -42,9 +43,10 @@ def prepare(roots, source: Path, output: Path, *, fingerprint=None) -> dict:
         # Recompute the whole review key from the original bytes. Comparing only
         # visible fields would miss a transient source edit with identical geometry.
         expected = model.submit(raw, "create", Path(row["root"]), output=output)
-        if model.encode(artifact) != model.encode(expected) or _source(path) != initial:
+        if (model.encode(artifact) != model.encode(expected) or _source(path) != initial
+                or model.dispatch.runner_path.select(Path(row["root"])) != runner):
             raise ValueError()
-        return dict(report, estimates_mm3=offline["expected_mm3"], source_sha256=model.digest(raw))
+        return dict(report, runner=str(runner), estimates_mm3=offline["expected_mm3"], source_sha256=model.digest(raw))
     except adapt_local.Stop:
         raise
     except (ValueError, TypeError, KeyError, OSError, RuntimeError, OverflowError,

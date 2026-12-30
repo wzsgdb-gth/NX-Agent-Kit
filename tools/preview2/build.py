@@ -11,14 +11,14 @@ import sys
 HERE = Path(__file__).resolve().parent
 if __package__:
     from . import plan, prepare, hole_check, shaft_spec
-    from .measure_background import _local, _regular, _snapshot, reopen
+    from .measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen
 else:
     sys.path.insert(0, str(HERE))
     import plan
     import prepare
     import hole_check
     import shaft_spec
-    from measure_background import _local, _regular, _snapshot, reopen
+    from measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen
 
 
 def exclusive(path, data):
@@ -36,7 +36,8 @@ def launch(root, output, digest):
     env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
                NXAK_BUILD_DIGEST=digest, PYTHONDONTWRITEBYTECODE="1")
     with (output / "runner.log").open("xb") as log:
-        subprocess.run([str(root / "NXBIN/run_journal.exe"), str(output / "build_journal.py")],
+        runner, _ = _runner_stamp(root)
+        subprocess.run([str(runner), str(output / "build_journal.py")],
                        env=env, cwd=output, check=True, timeout=180, stdin=subprocess.DEVNULL,
                        stdout=log, stderr=subprocess.STDOUT,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -87,7 +88,7 @@ def build(raw, root, output, *, allow_write=False):
     try:
         root, output = Path(root), Path(output)
         _local(root)
-        _regular(root / "NXBIN/run_journal.exe")
+        pinned = _runner_stamp(root)
         _local(output.parent)
         if not output.name or ":" in output.name or output.name.endswith((" ", ".")):
             raise ValueError("invalid output")
@@ -102,13 +103,16 @@ def build(raw, root, output, *, allow_write=False):
         request = output / "request.json"
         exclusive(request, raw)
         reply["error"] = "build_unconfirmed"
-        volume = launch(root, output, digest)
+        with pinned_runner(root, pinned):
+            volume = launch(root, output, digest)
         part = output / "model.prt"
         snapshot = _snapshot(part)
         reply["changes"].append("model.prt")
         reply["error"] = "reopen_unconfirmed"
         normalized = preview["plan"]
-        measured = reopen(root, part, shaft=True) if normalized["operation"] == "shaft" else reopen(root, part)
+        with pinned_runner(root, pinned):
+            measured = reopen(root, part, shaft=True) if normalized["operation"] == "shaft" else reopen(root, part)
+            _runner_stamp(root)
         if _snapshot(part) != snapshot or _snapshot(request)[-1] != digest:
             raise ValueError("changed while verifying")
         reply["error"] = "geometry_mismatch"

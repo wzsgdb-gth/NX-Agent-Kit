@@ -27,7 +27,8 @@ function Add-NxLocation([string]$Location, [string]$Origin) {
             $paths[$base] = [ordered]@{
                 root=$base; executable=$exe; product_version=$version.ProductVersion
                 file_version=$version.FileVersion
-                runner_present=[IO.File]::Exists([IO.Path]::Combine($base,'NXBIN','run_journal.exe'))
+                runner_present=([IO.File]::Exists([IO.Path]::Combine($base,'NXBIN','run_journal.exe')) -or
+                                [IO.File]::Exists([IO.Path]::Combine($base,'UGII','run_journal.exe')))
                 sources=@(); running_count=0; execution_verified=$false
             }
         }

@@ -91,7 +91,8 @@ def _describe(root, row):
             or type(runner) is not bool):
         raise ValueError()
     before = {p: _stamp(p) for p in _files(root)}
-    if exe not in before or runner != (root / "NXBIN/run_journal.exe" in before):
+    present = any(root / name / "run_journal.exe" in before for name in ("NXBIN", "UGII"))
+    if exe not in before or runner != present:
         raise ValueError()
     hashes = {}
     for path, stamp in before.items():

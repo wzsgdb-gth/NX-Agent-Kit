@@ -86,6 +86,27 @@ class Batch(unittest.TestCase):
         self.launch.assert_not_called()
         self.reopen.assert_not_called()
 
+    def test_ugii_only_batch(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+        self.check(self.execute(raw(requests(2))), "verified", ["verified", "verified"])
+
+    def test_new_preferred_runner_stops_batch(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+        record = batch.record
+
+        def switch(path, data):
+            record(path, data)
+            if path.name == "01-verified.json":
+                self.runner.parent.mkdir()
+                self.runner.write_bytes(b"not an executable")
+
+        with patch.object(batch, "record", side_effect=switch):
+            result = self.execute(raw(requests(2)))
+        self.check(result, "uncertain", ["verified", "not_started"])
+        self.assertEqual(result["error"], "batch_or_runner_changed")
+        self.assertFalse((self.output / "02-started.json").exists())
+        self.launch.assert_called_once()
+
     def test_single_and_maximum_batch_serial_order(self):
         for n in (1, 12):
             with self.subTest(n=n):

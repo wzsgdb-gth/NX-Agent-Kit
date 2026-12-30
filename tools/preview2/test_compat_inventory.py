@@ -58,6 +58,43 @@ class Inventory(unittest.TestCase):
         self.row.update(runner_present=False)
         self.assertFalse(inventory.scan([self.a])[0]["runner_present"])
 
+    def test_runner_locations_and_evidence(self):
+        first, = inventory.scan([self.a])
+        primary = self.a / "NXBIN/run_journal.exe"
+        legacy = self.a / "UGII/run_journal.exe"
+        legacy.parent.mkdir()
+        legacy.write_bytes(primary.read_bytes())
+        both, = inventory.scan([self.a])
+        self.assertIs(both["runner_present"], True)
+        self.assertNotEqual(first["fingerprint"], both["fingerprint"])
+        primary.unlink()
+        only, = inventory.scan([self.a])
+        self.assertIs(only["runner_present"], True)
+        self.assertNotEqual(first["fingerprint"], only["fingerprint"])
+        self.assertNotEqual(both["fingerprint"], only["fingerprint"])
+        legacy.write_bytes(b"change")
+        self.assertNotEqual(only, inventory.scan([self.a])[0])
+        self.row["runner_present"] = False
+        with self.assertRaises(ValueError):
+            inventory.scan([self.a])
+        self.row["runner_present"] = True
+        legacy.unlink()
+        with self.assertRaises(ValueError):
+            inventory.scan([self.a])
+
+    def test_runner_appears_during_scan(self):
+        legacy = self.a / "UGII/run_journal.exe"
+        legacy.parent.mkdir()
+        original = inventory._files
+
+        def files(root):
+            yield from original(root)
+            if not legacy.exists():
+                legacy.write_bytes(b"late")
+
+        with patch.object(inventory, "_files", files), self.assertRaises(ValueError):
+            inventory.scan([self.a])
+
     def test_reject_invalid_or_mismatched(self):
         for roots in (None, [Path("relative")], [self.b], [self.a, self.b], [self.base/"absent"]):
             with self.assertRaises(ValueError):

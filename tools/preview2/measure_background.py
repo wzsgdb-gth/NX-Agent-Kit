@@ -1,4 +1,6 @@
 """Inspect a trusted local PRT copy once in a separate NX session."""
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import math
@@ -8,6 +10,16 @@ import shutil
 import stat
 import subprocess
 import tempfile
+
+if __package__:
+    from . import runner_path
+else:
+    import runner_path
+
+
+# Each nested phase inherits the approved executable without changing the
+# public launch/reopen APIs or sharing state between simultaneous jobs.
+_PIN = ContextVar("nxak_runner_pin", default=None)
 
 
 def _local(path):
@@ -33,6 +45,27 @@ def _snapshot(path):
             or info.st_mtime_ns != after.st_mtime_ns):
         raise ValueError("part changed while reading")
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, digest
+
+
+def _runner_stamp(root):
+    path = runner_path.select(root)
+    current = path, _snapshot(path)
+    expected = _PIN.get()
+    if expected is not None and current != expected:
+        raise ValueError("runner changed")
+    return current
+
+
+@contextmanager
+def pinned_runner(root, expected=None):
+    current = _runner_stamp(root)
+    if expected is not None and current != expected:
+        raise ValueError("runner changed")
+    token = _PIN.set(current)
+    try:
+        yield current
+    finally:
+        _PIN.reset(token)
 
 
 def _unique(pairs):
@@ -121,10 +154,8 @@ def _measure(root, source, *, mode):
     _local(root)
     if source.suffix.casefold() != ".prt":
         raise ValueError("expected a PRT file")
-    exe = root / "NXBIN/run_journal.exe"
-    _local(exe)
-    if not exe.is_file():
-        raise ValueError("missing runner")
+    pinned = _runner_stamp(root)
+    exe, _ = pinned
     original = _snapshot(source)
     with tempfile.TemporaryDirectory(prefix="nxak-measure-") as tmp:
         folder = Path(tmp).resolve()
@@ -140,9 +171,13 @@ def _measure(root, source, *, mode):
         env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
                    NXAK_MEASURE_MODE=mode,
                    NXAK_MEASURE_DIGEST=original[-1], NXAK_LOAD_ENUM=load_enum(root))
+        if _runner_stamp(root) != pinned:
+            raise ValueError("runner changed before inspection")
         subprocess.run([str(exe), str(journal)], cwd=folder, env=env, check=True, timeout=120,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if _runner_stamp(root) != pinned:
+            raise ValueError("runner changed during inspection")
         if _snapshot(copy)[-1] != original[-1] or _snapshot(source) != original:
             raise ValueError("part changed during inspection")
         return _result(folder / "result.json", mode=mode)

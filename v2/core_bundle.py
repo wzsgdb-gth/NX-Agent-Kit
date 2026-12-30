@@ -40,7 +40,7 @@ FILES = tuple(sorted([
         PLAN.md shaft.json mixed.json flange.json flanges.json flange_inch.json
         shaft_spec.py check_part.py dispatch.py route_plan.py route_target.py front.py
         front_checks.py batch.py batch_audit.py batch_plan.py build.py build_journal.py
-        measure_background.py measure_journal.py engine_views.py flange_spec.py
+        runner_path.py measure_background.py measure_journal.py engine_views.py flange_spec.py
         flange_steps.py hole_check.py plan.py plan_receipt.py prepare.py
         bridge_probe.py compat_inventory.py cylinder_fixture.py
     """.split()),

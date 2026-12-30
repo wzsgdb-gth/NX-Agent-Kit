@@ -150,6 +150,18 @@ class Worker(TestCase):
                     asyncio.run(server.call_tool("nx_background_submit", request))
             self.assertEqual(launch.call_count, 3)
 
+    def test_worker_refuses_swapped_runner(self):
+        exe = bg.runner(self.root)
+        pin = bg.runner_binding(exe)
+        alternate = self.root / "UGII/run_journal.exe"
+        alternate.parent.mkdir()
+        exe.rename(alternate)
+        self.assertEqual(bg.runner(self.root), alternate)
+        with patch.object(bg.subprocess, "run") as launch:
+            bg.worker(self.root, self.key, s.digest(SHAFT), pin)
+            launch.assert_not_called()
+        self.assertEqual(bg.status(self.key)["stage"], "runner")
+
     def test_tamper(self):
         with patch.object(bg.subprocess, "run") as launch:
             bg.worker(self.root, self.key, s.digest(FLANGE))

@@ -8,14 +8,14 @@ import sys
 
 if __package__:
     from . import batch_plan, batch_audit, build, plan
-    from .measure_background import _local, _snapshot, _regular
+    from .measure_background import _local, _snapshot, _regular, _runner_stamp, pinned_runner
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import batch_plan
     import batch_audit
     import build
     import plan
-    from measure_background import _local, _snapshot, _regular
+    from measure_background import _local, _snapshot, _regular, _runner_stamp, pinned_runner
 
 
 def summary(raw):
@@ -50,8 +50,7 @@ def run(raw, root, output, *, allow_write=False):
     try:
         root, output = Path(root), Path(output)
         _local(root)
-        runner = root / "NXBIN/run_journal.exe"
-        pinned = _snapshot(runner)
+        pinned = _runner_stamp(root)
         _local(output.parent)
         if not output.name or ":" in output.name or output.name.endswith((" ", ".")):
             raise ValueError("invalid output")
@@ -69,7 +68,7 @@ def run(raw, root, output, *, allow_write=False):
         record(output / "start.json", result)
         for item, row in zip(requests, result["items"], strict=True):
             result["error"] = "batch_or_runner_changed"
-            if _snapshot(manifest)[-1] != result["batch_sha256"] or _snapshot(runner) != pinned:
+            if _snapshot(manifest)[-1] != result["batch_sha256"] or _runner_stamp(root) != pinned:
                 break
             if os.path.lexists(output / "STOP"):
                 result.update(status="stopped", error="stop_requested")
@@ -79,7 +78,8 @@ def run(raw, root, output, *, allow_write=False):
             active = row
             row["status"] = "uncertain"
             folder = output / row["folder"]
-            reply = build.build(item, root, folder, allow_write=True)
+            with pinned_runner(root, pinned):
+                reply = build.build(item, root, folder, allow_write=True)
             if reply.get("status") in ("uncertain", "rejected"):
                 row.update(status=reply["status"], error=reply.get("error"))
                 break
@@ -94,7 +94,7 @@ def run(raw, root, output, *, allow_write=False):
                 active = row
                 batch_audit.verify_item(folder, item, reply)
                 active = None
-            if _snapshot(manifest)[-1] == result["batch_sha256"] and _snapshot(runner) == pinned:
+            if _snapshot(manifest)[-1] == result["batch_sha256"] and _runner_stamp(root) == pinned:
                 result.update(status="verified", error=None)
     except Exception:
         # No transition to another job after an unconfirmed write or audit failure.

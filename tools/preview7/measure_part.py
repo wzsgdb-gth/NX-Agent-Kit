@@ -13,6 +13,7 @@ SHARED = HERE if (HERE / "measure_background.py").is_file() else HERE.parent / "
 sys.path.insert(0, str(SHARED))
 sys.path.insert(0, str(HERE if (HERE / "journal_env.py").is_file() else HERE.parents[1] / "src"))
 from journal_env import journal_environment
+import runner_path
 from measure_background import _local, _regular, _snapshot, _unique, load_enum
 
 if __package__:
@@ -39,10 +40,11 @@ def compare(report, legacy):
 
 def capture(root, part, *, baseline=False, fixture=None):
     _local(root)
-    exe = root / "NXBIN/run_journal.exe"
+    exe = runner_path.select(root)
     _local(exe)
     if not exe.is_file() or part.suffix.lower() != ".prt":
         raise ValueError("select an NX installation and PRT")
+    stamp = _snapshot(exe)
     identity = _snapshot(part)
     with tempfile.TemporaryDirectory(prefix="nxak-read-") as tmp:
         folder = Path(tmp).resolve()
@@ -64,13 +66,15 @@ def capture(root, part, *, baseline=False, fixture=None):
                    NXAK_COMPARE_V1="1" if baseline else "0")
         if baseline:
             env.setdefault("NXAK_V1_ROOT", str(HERE.parents[1]))
+        if runner_path.select(root) != exe or _snapshot(exe) != stamp:
+            raise ValueError("runner changed")
         subprocess.run([str(exe), str(folder / "read_solids.py")], cwd=folder, env=env,
                        check=True, timeout=120, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         path = folder / "result.json"
         if (_regular(path).st_size > 262144 or _snapshot(target)[-1] != identity[-1]
-                or _snapshot(part) != identity):
+                or _snapshot(part) != identity or runner_path.select(root) != exe or _snapshot(exe) != stamp):
             raise ValueError("part or result changed")
         data = json.loads(path.read_bytes(), object_pairs_hook=_unique)
         geometry = data.pop("geometry") if fixture is not None else None

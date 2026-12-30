@@ -287,7 +287,7 @@ PLUGIN_TESTS = (
     "mcp_format", "mcp_store", "mcp_worker", "mcp_job", "mcp_live", "grant_policy",
 )
 DISPATCH_TESTS = (
-    "shaft_spec", "shaft_build", "shaft_front", "verify_front", "check_part",
+    "shaft_spec", "shaft_build", "shaft_front", "verify_front", "runner_path", "compat_inventory", "check_part",
     "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
     "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
     "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
@@ -326,7 +326,7 @@ FILES = tuple(
                 "PLAN.md", "flange.json", "flanges.json", "flange_inch.json",
                 "dispatch.py", "route_plan.py", "route_target.py", "front.py", "front_checks.py",
                 "batch.py", "batch_audit.py", "batch_plan.py", "build.py", "build_journal.py",
-                "measure_background.py", "measure_journal.py", "engine_views.py", "flange_spec.py",
+                "runner_path.py", "measure_background.py", "measure_journal.py", "engine_views.py", "flange_spec.py",
                 "flange_steps.py", "hole_check.py", "plan.py", "plan_receipt.py", "prepare.py",
                 "cylinder_fixture.py",
             )),

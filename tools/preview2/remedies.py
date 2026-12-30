@@ -26,7 +26,7 @@ _FRONT = {
     "read_only_ready": "已核实工作件单位和实体数，仅限本次只读检查。",
 }
 _BACK = {
-    "check_runner_path": "后台执行器缺失或路径异常，请检查目标安装的 NXBIN/run_journal.exe。",
+    "check_runner_path": "后台执行器缺失或路径异常，请检查目标安装的 NXBIN 或 UGII 下的 run_journal.exe。",
     "not_run": "尚未启动后台检查。确认可占用许可后，可单独验证空会话。",
     "timeout": "后台检查超时，请核对进程和日志，不要自动重试。",
     "runner_error": "后台执行器异常退出，请检查本机日志，不要自动重试。",

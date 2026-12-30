@@ -32,15 +32,16 @@ if args.migration:
     names += ["reference_probe.py", "test_reference_probe.py"]
     names += ["test_migration.py", "legacy_roller.py", "test_legacy_roller.py"]
 files = {name: here / name for name in names}
-for name in ("background", "background_batch", "background_shapes", "background_journal",
+for name in ("nx_process", "background", "background_batch", "background_shapes", "background_journal",
              "box_journal", "task_journal", "solid_ops", "production"):
     files["v2/" + name + ".py"] = root / "v2" / (name + ".py")
 for case in ("serial", "stop", "profile"):
     path = "v2/examples/" + case + "-parts.json"
     files[path] = root / path
+files["tools/preview2/runner_path.py"] = here.parent / "preview2/runner_path.py"
 files["journal_env.py"] = root / "src/journal_env.py"
 files.update({name: here.parent / "preview2" / name
-              for name in ("measure_background.py", "measure_journal.py")})
+              for name in ("runner_path.py", "measure_background.py", "measure_journal.py")})
 files.update({name: root / name for name in ["v2/planning.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]})
 with zipfile.ZipFile(args.output, "x", zipfile.ZIP_DEFLATED) as archive:
     manifest = {}

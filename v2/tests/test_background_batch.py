@@ -66,6 +66,21 @@ class Batch(TestCase):
         self.assertFalse((self.home / ".nxak-v2").exists())
         self.launch.assert_not_called()
 
+    def test_preview_without_runner_is_never_executable(self):
+        bg.runner(self.root).unlink()
+        offline = batch.preview(self.path, self.root)
+        self.assertIsNone(offline["runner_binding"])
+        self.assertEqual(offline["items"][0]["expected_mm3"], 24000)
+        self.cli(self.path, "--root", self.root, "--approve", offline["fingerprint"], code=2)
+        self.launch.assert_not_called()
+        self.assertFalse(batch.location(offline["fingerprint"]).exists())
+
+    def test_runner_change_invalidates_batch(self):
+        bg.runner(self.root).write_bytes(b"changed")
+        self.cli(self.path, "--root", self.root, "--approve", self.key, code=2)
+        self.launch.assert_not_called()
+        self.assertFalse(batch.location(self.key).exists())
+
     def test_bound_approval(self):
         self.cli(self.path, "--approve", self.key, code=2)
         self.cli(self.path, "--root", self.home, "--approve", self.key, code=2)
@@ -95,6 +110,7 @@ class Batch(TestCase):
 
         def launch(cmd, **kwargs):
             self.assertEqual(cmd[1], "-E")
+            self.assertEqual(cmd[-3], bg.runner_binding(bg.runner(self.root)))
             task = cmd[-2]
             events.append(("spawn", task))
             request = bg.shapes.read_json(bg.folder(task) / "request.json")

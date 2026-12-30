@@ -1,6 +1,22 @@
 """Private child environment for a trusted NX installation. Never log its values."""
 import os
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/preview2"))
+try:
+    from runner_path import select as runner
+finally:
+    sys.path.pop(0)
+
+
+def runner_available(root):
+    try:
+        runner(root)
+        return True
+    except ValueError:
+        return False
+
 
 INHERIT = frozenset("""
 SYSTEMROOT WINDIR PATH PATHEXT COMSPEC SYSTEMDRIVE USERPROFILE HOMEDRIVE HOMEPATH

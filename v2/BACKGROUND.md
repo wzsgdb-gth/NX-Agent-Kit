@@ -4,7 +4,7 @@
 
 ## 运行步骤
 
-1. 按 [V2 说明](README.md) 安装外部 Python 依赖，运行 `adapt.py --root "D:\Siemens\NX1872" --background --verify --write nx1872.local.json`，替换安装路径，选择未使用的配置文件名。确认安装中有 NXBIN/run_journal.exe。--verify 只检查 MCP 握手。
+1. 按 [V2 说明](README.md) 安装外部 Python 依赖，运行 `adapt.py --root "D:\Siemens\NX1872" --background --verify --write nx1872.local.json`，替换安装路径，选择未使用的配置文件名。确认安装中有 NXBIN/run_journal.exe 或 UGII/run_journal.exe。--verify 只检查 MCP 握手。
 2. 在测试客户端加载生成的 background 服务。调用 nx_background_submit，每次只提交下表的一组参数。默认长方体仍可传 `{}`。所有长度单位均为 mm，槽夹角单位为度。
 3. 保留 task_id，按 `{"task_id":"替换为本次编号"}` 调用 nx_background_status。完成后以相同参数调用 nx_background_result。请先完成一个任务再提交下一个。
 4. completed 后从用户主目录下的 .nxak-v2 进入 relative_path，重新打开零件，核对实体数、尺寸、方向与 NX 实测体积。结果、回执和测试件留在用户电脑上，分享报告前移除个人路径及零件文件。

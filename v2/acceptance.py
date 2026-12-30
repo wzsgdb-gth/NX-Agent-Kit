@@ -14,6 +14,7 @@ from mcp.client.stdio import stdio_client
 
 import adapt
 import catalog
+import nx_process
 import channel
 import probe
 
@@ -72,7 +73,7 @@ async def inspect_docs(client, root, term):
     if env.isError or not isinstance(env.structuredContent, dict):
         return {"status": "environment_failed"}
     details = env.structuredContent
-    runner = (root / "NXBIN/run_journal.exe").is_file()
+    runner = nx_process.runner_available(root)
     if (
         details.get("installation") != str(root)
         or details.get("runner") is not runner

@@ -53,6 +53,13 @@ class Capture(TestCase):
         self.assertEqual(identity, capture.files._snapshot(self.source))
         self.assertFalse(self.folder.exists())
 
+    def test_ugii_runner(self):
+        alternate = self.root / "UGII/run_journal.exe"
+        alternate.parent.mkdir()
+        self.runner.rename(alternate)
+        self.runner = alternate
+        self.test_one_copy()
+
     def test_invalid_inputs(self):
         for root, part in [(Path("relative"), self.source), (self.root, Path("test.prt")),
                            (self.root, self.runner), (self.root, self.base / "missing.prt")]:

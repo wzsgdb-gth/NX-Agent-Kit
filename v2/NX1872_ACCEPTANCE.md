@@ -7,7 +7,7 @@
 ## 准备
 
 1. 只用本机可信的 NX 1872 安装和可丢弃的空白毫米测试件。先保存工作，关闭其他 NX 会话，确认没有遗留待执行任务。每项换新测试件，确保工作件和显示件一致。
-2. 按 [V2 说明](README.md) 创建独立虚拟环境。以下命令从 v2 目录执行，替换安装路径与输出文件名。--background 需要 NXBIN/run_journal.exe，缺失时去掉该选项，将后台项记为受阻。
+2. 按 [V2 说明](README.md) 创建独立虚拟环境。以下命令从 v2 目录执行，替换安装路径与输出文件名。--background 需要 NXBIN/run_journal.exe 或 UGII/run_journal.exe，缺失时去掉该选项，将后台项记为受阻。
 
 ~~~powershell
 $nx = 'D:\Siemens\NX1872'

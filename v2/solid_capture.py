@@ -11,6 +11,7 @@ TOOLS = HERE.parent / "tools"
 sys.path[:0] = [str(HERE), str(TOOLS / "preview2"), str(TOOLS / "preview7")]
 import measure_background as files
 import nx_process
+import runner_path
 import solid_values
 
 LIMIT = 262144
@@ -41,7 +42,7 @@ def capture(root: Path, part: Path) -> tuple[tuple, dict]:
         files._local(root)
         if not root.is_dir() or part.suffix.lower() != ".prt":
             raise ValueError("expected a local installation and PRT")
-        runner = root / "NXBIN/run_journal.exe"
+        runner = runner_path.select(root)
         executable = files._snapshot(runner)
         identity = files._snapshot(part)
         with tempfile.TemporaryDirectory(prefix="nxak-solid-") as tmp:
@@ -56,7 +57,8 @@ def capture(root: Path, part: Path) -> tuple[tuple, dict]:
                 _copy(script, folder / script.name)
             env = nx_process.environment(root, folder)
             env.update(NXAK_LOAD_ENUM=files.load_enum(root), NXAK_PRT_HASH=identity[-1])
-            if files._snapshot(runner) != executable or files._snapshot(part) != identity:
+            if (runner_path.select(root) != runner or files._snapshot(runner) != executable
+                    or files._snapshot(part) != identity):
                 raise ValueError("inputs changed before launch")
             subprocess.run(
                 [str(runner), str(folder / "solid_journal.py")], cwd=folder, env=env,
@@ -64,7 +66,8 @@ def capture(root: Path, part: Path) -> tuple[tuple, dict]:
                 stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
             report = _report(folder / "result.json")
-            if (files._snapshot(runner) != executable or files._snapshot(source) != copied
+            if (runner_path.select(root) != runner or files._snapshot(runner) != executable
+                    or files._snapshot(source) != copied
                     or files._snapshot(part) != identity):
                 raise ValueError("inputs changed during capture")
             return identity, report

@@ -70,8 +70,14 @@ def preview(path, root=None):
         if root
         else None
     )
+    # The desktop manager also previews plans on installations without a runner.
+    try:
+        pin = background.runner_binding(background.runner(root)) if root else None
+    except (ValueError, OSError):
+        pin = None
     payload = {
-        "version": 1,
+        "version": 2,
+        "runner_binding": pin,
         "installation": binding,
         "jobs": [entry["request"] for entry in entries],
     }
@@ -82,6 +88,7 @@ def preview(path, root=None):
         "fingerprint": hashlib.sha256(encoded).hexdigest(),
         "installation": binding,
         "items": entries,
+        "runner_binding": pin,
     }
 
 
@@ -119,11 +126,11 @@ def status(key, stop=False):
     return dict(info, stop_requested=(folder / "stop").exists())
 
 
-def submit(root, request):
+def submit(root, request, *, expected_runner=None):
     from mcp.server.fastmcp import FastMCP
 
     menu = FastMCP("background_batch")
-    background.register(menu, root)
+    background.register(menu, root, expected_runner=expected_runner)
     reply = asyncio.run(menu.call_tool("nx_background_submit", request))[1]
     key = reply["task_id"]
     if reply["state"] != "queued" or not re.fullmatch("[0-9a-f]{32}", key):
@@ -171,7 +178,7 @@ def execute(path, root, approved, *, verify_completed=None):
         raise ValueError("use an absolute NX installation path")
     root = root.resolve(strict=True)
     plan = preview(path, root)
-    if approved != plan["fingerprint"]:
+    if not plan["runner_binding"] or approved != plan["fingerprint"]:
         raise ValueError("review the current plan first")
     background.runner(root)
     if sys.platform != "win32":
@@ -194,7 +201,7 @@ def execute(path, root, approved, *, verify_completed=None):
         record["state"] = "submitting"
         save(folder, record)
         try:
-            key = submit(root, item["request"])
+            key = submit(root, item["request"], expected_runner=plan["runner_binding"])
             job.update(task_id=key, state="waiting")
             record["state"] = "waiting"
             save(folder, record)

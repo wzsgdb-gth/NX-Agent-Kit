@@ -48,6 +48,15 @@ class Local(TestCase):
                 Path(m.__file__).read_text(encoding="utf8"), feature_version=(3, 7)
             )
 
+    def test_ugii_runner(self):
+        alternate = self.root / "UGII/run_journal.exe"
+        alternate.parent.mkdir()
+        self.runner.rename(alternate)
+        self.assertEqual(adapt.discover(env=self.env), [self.root])
+        self.assertTrue(adapt.describe(self.root)["runner"])
+        self.assertEqual(bg.runner(self.root), alternate)
+        self.assertTrue(adapt.config(self.root, background=True))
+
     def test_discovery(self):
         with patch.dict(os.environ, self.env, clear=True):
             self.assertEqual(adapt.discover(), [self.root])

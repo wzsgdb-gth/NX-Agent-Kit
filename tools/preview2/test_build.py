@@ -38,6 +38,7 @@ class Build(unittest.TestCase):
                              volume_mm3=self.volume, face_count=8, cylinders=fixture.cylinders())
         self.enterContext(patch("subprocess.run", side_effect=AssertionError("must stay offline")))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("must stay offline")))
+        self.real_launch = build.launch
         self.launch = self.enterContext(patch.object(build, "launch", side_effect=self.generate))
         self.reopen = self.enterContext(patch.object(build, "reopen", return_value=self.geometry.copy()))
 
@@ -65,6 +66,64 @@ class Build(unittest.TestCase):
 
     def execute(self):
         return build.build(self.raw, self.root, self.output, allow_write=True)
+
+    def test_ugii_launch_and_reopen(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+        def fake(args, *, cwd, env, **kwargs):
+            self.assertEqual(args[0], str(self.root / "UGII/run_journal.exe"))
+            volume = self.generate(self.root, cwd, env["NXAK_BUILD_DIGEST"])
+            (cwd / "saved.json").write_text(json.dumps(dict(
+                digest=env["NXAK_BUILD_DIGEST"], volume_mm3=volume)))
+
+        self.launch.side_effect = self.real_launch
+        with patch.object(subprocess, "run", side_effect=fake) as run:
+            self.check(self.execute(), "verified")
+            run.assert_called_once()
+        self.reopen.assert_called_once()
+
+    def test_parent_pin_blocks_reselection_then_unwinds(self):
+        with build.pinned_runner(self.root):
+            self.runner.write_bytes(b"changed")
+            self.check(self.execute(), "rejected")
+            self.launch.assert_not_called()
+        self.check(self.execute(), "verified")
+
+    def test_runner_changed_before_launch(self):
+        original = build.exclusive
+
+        def stage(path, data):
+            original(path, data)
+            if path.name == "request.json":
+                self.runner.write_bytes(b"replacement")
+
+        with patch.object(build, "exclusive", side_effect=stage):
+            self.check(self.execute(), "uncertain")
+        self.launch.assert_not_called()
+        self.reopen.assert_not_called()
+
+    def test_switch_between_launch_and_reopen(self):
+        (self.root / "NXBIN").rename(self.root / "UGII")
+
+        def switch(*args):
+            volume = self.generate(*args)
+            self.runner.parent.mkdir()
+            self.runner.write_bytes(b"fixture only")
+            return volume
+
+        self.launch.side_effect = switch
+        self.check(self.execute(), "uncertain")
+        self.launch.assert_called_once()
+        self.reopen.assert_not_called()
+
+    def test_runner_changed_during_reopen(self):
+        def change(root, source):
+            self.runner.write_bytes(b"replacement")
+            return self.geometry.copy()
+
+        self.reopen.side_effect = change
+        self.check(self.execute(), "uncertain")
+        self.launch.assert_called_once()
+        self.reopen.assert_called_once()
 
     def test_verified_once(self):
         result = self.execute()

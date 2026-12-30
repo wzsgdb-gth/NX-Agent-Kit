@@ -46,7 +46,7 @@ class Copy(unittest.TestCase):
         self.root = Path(tmp.name).resolve()
         runner = self.root / "NXBIN/run_journal.exe"
         runner.parent.mkdir()
-        runner.touch()
+        runner.write_bytes(b"simulated runner")
         self.source = self.root / "中文 零件.prt"
         self.source.write_bytes(b"input")
         self.enterContext(patch.object(bg,"load_enum",return_value="1,0,2,3,4"))

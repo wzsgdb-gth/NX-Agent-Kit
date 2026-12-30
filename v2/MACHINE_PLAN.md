@@ -1,4 +1,4 @@
-# 07.28 本机 Agent 适配前台预览与后台建模
+# 07.30 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -94,6 +94,12 @@ $receipt.observation
 
 释放时核对唯一登记和两次空件状态，只发一次请求。先等原登记消失，再通过新连接确认原登记失效，最后复查进程、缓存和空登记。失败后禁止自动重发。此操作不会关闭测试件、保存文件或退出 NX。
 
+### 后台执行器选择
+
+07.30 在每个选定安装根目录内优先选择 NXBIN/run_journal.exe。仅当文件或目录确实不存在时选择 UGII/run_journal.exe。两处都缺失、路径异常或执行失败时停止，禁止改用另一安装或重发任务。发现文件仅表示有候选，不能证明许可、内置 Python 或建模接口可用。
+
+agent_local.py background 返回 runner 绝对路径。核对所选安装、执行器、计划和新输出目录后再单独批准。自研建模入口将执行器相对路径和文件摘要绑定到审批，在单件、批次和重开测量时复查。更新安装或更换执行器后需要重新准备。旧包生成的后台审批记录请保留原包复核。UGII 目录支持已通过模拟测试，实际适用性仍需在对应版本验证。
+
 ### 后台
 
 ~~~powershell
@@ -101,6 +107,7 @@ $out = Join-Path $HOME ('nxak-' + [guid]::NewGuid().ToString('N'))
 $job = python -I -S -B agent_local.py background --source ..\tools\preview2\mixed.json --output $out | ConvertFrom-Json
 if ($LASTEXITCODE -or $job.status -ne 'prepared') { throw $job.next_action }
 $job.artifact.plan | ConvertTo-Json -Depth 10
+$job.runner
 $job.estimates_mm3
 ~~~
 

@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parent / "tools/preview2")]
 import binding_repair as repair
 import compat_inventory
+import runner_path
 
 
 
@@ -47,7 +48,7 @@ def validate(raw, root):
 
 
 def collect(root):
-    exe = root / "NXBIN/run_journal.exe"
+    exe = runner_path.select(root)
     if not exe.is_file() or exe.resolve(strict=True) != exe:
         raise ValueError("missing_runner")
     with tempfile.TemporaryDirectory(prefix="nxak-signature-") as tmp:

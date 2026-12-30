@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bridge_probe as probe
+import runner_path
 from remedies import instructions
 
 
@@ -36,7 +37,11 @@ def documentation(root):
 
 def diagnose(row, pid, conflict=None):
     root = Path(row["root"])
-    runner = (root / "NXBIN/run_journal.exe").is_file()
+    try:
+        runner_path.select(root)
+        runner = True
+    except ValueError:
+        runner = False
     background = {"runner_present": runner, "license": "unverified", "execution": "not_run",
                   "next_action": "verify_background_separately" if runner else "check_runner_path"}
     try:
@@ -52,8 +57,9 @@ def diagnose(row, pid, conflict=None):
 
 def background_probe(root):
     """One explicit, independent NXOpen session test. No parts opened or saved."""
-    exe = root / "NXBIN/run_journal.exe"
-    if not exe.is_file() or exe.resolve() != exe.absolute():
+    try:
+        exe = runner_path.select(root)
+    except ValueError:
         return {"next_action": "check_runner_path"}
     env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep)
     try:

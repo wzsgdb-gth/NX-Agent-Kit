@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import background_shapes as shapes
+import nx_process
 
 
 def folder(key):
@@ -28,10 +29,19 @@ def runner(root):
     if not root:
         raise ValueError("configure a trusted --root first")
     root = Path(root).resolve()
-    exe = root / "NXBIN" / "run_journal.exe"
-    if not exe.is_file() or exe.resolve() != exe:
-        raise ValueError("missing journal runner")
-    return exe
+    return nx_process.runner(root)
+
+
+def runner_binding(exe):
+    # The same executable bytes in the other layout are a different target.
+    before = exe.stat()
+    with exe.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = exe.stat()
+    if (not os.path.samestat(before, after) or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns or runner(exe.parent.parent) != exe):
+        raise ValueError("journal runner changed")
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(exe))) + digest.encode()).hexdigest()
 
 
 def artifact(path, filename):
@@ -110,7 +120,7 @@ def write(path, state, **kwargs):
     tmp.replace(path / "status.json")
 
 
-def worker(root, key, expected_digest=None):
+def worker(root, key, expected_digest=None, expected_runner=None):
     path = folder(key)
     with (path / "started").open("x"):
         pass
@@ -132,6 +142,8 @@ def worker(root, key, expected_digest=None):
             "UGII_ROOT_DIR": str(exe.parent.parent / "UGII") + os.sep,
         }
         stage = "runner"
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
         subprocess.run(
             [str(exe), str(job)],
             cwd=path,
@@ -142,6 +154,8 @@ def worker(root, key, expected_digest=None):
             timeout=600,
             check=True,
         )
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
         stage = "receipt"
         data = shapes.read_json(path / "request.json")
         if expected_digest is not None and shapes.digest(data) != expected_digest:
@@ -176,7 +190,7 @@ def worker(root, key, expected_digest=None):
         write(path, "completed", artifact_sha256=digest, **details)
 
 
-def register(server, root):
+def register(server, root, *, expected_runner=None):
     from pydantic import StrictFloat, StrictInt
 
     @server.tool()
@@ -215,7 +229,9 @@ def register(server, root):
             request = {"shape": shape, "params": params}
         shapes.recipe(request)
         digest = shapes.digest(request)
-        runner(root)
+        runner_pin = runner_binding(runner(root))
+        if expected_runner is not None and runner_pin != expected_runner:
+            raise ValueError("journal runner changed")
         if sys.platform != "win32":
             raise RuntimeError("Windows runner required")
         key = secrets.token_hex(16)
@@ -232,6 +248,7 @@ def register(server, root):
                     "-B",
                     str(Path(__file__).resolve()),
                     str(Path(root).resolve()),
+                    runner_pin,
                     key,
                     digest,
                 ],
@@ -320,4 +337,4 @@ def register(server, root):
 
 
 if __name__ == "__main__":
-    worker(sys.argv[1], sys.argv[2], sys.argv[3])
+    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2])

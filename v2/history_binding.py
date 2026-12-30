@@ -16,7 +16,7 @@ _BOUND = (
     *("tools/preview2/" + name + ".py" for name in (
         "dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec",
         "shaft_spec", "flange_steps", "hole_check", "engine_views", "measure_background",
-        "compat_inventory", "bridge_probe", "batch_plan", "build", "batch", "batch_audit",
+        "compat_inventory", "bridge_probe", "batch_plan", "runner_path", "build", "batch", "batch_audit",
         "build_journal", "measure_journal",
     )),
 )

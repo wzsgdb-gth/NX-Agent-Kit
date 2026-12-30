@@ -2,6 +2,7 @@
 
 import re
 import sqlite3
+import nx_process
 from pathlib import Path
 from xml.parsers import expat
 
@@ -64,7 +65,7 @@ class Catalog:
     def environment(self):
         return {
             "installation": str(self.root),
-            "runner": (self.root / "NXBIN/run_journal.exe").is_file(),
+            "runner": nx_process.runner_available(self.root),
             "index_exists": self.db.is_file(),
             "source_scope": "documentation only",
         }
