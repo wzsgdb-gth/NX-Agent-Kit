@@ -7,6 +7,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import uuid
 
 HERE = Path(__file__).resolve().parent
 BASE = HERE if (HERE / "v2").is_dir() else HERE.parents[1]
@@ -70,7 +71,9 @@ def managed(root):
     return [complete[0] / n for n in names]
 
 
-def inputs(row, *, measure=False):
+def inputs(row, *, measure=False, stamped=False):
+    if stamped and measure:
+        raise ValueError("stamp_requires_read_only")
     refs = managed(Path(row["root"]))
     csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not csc.is_file():
@@ -90,14 +93,23 @@ def snapshot(files):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def build(row, parent, *, measure=False):
-    files = inputs(row, measure=measure)
+def build(row, parent, *, measure=False, stamped=False):
+    files = inputs(row, measure=measure, stamped=stamped)
     identity = snapshot(files)
     _, compiler, nx, utilities, *optional, bridge, entry = files
     flags = ["/define:NXAK_MEASURE", "/reference:" + str(optional[0])] if measure else []
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="ro-" + identity[:8] + "-", dir=parent))
     dll = folder / ("NxakMeasure.dll" if measure else "NxakReadOnly.dll")
+    if stamped:
+        build_id = uuid.uuid4().hex
+        dll = folder / ("NxakReadOnly_" + build_id + ".dll")
+        stamp = folder / "BuildStamp.cs"
+        source = ('internal static class NxakBuildStamp { internal const string Id = "'
+                  + build_id + '"; }').encode("ascii")
+        with stamp.open("xb") as stream:
+            stream.write(source)
+        flags.extend(["/define:NXAK_STAMP", str(stamp)])
     proc = subprocess.run([str(compiler), "/nologo", "/noconfig", "/platform:x64", "/target:library",
                            "/out:" + str(dll), "/reference:System.dll", "/reference:System.Core.dll",
                            "/reference:System.Windows.Forms.dll", "/reference:" + str(nx),
@@ -106,10 +118,12 @@ def build(row, parent, *, measure=False):
     if proc.returncode or not dll.is_file():
         (folder / "compile.log").write_bytes(proc.stdout + proc.stderr)
         return {"next_action": "review_compile_error", "log": str(folder / "compile.log")}
-    if snapshot(files) != identity:
+    if snapshot(files) != identity or (stamped and stamp.read_bytes() != source):
         raise ValueError("inputs_changed_rebuild")
     record = {"measure": measure, "root": row["root"], "version": row["product_version"], "inputs": identity,
               "dll_sha256": digest(dll)}
+    if stamped:
+        record["build_id"] = build_id
     (folder / "build.json").write_text(json.dumps(record, indent=2), encoding="utf8")
     return {"next_action": "load_in_matching_nx_and_confirm", "dll": str(dll), **record}
 

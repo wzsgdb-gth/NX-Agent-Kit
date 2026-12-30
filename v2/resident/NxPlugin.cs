@@ -72,7 +72,11 @@ public class NxakReadOnly
             }
             int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
             return "{\"connected\":true,\"work_part\":" + (part == null ? "false" : "true")
-                + ",\"units\":" + unit + ",\"work_part_tag\":" + tag + ",\"session_pid\":" + pid + "}";
+                + ",\"units\":" + unit + ",\"work_part_tag\":" + tag + ",\"session_pid\":" + pid
+#if NXAK_STAMP
+                + ",\"bridge_build\":\"" + NxakBuildStamp.Id + "\""
+#endif
+                + "}";
         }
         if (part == null) return "{\"connected\":true,\"work_part\":false}";
         int bodies = 0, features = 0;

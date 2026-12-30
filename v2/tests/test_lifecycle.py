@@ -68,6 +68,66 @@ class Lifecycle(TestCase):
         for private in (str(self.root), self.path.stem[5:], "a"*64, str(self.pid), "2345"):
             self.assertNotIn(private, str(result))
 
+    def test_optional_build(self):
+        build = "de01" * 8
+        with self.assertRaises(ValueError):
+            life.check(self.root, self.pid, "release", build_id=build)
+        self.status.update(bridge_build=build)
+        self.assertTrue(life.check(self.root, self.pid)["work_part"])
+        result = life.check(self.root, self.pid, build_id=build)
+        self.assertTrue(result["ok"])
+        self.assertNotIn(build, str(result))
+        with self.assertRaises(ValueError):
+            life.check(self.root, self.pid, "release", build_id="b" * 32)
+        self.assertNotIn("nx_release", self.calls)
+
+    def test_invalid_build(self):
+        for value in ("", "a"*31, "a"*33, "A"*32, "z"*32, 1, False):
+            with self.assertRaises(ValueError):
+                life.check(self.root, self.pid, "release", build_id=value)
+        self.assertEqual(self.calls, [])
+        for value in (None, "A"*32, "a"*30, 42):
+            self.status.update(bridge_build=value)
+            with self.assertRaises(ValueError):
+                life.check(self.root, self.pid, "release")
+        self.assertNotIn("nx_release", self.calls)
+
+    def test_build_must_stay_stable(self):
+        def change(data, method):
+            reply = self.exchange(data, method)
+            self.status["bridge_build"] = "f" * 32
+            return reply
+
+        with patch.object(life.session, "exchange", side_effect=change), self.assertRaises(ValueError):
+            life.check(self.root, self.pid, "release")
+        self.assertNotIn("nx_release", self.calls)
+
+    def test_no_work_part(self):
+        build = "a"*32
+        self.status.update(work_part=False, work_part_tag=None, units=None, bridge_build=build)
+        for action in ("check", "release", "expiry"):
+            self.calls.clear()
+            self.publish("a", self.pid)
+            result = life.check(self.root, self.pid, action, build_id=build)
+            self.assertIs(result["work_part"], False)
+            for key in ("units", "body_count", "feature_count"):
+                self.assertIsNone(result[key])
+            expected = ["nx_status"] * (3 if action == "expiry" else 2)
+            if action == "release":
+                expected.append("nx_release")
+            self.assertEqual(self.calls, expected)
+            if action != "check":
+                self.assertTrue(result["new_request_rejected"])
+
+    def test_inconsistent_no_work_part(self):
+        self.status.update(work_part=False, work_part_tag=None, units=None, bridge_build="a"*32)
+        for bad in (dict(units="mm"), dict(work_part_tag="1"), dict(work_part=0),
+                    dict(writer="p9-v2")):
+            with patch.dict(self.status, bad), self.assertRaises(ValueError):
+                life.check(self.root, self.pid, "release", build_id="a"*32)
+        self.assertNotIn("nx_release", self.calls)
+        self.assertNotIn("nx_part_info", self.calls)
+
     def test_release(self):
         result = life.check(self.root, self.pid, "release")
         self.assertTrue(result["endpoint_removed"] and result["new_request_rejected"])

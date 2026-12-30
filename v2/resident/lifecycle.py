@@ -25,20 +25,32 @@ def _select(root, pid):
     return matches[0]["profile"]
 
 
-def _read(client, pid):
+def _valid_build(value):
+    return type(value) is str and re.fullmatch("[0-9a-f]{32}", value) is not None
+
+
+def _read(client, pid, *, build_id=None):
     status = client.ask("nx_status")["result"]
     # P9 writers also publish protocol 2 endpoints. Never release a writer.
-    _require(set(status) == {"connected", "work_part", "work_part_tag", "units", "session_pid"})
-    _require(status["connected"] is True and status["work_part"] is True
+    fields = {"connected", "work_part", "work_part_tag", "units", "session_pid"}
+    actual = status.get("bridge_build")
+    if "bridge_build" in status:
+        _require(_valid_build(actual))
+        fields.add("bridge_build")
+    _require(set(status) == fields and (build_id is None or actual == build_id))
+    _require(status["connected"] is True and type(status["work_part"]) is bool
              and type(status["session_pid"]) is int and status["session_pid"] == pid)
     tag = status["work_part_tag"]
+    if not status["work_part"]:
+        _require(tag is None and status["units"] is None)
+        return None, None, None, None, actual
     _require(isinstance(tag, str) and re.fullmatch("[1-9][0-9]*", tag))
     _require(status["units"] in ("mm", "in", None))
     part = client.ask("nx_part_info")["result"]
     _require(part["connected"] is True and part["work_part"] is True and part["work_part_tag"] == tag)
     counts = part["body_count"], part["feature_count"]
     _require(all(type(n) is int and 0 <= n <= 10000 for n in counts))
-    return tag, status["units"], *counts
+    return tag, status["units"], *counts, actual
 
 
 def _removed(root, client):
@@ -59,9 +71,10 @@ def _age(path):
     return time.time() - created
 
 
-def check(root: Path, pid: int, action: str = "check") -> dict:
-    """Require one current read-only bridge with a work part, including an empty part."""
+def check(root: Path, pid: int, action: str = "check", *, build_id: str | None = None) -> dict:
+    """Require one consistent read-only bridge, optionally pinned to an exact build."""
     try:
+        _require(build_id is None or _valid_build(build_id))
         _require(action in ("check", "release", "expiry") and type(pid) is int and pid > 0)
         _require(root.is_absolute() and not root.drive.startswith("\\")
                  and root.resolve(strict=True) == root and root.is_dir())
@@ -70,10 +83,11 @@ def check(root: Path, pid: int, action: str = "check") -> dict:
         path = session.channel.state_path(profile)
         client.pinned = session.endpoint(profile, client.expected)
         _require(client.pinned.get("protocol") == 2 and client.pinned.get("pid") == pid)
-        first = _read(client, pid)
-        _require(_read(client, pid) == first and _select(root, pid) == profile)
+        first = _read(client, pid, build_id=build_id)
+        _require(_read(client, pid, build_id=build_id) == first and _select(root, pid) == profile)
         result = {"ok": True, "action": action, "pid_matched": True, "consistent_reads": 2,
-                  "units": first[1], "body_count": first[2], "feature_count": first[3]}
+                  "work_part": first[0] is not None, "units": first[1],
+                   "body_count": first[2], "feature_count": first[3]}
         if action == "check":
             return result
         if action == "release":
@@ -89,7 +103,7 @@ def check(root: Path, pid: int, action: str = "check") -> dict:
             _require(0 <= age < 875)
             start = time.monotonic() - age
             time.sleep(max(0, start + 875 - time.monotonic()))
-            _require(_select(root, pid) == profile and _read(client, pid) == first)
+            _require(_select(root, pid) == profile and _read(client, pid, build_id=build_id) == first)
             before = time.monotonic() - start
             _require(874 <= before < 900)
             time.sleep(max(0, start + 904 - time.monotonic()))
@@ -112,10 +126,11 @@ def main(argv=None):
     parser = _Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--build-id")
     parser.add_argument("--action", choices=("check", "release", "expiry"), required=True)
     try:
         args = parser.parse_args(argv)
-        result = check(args.root, args.pid, args.action)
+        result = check(args.root, args.pid, args.action, build_id=args.build_id)
     except (ValueError, KeyboardInterrupt):
         print(json.dumps({"ok": False, "error": "resident_lifecycle_unverified"}))
         return 2
