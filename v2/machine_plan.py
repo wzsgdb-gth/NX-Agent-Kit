@@ -59,10 +59,29 @@ def describe(rows):
                 installations=installations)
 
 
-def inspect_machine(roots):
+def inspect_machine(roots, *, approval=None, output=None):
+    if (approval is None) != (output is None):
+        raise ValueError("incomplete_evidence_request")
+    if approval is not None and (
+        type(approval) is not str or not _DIGEST.fullmatch(approval)
+        or not isinstance(output, Path) or not output.is_absolute()
+    ):
+        raise ValueError("invalid_evidence_request")
     first = describe(compat_inventory.scan(roots))
+    if approval is not None:
+        if first["selection"] != "unique":
+            raise ValueError("choose_one_installation")
+        import background_ready
+
+        item = first["installations"][0]
+        row = {key: item[key] for key in ("root", "version", "fingerprint", "runner_present")}
+        evidence = background_ready.review(row, output, approval)
+        if type(evidence) is not dict:
+            raise ValueError("invalid_history")
     if describe(compat_inventory.scan(roots)) != first:
         raise ValueError("inventory_changed")
+    if approval is not None:
+        first["installations"][0]["background"]["evidence"] = evidence
     return first
 
 
@@ -70,14 +89,21 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     cli.add_argument("--root", action="append", type=Path, default=[],
                      help="Absolute local NX directory. Repeat to compare, omit for discovery.")
+    cli.add_argument("--approval", help="Historical background approval ID, paired with --output.")
+    cli.add_argument("--output", type=Path, help="Absolute directory of the existing background job.")
     args = cli.parse_args()
     try:
-        report = inspect_machine(args.root)
-    except (ValueError, TypeError, RuntimeError, OSError):
+        report = inspect_machine(args.root, approval=args.approval, output=args.output)
+        text = json.dumps(report, allow_nan=False, indent=2)
+    except (ValueError, TypeError, RuntimeError, OSError, ImportError, KeyError, OverflowError):
         print(json.dumps(dict(protocol=PROTOCOL, status="rejected", error="check_or_rescan_inventory",
                               static_only=True, execution_authorized=False)))
         return 2
-    print(json.dumps(report, allow_nan=False, indent=2))
+    print(text)
+    if args.approval is not None:
+        evidence = report["installations"][0]["background"]["evidence"]
+        if evidence.get("status") != "historical_verified":
+            return 2
     return 0
 
 

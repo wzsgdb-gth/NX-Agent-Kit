@@ -11,7 +11,7 @@ $plan.installations | ConvertTo-Json -Depth 5
 
 自动识别本机安装，连续两次检查一致后输出。可重复加 --root 指定绝对路径。当 selection 为 ambiguous 时，确认目标后仅传该安装的 --root 重新扫描。missing 或 rejected 时先检查安装路径。扫描不启动 NX，不读许可证内容，不验证实际许可或写入权限。
 
-- 后台 runner_present 表示找到了 run_journal.exe。按 [建模入口](MODEL.md)先离线 plan，再对指定安装和新输出目录核对 create 的执行请求。预览桥不可用时仍能检查后台条件。
+- 后台 runner_present 表示找到了 run_journal.exe。用[后台验收](BACKGROUND_READY.md)复核已有任务或进行隔离实测。按 [建模入口](MODEL.md)先离线 plan，再对指定安装和新输出目录核对 create 的执行请求。预览桥不可用时仍能检查后台条件。
 - 前台 inputs_identified 表示可核对编译输入。inputs_unavailable 时检查 Windows .NET Framework x64 编译器、NXBIN/managed 中的 NXOpen、NXOpen.Utilities 和 NXOpen.UF 程序集，以及发行包完整性。只读查询另见[只读桥](BRIDGE_CHECK.md)。
 
 ## 第二步，按当前安装生成或复用预览 DLL
