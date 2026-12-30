@@ -18,7 +18,7 @@ public class NxakReadOnly
     {
         if (bridge != null && !bridge.Closed) { Stop(); return; }
         Stop();
-        if (MessageBox.Show("Allow local NXAK read-only status and part counts for 15 minutes?",
+        if (MessageBox.Show("Allow local NXAK read-only status, units and part counts for 15 minutes?",
             "NXAK", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         try
@@ -55,16 +55,27 @@ public class NxakReadOnly
         {
             string tag = part == null ? "null" : "\"" + Convert.ToUInt64(part.Tag)
                 .ToString(System.Globalization.CultureInfo.InvariantCulture) + "\"";
+            string unit = "null";
+            if (part != null)
+            {
+                try
+                {
+                    if (part.PartUnits == BasePart.Units.Millimeters) unit = "\"mm\"";
+                    else if (part.PartUnits == BasePart.Units.Inches) unit = "\"in\"";
+                }
+                catch (NXException) { /* Report unavailable units without guessing. */ }
+            }
             int pid = System.Diagnostics.Process.GetCurrentProcess().Id;
             return "{\"connected\":true,\"work_part\":" + (part == null ? "false" : "true")
-                + ",\"work_part_tag\":" + tag + ",\"session_pid\":" + pid + "}";
+                + ",\"units\":" + unit + ",\"work_part_tag\":" + tag + ",\"session_pid\":" + pid + "}";
         }
         if (part == null) return "{\"connected\":true,\"work_part\":false}";
         int bodies = 0, features = 0;
         foreach (var body in part.Bodies) if (++bodies > 10000) throw new InvalidOperationException();
         foreach (var feature in part.Features) if (++features > 10000) throw new InvalidOperationException();
         return "{\"connected\":true,\"work_part\":true,\"body_count\":" + bodies
-            + ",\"feature_count\":" + features + "}";
+            + ",\"work_part_tag\":\"" + Convert.ToUInt64(part.Tag).ToString(System.Globalization.CultureInfo.InvariantCulture)
+            + "\",\"feature_count\":" + features + "}";
     }
 
     private static void Stop()

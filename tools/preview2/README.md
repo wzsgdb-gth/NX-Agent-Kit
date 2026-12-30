@@ -1,4 +1,27 @@
-# NXAK 02 · 目标电脑 Agent 的实时桥适配
+# NXAK 02.1 · 前后台综合诊断
+
+在 Windows 解压包根目录使用外部 Python 3.12。无需安装 pip 依赖。运行下面第一行查看中文摘要，第二行供本机 Agent 读取。默认只读，不加载 DLL、不启动后台 NX、不改动配置。
+
+~~~powershell
+py -3.12 -I -S -B diagnose.py
+py -3.12 -I -S -B diagnose.py --json
+~~~
+
+可给出 --root 指定安装根目录。自动选择有歧义时停止，明确指定另一套安装只检查该目录，不读取不匹配的前台会话。文档 documented 表示找到 XML 成员。只有 foreground 中对应字段为 verified 才表示读到了运行时结果。前台检查以两次心跳核对中间的实体计数和零件标识。旧桥缺少计数身份信息时仅报告 called_without_identity，不能推断单位或实体数。请在新 NX 会话按下文构建、核对并授权新版 DLL。没有授权记录时无法区分未加载、到期或撤销。
+
+## 可选的独立后台验收
+
+确认允许使用该安装且可以短时占用许可后再运行。仅使用可信的本机安装绝对路径。下面的目录是示例。
+
+~~~powershell
+py -3.12 -I -S -B diagnose.py --root "D:\Siemens\NX1872" --probe-background --json
+~~~
+
+该命令启动一次 run_journal.exe，执行固定的空会话检查，不打开或保存零件。session_only 表示本次空会话实测可用，未检查具体建模模块的授权。超时、异常或没有有效回执时人工核对进程与日志，不自动重跑。无论哪种模式，报告都不授予写入权限。默认退出码 0 表示生成报告，前后台状态分开看。可选后台验收还要求空会话成功，否则返回 2。
+
+2026-12-30 NX 1872.1500 实测旧桥连接、独立 NX 进程调用新版 DLL 读取毫米及英寸空件、后台空会话及内置 Python 3.7.1。新版 DLL 在交互式 NX 的端到端复验待做。未验证其他 NX 版本。包内离线回归分别执行 py -3.12 -I -S -B test_probe.py 和 py -3.12 -I -S -B test_diagnose.py。回退保留 02 原包和对应 DLL，关闭授权后在新会话加载同版文件，不覆盖原件。
+
+## 兼容 02 · 目标电脑 Agent 的实时桥适配
 
 范围为本机 Windows x64、外部 Python 3.12、Windows PowerShell 5.1、.NET Framework 64 位编译器和兼容的 NXOpen .NET 程序集。无需 pip、MCP SDK、旧桥或 V1。仅对信任的本地源码和 NX 安装操作。发布包不包含 Siemens 程序集、许可证或会话文件。
 

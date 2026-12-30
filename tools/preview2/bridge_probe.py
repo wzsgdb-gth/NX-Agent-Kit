@@ -22,7 +22,7 @@ def select(rows, processes):
     return rows[0]
 
 
-def detect(root):
+def detect(root, *, separate=False):
     scan = BASE / "tools/preview1_1/Discover-NX.ps1"
     ps = Path(os.environ["SystemRoot"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
     code = """
@@ -41,6 +41,13 @@ $p=@(Get-Process -Name ugraf -ErrorAction SilentlyContinue | ForEach-Object {
                          capture_output=True, timeout=25, check=True)
     data = json.loads(run.stdout.decode("utf-8-sig"))
     scan, processes = data["scan"], data["processes"]
+    if separate and root and len(scan["installations"]) == 1:
+        explicit = scan["installations"][0]
+        if (Path(explicit["root"]) == Path(root).absolute()
+                and (scan["suggested_root"] != explicit["root"]
+                     or scan["running_count"] != len(processes)
+                     or not select([explicit], processes))):
+            return explicit, None, "select_session" if len(processes) > 1 else "resolve_session_mismatch"
     rows = [r for r in scan["installations"] if r["root"] == scan["suggested_root"]]
     row = select(rows, processes)
     if not row or scan["running_count"] != len(processes):
@@ -53,18 +60,23 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def inputs(row):
-    root = Path(row["root"])
+def managed(root):
+
     names = ["NXOpen.dll", "NXOpen.Utilities.dll"]
     choices = [root / bin_name / "managed" for bin_name in ("NXBIN", "UGII")]
     complete = [p for p in choices if all((p / n).is_file() for n in names)]
     if len(complete) != 1:
         raise ValueError("check_managed_references")
+    return [complete[0] / n for n in names]
+
+
+def inputs(row):
+    refs = managed(Path(row["root"]))
     csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not csc.is_file():
         raise ValueError("compiler_unavailable")
     src = BASE / "v2/resident"
-    return [Path(row["executable"]), csc, *(complete[0] / n for n in names),
+    return [Path(row["executable"]), csc, *refs,
             src / "Bridge.cs", src / "NxPlugin.cs"]
 
 
@@ -96,7 +108,7 @@ def build(row, parent):
     return {"next_action": "load_in_matching_nx_and_confirm", "dll": str(dll), **record}
 
 
-def status(root, pid):
+def status(root, pid, detail=False):
     if not pid:
         return {"next_action": "start_matching_nx"}
     found = session.discover(root)
@@ -110,7 +122,33 @@ def status(root, pid):
     if (result.get("connected") is not True or result.get("session_pid") != pid
             or type(result.get("work_part")) is not bool):
         return {"next_action": "check_heartbeat"}
-    return {"connected": True, "work_part": result["work_part"], "next_action": "read_only_ready"}
+    basic = {"connected": True, "work_part": result["work_part"], "next_action": "read_only_ready"}
+    if not detail:
+        return basic
+    basic.update(units=None, bodies_api="not_checked", units_api="not_checked")
+    if not result["work_part"]:
+        return {**basic, "next_action": "open_test_part"}
+    unit = result.get("units")
+    if unit in ("mm", "in"):
+        basic.update(units=unit, units_api="verified")
+    else:
+        basic["next_action"] = "check_units_or_bridge_version"
+    tag = result.get("work_part_tag")
+    if not isinstance(tag, str) or not tag.isdecimal():
+        return {**basic, "next_action": "check_work_part_identity"}
+    counts = selected.ask("nx_part_info").get("result", {})
+    after = selected.ask("nx_status").get("result", {})
+    if (counts.get("work_part_tag", tag) != tag or after.get("connected") is not True or after.get("work_part") is not True
+            or after.get("session_pid") != pid or after.get("work_part_tag") != tag
+            or after.get("units") != unit):
+        return {"connected": False, "next_action": "recheck_session_and_part"}
+    count = counts.get("body_count")
+    if (counts.get("work_part") is not True or counts.get("connected") is not True
+            or type(count) is not int or not 0 <= count <= 10000):
+        return {**basic, "bodies_api": "unconfirmed", "next_action": "check_part_info"}
+    if "work_part_tag" not in counts:
+        return {**basic, "bodies_api": "called_without_identity", "next_action": "update_read_only_bridge"}
+    return {**basic, "bodies_api": "verified", "body_count": count}
 
 
 def main():
