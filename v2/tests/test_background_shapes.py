@@ -1,5 +1,6 @@
 import ast
 import asyncio
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -174,6 +175,33 @@ class Worker(TestCase):
             {"task_id": self.key, "state": "failed", "stage": "receipt"},
         )
 
+    def test_completed_block_binds_bytes_and_receipt(self):
+        box = {"l": 10, "w": 20, "h": 30}
+        self.path.write_text(json.dumps(box))
+        saved = self.folder / "saved.json"
+        saved.write_text(json.dumps({"request": box}))
+        model = self.folder / "block.prt"
+        model.write_bytes(b"original")
+        with patch.object(bg.subprocess, "run"):
+            bg.worker(self.root, self.key, s.digest(box))
+        self.assertEqual(bg.status(self.key, True)["artifact_integrity"], "matched")
+        model.write_bytes(b"modified")
+        self.assertEqual(bg.status(self.key)["state"], "completed")
+        with self.assertRaisesRegex(ValueError, "artifact changed"):
+            bg.status(self.key, True)
+        model.write_bytes(b"original")
+        saved.write_text(json.dumps({"request": dict(box, l=11)}))
+        with self.assertRaisesRegex(ValueError, "receipt changed"):
+            bg.status(self.key, True)
+
+    def test_legacy_artifact_is_not_retroactively_verified(self):
+        bg.write(self.folder, "completed", dimensions_mm={"l": 10, "w": 20, "h": 30})
+        (self.folder / "block.prt").write_bytes(b"fixture")
+        result = bg.status(self.key, True)
+        self.assertEqual(result["artifact_integrity"], "legacy_unverified")
+        self.assertNotIn("artifact_sha256", result)
+        self.assertEqual(result["relative_path"], "jobs/" + self.key + "/block.prt")
+
     def test_worker_and_journal(self):
         nx = Mock()
         session = Mock()
@@ -203,7 +231,12 @@ class Worker(TestCase):
         self.assertEqual(details["shape"], "shaft")
         self.assertAlmostEqual(details["volume_mm3"], details["expected_mm3"])
         self.assertEqual(details["relative_path"], "jobs/" + self.key + "/model.prt")
+        self.assertEqual(details["artifact_integrity"], "matched")
+        self.assertEqual(details["artifact_sha256"], hashlib.sha256(b"fixture").hexdigest())
         part.Save.return_value.Dispose.assert_called_once()
+        (self.folder / "model.prt").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "artifact changed"):
+            bg.status(self.key, True)
         (self.folder / "model.prt").unlink()
         with self.assertRaises(ValueError):
             bg.status(self.key, True)

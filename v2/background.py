@@ -1,5 +1,6 @@
 """Optional isolated solid task, launched only from an explicitly configured root."""
 
+import hashlib
 import json
 import os
 import re
@@ -35,13 +36,23 @@ def runner(root):
 
 def artifact(path, filename):
     out = path / filename
+    if out.is_symlink() or not out.is_file():
+        raise ValueError("missing or unsafe artifact")
+    before = out.stat()
+    if not before.st_size or before.st_nlink != 1:
+        raise ValueError("missing or unsafe artifact")
+    with out.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = out.stat()
     if (
         out.is_symlink()
-        or not out.is_file()
-        or not out.stat().st_size
-        or out.stat().st_nlink != 1
+        or not os.path.samestat(before, after)
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or after.st_nlink != 1
     ):
-        raise ValueError("missing or unsafe artifact")
+        raise ValueError("artifact changed during verification")
+    return digest
 
 
 def status(key, details=False):
@@ -69,7 +80,18 @@ def status(key, details=False):
         request = params if shape == "box" else {"shape": shape, "params": params}
         job, _, expected = shapes.recipe(request)
         filename = "model.prt" if job else "block.prt"
-        artifact(path, filename)
+        digest = artifact(path, filename)
+        if "artifact_sha256" in record:
+            if digest != record["artifact_sha256"]:
+                raise ValueError("artifact changed since completion")
+            receipt = shapes.read_json(path / "saved.json")
+            if shapes.digest(receipt["request"]) != shapes.digest(request) or (
+                job and receipt["volume_mm3"] != record["volume_mm3"]
+            ):
+                raise ValueError("saved receipt changed since completion")
+            result.update(artifact_integrity="matched", artifact_sha256=digest)
+        else:
+            result["artifact_integrity"] = "legacy_unverified"
         if job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
@@ -128,7 +150,7 @@ def worker(root, key, expected_digest=None):
         receipt = shapes.read_json(path / "saved.json")
         if shapes.digest(receipt["request"]) != shapes.digest(data):
             raise ValueError("receipt mismatch")
-        artifact(path, "model.prt" if plan else "block.prt")
+        digest = artifact(path, "model.prt" if plan else "block.prt")
         if plan:
             shapes.verify_volume(receipt["volume_mm3"], volume)
             details = {
@@ -151,7 +173,7 @@ def worker(root, key, expected_digest=None):
     ):
         write(path, "failed", stage=stage)
     else:
-        write(path, "completed", **details)
+        write(path, "completed", artifact_sha256=digest, **details)
 
 
 def register(server, root):
@@ -229,7 +251,7 @@ def register(server, root):
 
     @server.tool()
     def nx_background_result(task_id: str) -> dict[str, object]:
-        """Return the completed local model artifact relative to .nxak-v2."""
+        """Return relative PRT path after file checks. Legacy artifacts lack a completion digest."""
         return status(task_id, True)
 
 

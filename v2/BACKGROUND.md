@@ -9,6 +9,14 @@
 3. 保留 task_id，按 `{"task_id":"替换为本次编号"}` 调用 nx_background_status。完成后以相同参数调用 nx_background_result。请先完成一个任务再提交下一个。
 4. completed 后从用户主目录下的 .nxak-v2 进入 relative_path，重新打开零件，核对实体数、尺寸、方向与 NX 实测体积。结果、回执和测试件留在用户电脑上，分享报告前移除个人路径及零件文件。
 
+## 结果文件核对
+
+nx_background_status 仅报告运行状态。新任务在后台进程退出并核对保存回执后，将 PRT 的 SHA-256 写入本机任务完成记录。nx_background_result 重新读取文件，核对摘要、保存回执中的请求和适用的实测体积。内容发生变化时拒绝返回路径，请先核对原任务，不要自动重跑。
+
+- artifact_integrity 为 matched 时，artifact_sha256 是本次匹配的文件摘要。这只说明文件与完成记录一致，仍需在 NX 中重开并检查几何。
+- 历史记录缺少摘要时，结果保留原路径并标注 legacy_unverified。不会用当前文件反推历史摘要。
+- 以上核对以本机任务记录可信为前提。若要继续编辑，建议在副本上操作。
+
 ## 参数示例
 
 | 几何体 | nx_background_submit 参数 |
