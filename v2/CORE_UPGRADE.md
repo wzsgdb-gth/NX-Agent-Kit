@@ -99,3 +99,16 @@ try { $file.Write([Text.Encoding]::UTF8.GetBytes($data)) } finally { $file.Dispo
 - V1 的 nx_save_part 不带路径，V2 要求明确的测试件文件名，只允许匹配的工作件原位保存。
 - V1 的 nx_close_part 默认先保存。迁移时先独立申请保存，确认回执和文件内容后再单独申请关闭。V2 只允许关闭唯一加载、未修改、已保存的独立测试件。旧请求中的 save=false 也不允许丢弃修改。无法确认修改状态时停止。
 - nx_export_step 要求已保存且未修改的毫米工作件、新目标文件名和当前快照。使用所选安装自带的 AP214 定义（如有），显式关闭 FileSaveFlag。导出到临时文件后核对 STEP 分段、结束标记、重复采样的文件身份及内容，并检查源件未变，再发布到新路径。只检查交换文件结构与稳定性，几何仍需另行验证。
+
+## 草图拉伸核验
+
+07.36 完整包沿用 `serve.py sketch`。可按需只开放以下四个工具，调用时请保持同一个 MCP 会话。
+
+1. `nx_create_sketch(plane="XY")` 返回本次会话的 sketch_id。
+2. `nx_sketch_rectangle` 使用该 ID 和两个对角点，例如 corner1 为 {"x":13,"y":-4}，corner2 为 {"x":-7,"y":8}。需要通孔时另开放 `nx_sketch_circle`，在结束草图前添加。
+3. `nx_finish_sketch` 冻结草图。单段长度至少 0.01 mm，圆周也必须在坐标限制内。
+4. `nx_extrude` 使用该 ID、distance=5、start_offset=3、reverse=true。无孔时返回 expected_mm3=1200，Z 范围应为 -8 至 -3 mm。distance 是厚度，起点沿所选方向偏移。
+
+前三步仅在内存准备，第四步生成 pending_manual_review。请在空白毫米测试件中按原流程复核，确认后才建模。Journal 按截面扣除圆孔后计算预计体积，测量实体并检查体积和 Z 上下界。体积相对容差 0.1%，绝对容差 1e-8 mm³，Z 容差 0.001 mm。超差会尝试撤销。通过检查仍不能证明每个孔的位置或直径都正确。
+
+V1 的非 XY 平面、草图名称和对目标实体做布尔运算不在本次适配范围。请勿把待确认状态当成 NX 已生成实体。

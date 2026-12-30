@@ -11,7 +11,9 @@ from task_journal import (
     part_path,
     point,
     profile,
+    profile_area,
     revolution,
+    segment,
     stage,
     task_status,
 )
@@ -185,10 +187,13 @@ def sketches(server):
             or draft(sketch_id).get("rules")
             or draft(sketch_id)["circles"]
             or len(lines) >= 64
-            or point(a) == point(b)
+            or (lines and lines[-1][1] == lines[0][0])
             or (lines and lines[-1][1] != a)
         ):
             raise ValueError("disconnected, degenerate or too many lines")
+        segment(a, b)
+        if lines and b == lines[0][0]:
+            profile(lines + [[a, b]], [])
         lines.append([a, b])
         return summary(sketch_id)
 
@@ -244,10 +249,15 @@ def sketches(server):
         operation: Literal["create"] = "create",
         target_body_id: str | None = None,
     ) -> dict[str, object]:
-        """Stage a new solid for manual review in task_journal.py. No model changed."""
+        """Stage an XY solid for manual review. Distance is thickness in mm beyond start_offset along +Z (reverse for -Z)."""
         if target_body_id is not None:
             raise ValueError("only standalone solids are supported")
         item = draft(sketch_id, True)
+        area = (
+            arc_profile(item["arc"])[-1]
+            if "arc" in item
+            else profile_area(*profile(item["lines"], item["circles"]))
+        )
         result = stage(
             {
                 "op": "extrude",
@@ -261,8 +271,7 @@ def sketches(server):
                 ),
             }
         )
-        if "arc" in item:
-            result["expected_mm3"] = arc_profile(item["arc"])[-1] * distance
+        result["expected_mm3"] = area * distance
         del drafts[sketch_id]
         return result
 

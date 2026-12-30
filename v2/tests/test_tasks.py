@@ -1,5 +1,6 @@
 import ast
 import json
+import math
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -34,8 +35,11 @@ class Tasks(TestCase):
         self.part.PartUnits = self.nx.BasePart.Units.Millimeters
         self.part.Bodies = []
         self.ex = self.part.Features.CreateExtrudeBuilder.return_value
+        uf = self.nx.UF.UFSession.GetUFSession.return_value
+        uf.ModlGeneral.AskBoundingBox.return_value = [0, 0, 0, 100, 60, 20]
+        uf.Modeling.AskMassProps3d.return_value = [[200, (6000 - 64 * math.pi) / 50]]
         self.ex.CommitFeature.side_effect = lambda: self.part.Bodies.append(
-            SimpleNamespace(IsSolidBody=True)
+            Mock(IsSolidBody=True, Tag=2, GetEdges=lambda: [], GetFaces=lambda: [])
         )
         self.job = {
             "op": "extrude",
@@ -75,9 +79,38 @@ class Tasks(TestCase):
                 offset=3.0,
             )
         )
-        self.execute()
+        with patch.object(tj, "load_component") as ops:
+            ops.return_value.measure.return_value = {
+                "volume_mm3": 336 * math.pi * 20,
+                "bounds_mm": [-20, -20, -23, 20, 20, -3],
+            }
+            self.execute()
         self.nx.Vector3d.assert_any_call(0.0, 0.0, -1.0)
         self.assertEqual(self.ex.Limits.EndExtend.Value.RightHandSide, "23.0")
+
+    def test_wrong_direction_undo(self):
+        tj.stage(dict(self.job, reverse=True))
+        with self.assertRaisesRegex(RuntimeError, "Z limits"):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_circle_limits(self):
+        with self.assertRaises(ValueError):
+            tj.profile([], [[xy(100000, 0), 200]])
+
+    def test_missing_holes_undo(self):
+        tj.stage(self.job)
+        with patch.object(tj, "load_component") as ops:
+            ops.return_value.measure.return_value = {"volume_mm3": 120000}
+            with self.assertRaisesRegex(RuntimeError, "volume mismatch"):
+                self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_translated_clockwise_profile(self):
+        points = [(99000, 99000), (99000, 99000.02), (99000.03, 99000)]
+        for vertices in (points, points[::-1]):
+            area = tj.profile_area(*tj.profile(loop(vertices), []))
+            self.assertAlmostEqual(area, 0.0003, places=11)
 
     def test_contours(self):
         edges = self.job["lines"]
@@ -247,7 +280,9 @@ class Tasks(TestCase):
             self.part.Sections.reset_mock()
             tj.stage(job)
             with patch.object(tj, "load_component") as ops:
-                ops.return_value.measure.return_value = {"volume_mm3": area * 5}
+                ops.return_value.measure.return_value = {
+                    "volume_mm3": area * 5, "bounds_mm": [0, 0, 0, 10, 10, 5]
+                }
                 self.assertTrue(self.execute())
             self.assertEqual(self.part.Curves.CreateLine.call_count, count)
             self.part.Curves.CreateArc.assert_called_once()

@@ -386,6 +386,7 @@ class Core(unittest.TestCase):
                         )
                 await call("nx_finish_sketch", key)
                 data = await call("nx_extrude", {**key, "distance": 20})
+                self.assertAlmostEqual(data["expected_mm3"], 115978.7614034, places=6)
                 self.assertFalse(data["model_modified"])
                 task = json.loads(
                     (self.home / ".nxak-v2/pending-task.json").read_text(
@@ -398,6 +399,11 @@ class Core(unittest.TestCase):
                 )
                 new = await call("nx_create_sketch", {})
                 key = {"sketch_id": new["sketch_id"]}
+                short = await client.call_tool(
+                    "nx_sketch_line",
+                    {**key, "start": {"x": 0, "y": 0}, "end": {"x": 0.001, "y": 0}},
+                )
+                self.assertTrue(short.isError)
                 await call(
                     "nx_sketch_line",
                     {**key, "start": {"x": 0, "y": 0}, "end": {"x": 1, "y": 0}},

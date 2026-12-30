@@ -116,6 +116,13 @@ def gap(p, a, b):
     return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
 
 
+def segment(start, end):
+    a, b = point(start), point(end)
+    if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01:
+        raise ValueError("short segment")
+    return a, b
+
+
 def profile(lines, circles):
     """Accept one convex polygon or one circle, plus disjoint inner circles."""
     if (
@@ -129,15 +136,15 @@ def profile(lines, circles):
     for pair in lines:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("bad segment")
-        a, b = map(point, pair)
-        if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01:
-            raise ValueError("short segment")
-        edges.append((a, b))
+        edges.append(segment(*pair))
     rings = []
     for pair in circles:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("bad circle")
-        rings.append((point(pair[0]), number(pair[1], 0.02) / 2))
+        center, radius = point(pair[0]), number(pair[1], 0.02) / 2
+        if max(map(abs, center)) + radius > 100000:
+            raise ValueError("circle exceeds coordinate limits")
+        rings.append((center, radius))
     if edges:
         if len(edges) < 3 or any(
             a != edges[i - 1][1] for i, (a, b) in enumerate(edges)
@@ -167,6 +174,22 @@ def profile(lines, circles):
             if math.hypot(a[0] - b[0], a[1] - b[1]) <= r + s + 0.01:
                 raise ValueError("overlapping holes")
     return edges, rings
+
+
+def profile_area(edges, rings):
+    """Validated polygon or circle minus circular voids, in mm²."""
+    if edges:
+        # Fan about a local origin keeps small, translated profiles accurate.
+        origin = edges[0][0]
+        outer = abs(math.fsum(cross(origin, a, b) for a, b in edges)) / 2
+        holes = rings
+    else:
+        outer = math.pi * rings[0][1] ** 2
+        holes = rings[1:]
+    area = outer - math.fsum(math.pi * r ** 2 for _, r in holes)
+    if not math.isfinite(area) or area <= 0:
+        raise ValueError("invalid profile area")
+    return area
 
 
 def revolution(job):
@@ -344,6 +367,7 @@ def solid(nx, part, job):
         rings = []
     else:
         edges, rings = profile(job["lines"], job["circles"])
+        area = profile_area(edges, rings)
 
     def xyz(p):
         return nx.Point3d(p[0], p[1], 0.0)
@@ -441,14 +465,17 @@ def solid(nx, part, job):
     bodies = list(part.Bodies)
     if len(bodies) != 1 or not bodies[0].IsSolidBody:
         raise RuntimeError("expected one solid")
-    if "arc" in job:
-        actual = load_component().measure(nx.UF.UFSession.GetUFSession(), bodies[0])[
-            "volume_mm3"
-        ]
-        if not math.isclose(
-            actual, area * job["distance"], rel_tol=0.001, abs_tol=1e-8
-        ):
-            raise RuntimeError("arc extrusion volume mismatch")
+    measured = load_component().measure(nx.UF.UFSession.GetUFSession(), bodies[0])
+    if not math.isclose(
+        measured["volume_mm3"], area * job["distance"], rel_tol=0.001, abs_tol=1e-8
+    ):
+        raise RuntimeError("extrusion volume mismatch")
+    low, high = job["offset"], job["offset"] + job["distance"]
+    if job["reverse"]:
+        low, high = -high, -low
+    bounds = measured["bounds_mm"]
+    if not (abs(bounds[2] - low) <= 0.001 and abs(bounds[5] - high) <= 0.001):
+        raise RuntimeError("extrusion Z limits mismatch")
 
 
 def check_part(nx, session, job):
@@ -769,13 +796,12 @@ def main(preview=None):
             if "arc" in job:
                 _, _, _, _, edges, area = arc_profile(job["arc"])
                 rings = []
-                details = [
-                    str(job["arc"]),
-                    "Expected volume %.5f mm3" % (area * job["distance"]),
-                ]
+                details = [str(job["arc"])]
             else:
                 edges, rings = profile(job["lines"], job["circles"])
+                area = profile_area(edges, rings)
                 details = []
+            details.append("Expected volume %.5f mm3" % (area * job["distance"]))
             details += [f"Line {a} to {b}" for a, b in edges]
             details += [f"Circle {c} diameter {r * 2}" for c, r in rings]
             heading = "{}: XY profile (mm), offset {}, distance {} along {}Z".format(
