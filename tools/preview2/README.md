@@ -1,3 +1,29 @@
+# NXAK 02.3 · 本机诊断与配置恢复
+
+在解压目录使用外部 Python 3.12。首次使用先按下文 02.2 创建并选择诊断目标。要直接查看前后台中文建议，可运行 py -3.12 -I -S -B diagnose.py。默认不会启动 NX 或改变任何配置。
+
+## 配置恢复
+
+~~~powershell
+py -3.12 -I -S -B repair.py plan
+~~~
+
+- healthy 仅表示安装文件与选择记录一致。查看 live_part_read_verified 和 instructions 判断当前桥、授权、工作件读数及后台状态。缺少授权不触发配置切换。
+- rollback 表示当前安装不再匹配，上一目标通过复核。核对 source 和 destination，可能跨 NX 版本。
+- rebuild 表示重新生成同一路径下的只读诊断配置。保留旧配置，不修改 DLL 或 NX 安装。
+- manual 表示需要检查选择记录、文件或安装，工具不会删除占用标记或猜测目标。
+
+确认计划中的目标后执行 py -3.12 -I -S -B repair.py apply 计划中的token。token 仅用于核对计划内容，不是授权凭证。执行时加锁并复核当前、目标和安装信息；已不匹配时拒绝切换。完成后运行 py -3.12 -I -S -B local_profile.py current 核对。使用实验配置目录时，两个工具都要在子命令前指定同一个 --store 路径。配置回退不能撤销建模操作。
+
+## 中断任务只读核对
+
+~~~powershell
+py -3.12 -I -S -B repair.py job 原后台任务编号
+py -3.12 -I -S -B repair.py p9 原会话编号 原序号 --request-id 原请求编号
+~~~
+
+只使用本机已有记录，不联系 NX，不清理文件，不自动补交或重放。后台 completion_reported 表示发现完成记录，需再用完整 V2 的 nx_background_result 核验成品并重开测量。超时或找不到任务不能证明没有执行。前台 changed 或 rollback_uncertain 需核对原工作件，禁止跨件撤销。诊断正常退出 0，需人工核对返回 1，输入错误或计划过期返回 2。保留 02.2 包可独立使用旧命令。
+
 # NXAK 02.2 · 为本机 Agent 选择只读诊断目标
 
 解压到可信的本地目录。在包根目录运行以下命令，使用 Windows、外部 Python 3.12 和系统 PowerShell。无需安装 pip 依赖。先检查输出里的安装目录和版本，再选择目标。若自动发现有歧义，给 prepare 增加 --root 指定绝对安装根目录。

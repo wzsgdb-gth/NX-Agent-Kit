@@ -9,6 +9,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bridge_probe as probe
+from remedies import instructions
 
 
 def documentation(root):
@@ -102,12 +103,13 @@ def main():
                 data["background"].update(background_probe(Path(row["root"])))
     except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError):
         data = {"next_action": "check_discovery_environment"}
-    report = {"schema": 1, "preview": "02.1", "write_allowed": False, **data}
+    report = {"schema": 1, "preview": "02.3", "write_allowed": False, **data}
+    report["instructions"] = instructions(report)
     if args.json:
         print(json.dumps(report))
     elif "foreground" in report:
         fg, bg = report["foreground"], report["background"]
-        print("NXAK 02.1  |  NX", report["version"], report["root"])
+        print("NXAK 02.3  |  NX", report["version"], report["root"])
         print("前台只读连接", "已确认" if fg["connected"] else "未确认")
         print("工作件", {None:"未知", True:"有", False:"无"}[fg["work_part"]],
               "  单位", fg["units"] or "未核实", "  实体数", fg.get("body_count", "未核实"))
@@ -117,6 +119,9 @@ def main():
         print("未执行建模，无写入授权。")
     else:
         print("未确定唯一目标", data["next_action"])
+    if not args.json:
+        for item in report["instructions"]:
+            print(item["message"])
     if args.probe_background and report.get("background", {}).get("execution") != "empty_session_verified":
         return 2
     return 0 if "foreground" in report else 2

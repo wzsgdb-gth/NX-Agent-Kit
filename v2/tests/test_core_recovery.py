@@ -7,6 +7,7 @@ import time
 from unittest import TestCase
 from unittest.mock import patch
 
+import background
 import core_recovery as recovery
 
 
@@ -18,7 +19,7 @@ class Recovery(TestCase):
         self.key = "b" * 32
         self.folder = self.home / ".nxak-v2" / ("p9-" + self.profile)
         self.folder.mkdir(parents=True)
-        self.job = recovery.background.folder(self.key)
+        self.job = background.folder(self.key)
         self.job.mkdir(parents=True)
 
     def cli(self, *args):
@@ -125,7 +126,7 @@ class Recovery(TestCase):
     def test_job_states(self):
         self.assertEqual(recovery.job(self.key)["state"], "missing_status")
         for state in ("running", "queued", "failed", "interrupted"):
-            recovery.background.write(self.job, state)
+            background.write(self.job, state)
             self.assertEqual(recovery.job(self.key)["state"], state)
         for t, state in [(time.time() - 700, "unknown"), (float("nan"), "unverified")]:
             (self.job / "status.json").write_text(json.dumps(dict(state="running", time=t)))
@@ -135,10 +136,10 @@ class Recovery(TestCase):
         data = dict(l=40, w=30, h=20)
         part = self.job / "block.prt"
         part.write_bytes(b"test")
-        recovery.background.write(self.job, "completed", dimensions_mm=data)
+        background.write(self.job, "completed", dimensions_mm=data)
         self.assertEqual(recovery.job(self.key)["state"], "legacy_unverified")
-        digest = recovery.background.artifact(self.job, "block.prt")
-        recovery.background.write(self.job, "completed", dimensions_mm=data, artifact_sha256=digest)
+        digest = background.artifact(self.job, "block.prt")
+        background.write(self.job, "completed", dimensions_mm=data, artifact_sha256=digest)
         self.assertEqual(recovery.job(self.key)["state"], "unverified")
         (self.job / "saved.json").write_text(json.dumps(dict(request=data)))
         self.assertEqual(self.cli("job", self.key)[0], 0)

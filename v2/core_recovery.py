@@ -11,7 +11,15 @@ if __name__ == "__main__":
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import background
+import time
+from doctor import unique_object
+from recovery import read
+
+def _record(path):
+    data = json.loads(read(path, 32768).decode("utf8"), object_pairs_hook=unique_object)
+    if not isinstance(data, dict):
+        raise ValueError("expected object")
+    return data
 
 _ID = r"[0-9a-f]{32}"
 _ERRORS = (OSError, ValueError, RuntimeError, OverflowError, TypeError, KeyError,
@@ -32,6 +40,7 @@ _ACTIONS = {
     "changed": "stop_and_check_original_part",
     "different_request": "check_winning_request",
     "legacy_unverified": "verify_artifact_manually",
+    "completion_reported": "verify_with_full_worker",
     "invalid_input": "check_arguments",
 }
 
@@ -68,18 +77,32 @@ def _token(path, limit):
     return raw.decode("ascii")
 
 
-def job(task_id):
+def job(task_id, *, summary=False):
     if not _matches(_ID, task_id):
         raise ValueError("Invalid task ID")
     try:
-        path = background.folder(task_id)
+        path = Path.home() / ".nxak-v2" / "jobs" / task_id
+        if path.resolve() != path.absolute():
+            raise ValueError("redirected job directory")
         if not _file(path / "status.json"):
             return _report("job", "missing_status")
-        record = background.shapes.read_json(path / "status.json")
+        record = _record(path / "status.json")
         if record.get("state") in ("queued", "running"):
             stamp = record.get("time")
             if type(stamp) not in (int, float) or not math.isfinite(stamp):
                 raise ValueError("Invalid time")
+        if summary or not Path(__file__).with_name("background.py").is_file():
+            state = record.get("state")
+            if state in ("queued", "running"):
+                age = time.time() - stamp
+                if not 0 <= age <= 660:
+                    state = "unknown"
+            elif state == "completed":
+                state = "completion_reported"
+            elif state not in ("failed", "interrupted"):
+                state = "unverified"
+            return _report("job", state)
+        import background
         # The worker's own verifier checks the age, receipt, PRT and volume.
         result = background.status(task_id, details=True)
         state = result["state"]
@@ -141,7 +164,7 @@ def _batch(folder, seq, request_id):
     if _file(receipt):
         if not _file(claimed) or _file(ready):
             return "inconsistent"
-        return _outcome(background.shapes.read_json(receipt), owner, seq)
+        return _outcome(_record(receipt), owner, seq)
     if _file(folder / f"{owner}.stop"):
         return "stop_requested"
     if _file(claimed):
