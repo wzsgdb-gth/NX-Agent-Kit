@@ -50,7 +50,7 @@ def profile_for(host, folder):
     raise RuntimeError("isolated NX host unavailable")
 
 
-def exercise(host, root, folder, mode):
+def exercise(host, root, folder, mode, dispatch):
     from p9.client import Writer
 
     profile = profile_for(host, folder)
@@ -77,11 +77,22 @@ def exercise(host, root, folder, mode):
                         or now["remaining"] != 150 or now["seq"] != seq + 1):
                     raise RuntimeError("restricted command accepted")
             return
-        result = subprocess.run(
-            [sys.executable, "-I", "-S", "-B", HERE / "front.py", "preview", HERE / "flange.json",
-             "--root", root, "--profile", profile, "--allow-preview"],
-            cwd=folder, env=dict(os.environ, USERPROFILE=str(folder)),
-            stdout=subprocess.PIPE, timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
+        def call(args):
+            return subprocess.run(
+                [sys.executable, "-I", "-S", "-B", *args], cwd=folder,
+                env=dict(os.environ, USERPROFILE=str(folder)), stdout=subprocess.PIPE,
+                timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
+        if dispatch:
+            args = [HERE / "dispatch.py", "preview", HERE / "flange.json", "--root", root]
+            ready = json.loads(call(args).stdout)
+            if ready["status"] != "prepared" or ready["pid"] != host.pid:
+                raise RuntimeError("did not select the isolated grant")
+            result = call([*args, "--approve", ready["fingerprint"]])
+            if mode == "normal" and result.returncode == 0:
+                print("measured", json.loads(result.stdout)["receipt"]["measured"])
+        else:
+            result = call([HERE / "front.py", "preview", HERE / "flange.json",
+                           "--root", root, "--profile", profile, "--allow-preview"])
     finally:
         # Expiry closes the bridge during the write. Never resubmit the preview.
         if mode != "expiry" and writer.release().get("release_requested") is not True:
@@ -102,7 +113,7 @@ def exercise(host, root, folder, mode):
         raise RuntimeError("unexpected rollback receipt")
 
 
-def verify(root, mode, folder):
+def verify(root, mode, folder, dispatch=False):
     exe = compile_host(root, folder)
     env = dict(os.environ, NXAK_P9_TEST=mode, UGII_BASE_DIR=str(root),
                UGII_ROOT_DIR=str(root / "UGII") + os.sep,
@@ -112,7 +123,7 @@ def verify(root, mode, folder):
         host = subprocess.Popen([exe], cwd=folder, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            exercise(host, root, folder, mode)
+            exercise(host, root, folder, mode, dispatch)
             if host.wait(timeout=30) != 0: raise RuntimeError("NX host exit failed")
         finally:
             if host.poll() is None:
@@ -136,13 +147,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--mode", choices=EXPECTED, default="normal")
+    parser.add_argument("--dispatch", action="store_true", help="use the two-phase dispatcher")
     args = parser.parse_args()
     if os.name != "nt" or not args.root.is_absolute() or args.root.drive.startswith("\\\\"):
         parser.error("select an absolute local NX installation on Windows")
     root = args.root.resolve(strict=True)
     sys.path.insert(0, str(V2))
     with tempfile.TemporaryDirectory(prefix="nxak-front-") as temp:
-        verify(root, args.mode, Path(temp).resolve())
+        verify(root, args.mode, Path(temp).resolve(), args.dispatch)
     print("PASS", args.mode, EXPECTED[args.mode], "no saved part or live endpoint")
 
 

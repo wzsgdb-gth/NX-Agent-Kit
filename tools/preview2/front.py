@@ -24,7 +24,7 @@ class PreviewWriter(Writer):
         return data
 
 
-def preview(raw, writer, *, allow_preview=False, timeout=15):
+def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=None):
     request = prepare.prepare(raw, "foreground")
     result = {"protocol": "nxak.front/1", "request_id": request["request_id"],
               "engine": "foreground", "status": "rejected", "changes": [],
@@ -37,6 +37,8 @@ def preview(raw, writer, *, allow_preview=False, timeout=15):
     try:
         before = writer.status()
         front_checks.validate_before(before)
+        if expected_status is not None and before != expected_status:
+            raise ValueError("target_changed")
     except Exception:
         return {**result, "error": "check_preview_session"}
     key, seq = secrets.token_hex(16), before["seq"]

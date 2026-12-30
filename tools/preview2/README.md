@@ -1,3 +1,25 @@
+# NXAK 03.6 · 前后台统一调度
+
+在完整包解压目录用外部 Python 3.12 运行。Agent 根据用户需要选择 preview（新测试件上临时预览并撤销）或 create（在全新目录生成单件或批量 PRT）。意图不明时先询问用户。预览需要已授权的 03.5 受限桥。生成文件需要可用的后台执行器和建模许可。调度器不切换通道，不自动重放。
+
+先查看方案，不带 --approve 的命令不写模型。下例使用自动发现。多安装时可在两次调用都指定 --root 和可信的 NX 安装绝对路径。前台多会话时需用 front.py list 核对 PID，用 --profile 明确选择。自动选择要求唯一可用的预览会话。
+
+~~~powershell
+$out = "D:\NXAK-Core-Lab-01\dispatch-example"
+$p = py -3.12 -I -S -B dispatch.py create flange.json --output $out | ConvertFrom-Json
+$p | ConvertTo-Json -Depth 5
+~~~
+
+核对 prepared、安装位置、输出、毫米参数和顺序，确认已有本次写入许可后执行下方命令。批量创建将两次调用的输入都替换为 flanges.json，使用新目录。前台则将两次命令中的 create 改为 preview，去掉 --output 及其值。前台授权与释放见下文。
+
+~~~powershell
+py -3.12 -I -S -B dispatch.py create flange.json --output $out --approve $p.fingerprint
+~~~
+
+fingerprint 用于比较两次计划是否相同，不能代替用户许可。它包含原始请求、任务类型、目标、关键运行文件摘要及前台会话状态或后台父目录标识。变更后重新核对，不沿用旧批准。prepared 只表示预检成功，不代表已取得 NX 建模许可。
+
+完成时前台返回 rolled_back，后台返回 verified，完整执行回执在 receipt。拒绝退出码 2，结果不明退出码 3，批次停止退出码 4。任何中断先检查原工作件、原目录和回执。不要在另一通道重复执行。旧单件、批量和预览入口仍可单独使用。可切回独立的 03.5 目录。
+
 # NXAK 03.5 · 前台法兰预览与自动撤销
 
 本地可信目录解压后，使用外部 Python 3.12、Windows .NET Framework 编译器和目标机 NX。以下示例限已实测的 NX 1872.1500。先离线检查，再编译预览专用 DLL。指定空的新目录。

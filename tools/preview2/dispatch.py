@@ -1,0 +1,154 @@
+"""03.6 Two-phase local dispatch. One intent, one target, no fallback."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import batch
+import batch_audit
+import bridge_probe
+import build
+import front
+import plan
+import route_plan
+import route_target
+from measure_background import _local, _snapshot
+
+
+def reject(error):
+    return {"protocol": "nxak.dispatch/1", "status": "rejected", "error": error,
+            "retry_allowed": False}
+
+
+def installation(root, engine):
+    if root is None:
+        chosen, _, conflict = bridge_probe.detect(None)
+        if not chosen or conflict:
+            raise ValueError("choose_installation")
+        root = chosen["root"]
+    root = Path(root)
+    _local(root)
+    files = ["NXBIN/ugraf.exe"]
+    if engine == "background":
+        files.append("NXBIN/run_journal.exe")
+    for folder in ("NXBIN", "UGII"):
+        for name in ("NXOpen.dll", "NXOpen.Utilities.dll", "NXOpen.UF.dll"):
+            relative = folder + "/managed/" + name
+            if (root / relative).exists():
+                files.append(relative)
+    # Bind the implementation as well as the NX runtime across the two CLI calls.
+    runtime = {name: _snapshot(root / name)[-1] for name in files}
+    names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec",
+             "flange_steps", "engine_views", "measure_background"]
+    if engine == "background":
+        names.extend(["build", "batch", "batch_audit", "batch_plan", "build_journal",
+                      "measure_journal"])
+        runtime["v2/solid_ops.py"] = _snapshot(front.BASE / "v2/solid_ops.py")[-1]
+    else:
+        names.extend(["front", "front_checks", "route_target"])
+        for name in ("p9/client.py", "resident/session.py"):
+            runtime[name] = _snapshot(front.BASE / "v2" / name)[-1]
+    for name in names:
+        runtime[name] = _snapshot(HERE / (name + ".py"))[-1]
+    return root, runtime
+
+
+def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None):
+    try:
+        route = route_plan.resolve(raw, intent)
+        grouped = plan.plan_receipt.parse(raw)["protocol"] == "nxak.batch/1"
+    except ValueError:
+        return reject("check_plan_and_intent")
+    try:
+        root, files = installation(root, route["engine"])
+    except Exception:
+        return reject("check_installation")
+    result = {**route, "protocol": "nxak.dispatch/1", "root": str(root),
+              "batch": grouped, "retry_allowed": False, "error": None}
+    binding = {"files": files, "source": hashlib.sha256(raw).hexdigest()}
+    if intent == "preview":
+        if output is not None:
+            return reject("preview_has_no_output")
+        try:
+            writer, current = route_target.select_front(root, profile)
+            binding.update(profile=writer.profile, status=current)
+            result.update(pid=current["session_pid"], sequence=current["seq"])
+        except Exception:
+            return reject("select_authorized_preview_session")
+    else:
+        if profile is not None or output is None:
+            return reject("choose_new_directory_without_profile")
+        try:
+            output = Path(output)
+            _local(output.parent)
+            if (not output.parent.is_dir() or not output.name or ":" in output.name
+                    or output.name.endswith((" ", ".")) or os.path.lexists(output)):
+                raise ValueError("invalid output")
+            identity = output.parent.stat()
+            binding["parent"] = [identity.st_dev, identity.st_ino]
+            result["output"] = str(output)
+        except (OSError, RuntimeError, TypeError, ValueError):
+            return reject("choose_new_directory")
+    encoded = json.dumps([result, binding], allow_nan=False, sort_keys=True).encode()
+    result["fingerprint"] = hashlib.sha256(encoded).hexdigest()
+    if approval is None:
+        return {**result, "status": "prepared"}
+    if type(approval) is not str or approval != result["fingerprint"]:
+        return reject("approval_mismatch")
+    uncertain = {**result, "status": "uncertain", "error": "inspect_target_do_not_replay"}
+    try:
+        if intent == "preview":
+            reply = front.preview(raw, writer, allow_preview=True, expected_status=current)
+            success = "rolled_back"
+        elif grouped:
+            reply = batch.run(raw, root, output, allow_write=True)
+            success = "verified"
+        else:
+            reply = build.build(raw, root, output, allow_write=True)
+            success = "verified"
+        status = reply["status"]
+        if reply.get("engine") != route["engine"] or reply.get("retry_allowed") is not False:
+            return uncertain
+        if status == success:
+            if intent == "preview":
+                if (reply["request_id"] != route["request_ids"][0] or reply["seq"] != current["seq"]
+                        or reply["changes"] != [] or not reply["measured"] or reply["error"] is not None):
+                    return uncertain
+            elif grouped:
+                if batch.audit(output) != reply:
+                    return uncertain
+            else:
+                batch_audit.verify_item(output, raw, reply)
+        elif status not in ("uncertain", "rejected") and not (grouped and status == "stopped"):
+            return uncertain
+        return {**result, "status": status, "error": reply["error"], "receipt": reply}
+    except Exception:
+        return uncertain
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("intent", choices=("preview", "create"))
+    cli.add_argument("source")
+    cli.add_argument("--root", type=Path)
+    cli.add_argument("--profile")
+    cli.add_argument("--output", type=Path)
+    cli.add_argument("--approve", help="explicit approval of this inspected target fingerprint")
+    args = cli.parse_args()
+    try:
+        raw = plan.read_source(args.source)
+    except OSError:
+        result = reject("check_input_file")
+    else:
+        result = dispatch(raw, args.intent, args.root, output=args.output,
+                          profile=args.profile, approval=args.approve)
+    print(json.dumps(result, allow_nan=False))
+    return {"rejected": 2, "uncertain": 3, "stopped": 4}.get(result["status"], 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
