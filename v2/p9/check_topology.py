@@ -36,6 +36,11 @@ async def check(root, flange_task):
         for report, z in ((top, 10), (bottom, 0)):
             assert [item["center_mm"] for item in report["rims"]] == [
                 [-30, 0, z], [0, -30, z], [0, 30, z], [30, 0, z]]
+        assert top["bore_counts"] == {"through": 5}
+        cap = await call("select", task_id=flange_task, expected_fingerprint=top["fingerprint"],
+                         intent={"kind": "end_plane", "side": "top"})
+        assert abs(cap["end_plane"]["z_mm"] - 10) < .001
+        assert len(cap["end_plane"]["edge_ids"]) == 6
         print("flange top and bottom passed", flush=True)
         try:
             await call("inspect", task_id=flange_task, diameter_mm=8, expected_count=3)
@@ -74,7 +79,15 @@ async def check(root, flange_task):
         assert delta["removed_centers_mm"] == [[20, 30, 20]]
         assert delta["added_centers_mm"] == [[25, 30, 20]]
         assert delta["unchanged_centers"] == 1
-        print("position comparison passed", flush=True)
+        try:
+            await call("select", task_id=b["task_id"], expected_fingerprint=a["fingerprint"],
+                       intent={"kind": "end_plane", "side": "top"})
+        except RuntimeError as exc:
+            if "fingerprint mismatch" not in str(exc):
+                raise
+        else:
+            raise AssertionError("Stale fingerprint accepted")
+        print("position comparison and stale selection checks passed", flush=True)
 
 
 if __name__ == "__main__":

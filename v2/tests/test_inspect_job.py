@@ -134,3 +134,22 @@ class InspectJob(TestCase):
         self.assertEqual(topology_journal.extract(nx, uf, body)["edges"][0]["kind"], "other")
         edge.GetLength = lambda: 8 * 3.141592653589793
         self.assertEqual(topology_journal.extract(nx, uf, body)["edges"][0]["kind"], "circle")
+
+    def test_select_reopens_and_refuses_an_old_fingerprint(self):
+        from p9.fingerprint import geometry_fingerprint
+
+        server = create("background", self.root, None)
+        expected = geometry_fingerprint(self.snap)
+        request = dict(task_id=self.key, expected_fingerprint=expected,
+                       intent=dict(kind="end_plane", side="top"))
+        self.snap["faces"][0].update(kind="plane", bounds_mm=[0, 0, 20, 40, 30, 20])
+        from mcp.server.fastmcp.exceptions import ToolError
+        with patch.object(inspect.subprocess, "run", side_effect=self.run_copy):
+            with self.assertRaisesRegex(ToolError, "fingerprint mismatch"):
+                asyncio.run(server.call_tool("nx_background_select", request))
+
+    def test_mixed_fixture_uses_embedded_python_syntax(self):
+        from p9 import bore_fixture
+
+        ast.parse(Path(bore_fixture.__file__).read_text(encoding="utf8"),
+                  feature_version=(3, 7))

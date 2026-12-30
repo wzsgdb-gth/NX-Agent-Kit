@@ -285,6 +285,21 @@ def register(server, root):
 
         return compare_holes(root, before_id, after_id, diameter_mm, expected_count, side)
 
+    @server.tool()
+    def nx_background_select(
+        task_id: str, expected_fingerprint: str, intent: dict[str, object]
+    ) -> dict[str, object]:
+        """Reopen a verified job copy, check the inspection fingerprint and resolve
+        a read-only selection. Intent must be {"kind":"end_plane","side":"top"}
+        or {"kind":"hole_rims","side":"bottom","diameter_mm":8,"expected_count":4}.
+        Either side is allowed. No NX tags or edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, intent=intent, expected_fingerprint=expected_fingerprint)
+
 
 if __name__ == "__main__":
     worker(sys.argv[1], sys.argv[2], sys.argv[3])

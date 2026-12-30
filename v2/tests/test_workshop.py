@@ -388,6 +388,7 @@ class Workshop(TestCase):
                 "nx_list_planes",
                 "nx_background_inspect",
                 "nx_background_compare_holes",
+                "nx_background_select",
             },
         )
         self.assertEqual(old - found, set())

@@ -89,3 +89,21 @@ removed_centers_mm 和 added_centers_mm 分别给出消失和新增的孔口中�
 $p = '.\.venv\Scripts\python.exe'
 & $p -m p9.check_topology --flange-task $taskId --create-two-plates
 ~~~
+
+## P9.5 只读选择与孔型统计
+
+nx_background_inspect 的 bore_counts 按内圆柱壁分类。through 是无台阶直通孔，blind 是平底盲孔，counterbore 是两个同轴圆柱段共享平肩的贯穿沉孔。unsupported 表示无法可靠分类的内圆柱壁数量，不代表完整孔数。外圆不计入。只有上下端面之间的标准 Z 向整圆直通孔可按直径选择。沉孔和盲孔仅统计。倒角孔、锥形沉头孔、分割孔壁及复杂孔可能归入 unsupported 或未被识别。
+
+使用 nx_background_select 时，先从 nx_background_inspect 取得本次任务的 fingerprint，然后选择一种几何意图。示例中的编号及指纹需要替换为实际返回值。
+
+~~~json
+{"task_id":"任务号","expected_fingerprint":"检查所得的64位指纹","intent":{"kind":"end_plane","side":"top"}}
+~~~
+
+~~~json
+{"task_id":"任务号","expected_fingerprint":"检查所得的64位指纹","intent":{"kind":"hole_rims","side":"bottom","diameter_mm":8,"expected_count":4}}
+~~~
+
+服务重新打开已核验的任务副本并复算几何指纹。发生变化时拒绝旧请求，需重新检查。end_plane 只选择实体 Z 极值处唯一的水平端面，返回边界列表，不推断外圈顺序。side 必须为 top 或 bottom。孔数范围为 1 至 32。选择条件不接受 Tag、面号或边号。返回的编号仅在对应报告中有效，不能用于前台写入。
+
+混合孔板验收脚本 p9/bore_fixture.py 仅供独立 NX 测试进程使用。需在新的空测试目录运行 run_journal.exe，子进程环境设置 NXAK_BORE_FIXTURE=isolated。它创建未保存的 100 × 60 × 20 mm 板件，输出 fixture.json。按 X 坐标顺序预期为通孔、平底盲孔、平肩沉孔和不支持的倒角孔。不要从前台播放。

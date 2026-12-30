@@ -1,4 +1,5 @@
 """Read-only, isolated topology inspection of a verified local background result."""
+from collections import Counter
 import json
 import math
 import os
@@ -9,7 +10,8 @@ import subprocess
 
 import background_shapes as shapes
 from p9.fingerprint import geometry_fingerprint
-from p9.selection import select_hole_rims
+from p9.bore import classify_bores
+from p9.intent import resolve_selection
 from p9.topology_schema import validate_snapshot
 
 
@@ -57,7 +59,8 @@ def _read_snapshot(root, source, digest):
             pass
 
 
-def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"):
+def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top",
+                *, intent=None, expected_fingerprint=None):
     """Return compact evidence only. Never return NX tags or reuse a prior selection."""
     import background as bg
 
@@ -67,6 +70,8 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         if (type(diameter_mm) not in (float, int) or not 0 < diameter_mm <= 1e6
                 or type(expected_count) is not int or not 1 <= expected_count <= 32):
             raise ValueError("Provide a positive diameter in mm and 1..32 expected holes")
+    if intent is not None and diameter_mm is not None:
+        raise ValueError("Use one selection method")
     result = bg.status(task_id, True)
     if result.get("artifact_integrity") != "matched":
         raise ValueError("Only completed jobs with verified artifacts can be inspected")
@@ -80,16 +85,28 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
     expected = (math.prod(result["dimensions_mm"].values()) if result["shape"] == "box"
                 else result["expected_mm3"])
     shapes.verify_volume(data["volume_mm3"], expected)
+    if diameter_mm is not None:
+        intent = dict(kind="hole_rims", diameter_mm=diameter_mm,
+                      expected_count=expected_count, side=side)
+    selection = None
+    if intent is not None:
+        selection = resolve_selection(snapshot, intent, expected_fingerprint)
+    elif expected_fingerprint is not None:
+        raise ValueError("Selection required for a fingerprint check")
     report = {
         "task_id": task_id, "scope": "reopened_copy", "units": "mm",
-        "schema": snapshot["schema"], "fingerprint": geometry_fingerprint(snapshot),
+        "schema": snapshot["schema"],
+        "fingerprint": selection["fingerprint"] if selection else geometry_fingerprint(snapshot),
+        "bore_counts": dict(Counter(row["kind"] for row in classify_bores(snapshot))),
         "bounds_mm": snapshot["bounds_mm"], "volume_mm3": data["volume_mm3"],
         "faces": len(snapshot["faces"]), "edges": len(snapshot["edges"]),
         "cylinders": sum(f["kind"] == "cylinder" for f in snapshot["faces"]),
     }
-    if diameter_mm is not None:
-        report["side"] = side
-        report["rims"] = select_hole_rims(snapshot, diameter_mm, expected_count, side)
+    if selection and intent["kind"] == "end_plane":
+        report["end_plane"] = selection["items"][0]
+    elif selection:
+        report["side"] = intent["side"]
+        report["rims"] = selection["items"]
         for rim in report["rims"]:
             rim["center_mm"] = [round(value, 9) or 0.0 for value in rim["center_mm"]]
     return report
