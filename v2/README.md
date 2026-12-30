@@ -47,7 +47,7 @@ flowchart TD
 
 ### 核心服务清单
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 143 个工具，含 133 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 145 个工具，含 133 个与 V1 同名的入口及 12 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -78,7 +78,7 @@ flowchart TD
 | direct | 6 | 基准平面、平面修剪、移动面、删除实体和修补面 |
 | motion | 5 | 仅本地开链正运动学计算，不操作 NX Motion |
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
-| background | 3 | 12 类单件后台建模、状态与结果 |
+| background | 5 | 12 类单件后台建模、状态、结果、拓扑检查与孔位对比 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
 | guide | 2 | 本地调用示例和错误排查建议 |
 | scripts | 4 | 受限建模指令与任务回执 |
@@ -357,7 +357,7 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 - 草稿示例。用 nx_sketch_rectangle 建 40 × 30 mm 矩形，将 sketch_id 作为 sketch 传给 nx_sketch_add_dimension，指定 kind=horizontal、ref1=0、value=80。用 nx_sketch_status 查顶点，给第 2 号边指定 40 应报冲突并保持宽度 80。nx_sketch_solve 重算闭合凸轮廓，nx_sketch_add_constraint 支持水平或垂直。线段和内圆分别从 0 编号，内圆尺寸用 diameter。约束仅在进程内有效，不生成 NX 原生约束或自由度报告。
 - direct 通过 nx_datum_plane 准备基准平面。执行后用 nx_list_planes 读取最多 32 个平面。nx_trim 仅支持用一个基准平面修剪单个实体，使用 nx_measure 快照，务必在副本核对保留侧。nx_move_face 使用 nx_list_faces 的快照和 1 至 16 个面标签进行平移。
 - assembly 的 nx_tree 最多返回 60 个组件，深度上限 12。nx_list_attributes 列出至多 30 个工作部件标量字符串属性，nx_set_attribute 需要对应快照。注意组件名称和属性可能含敏感数据。nx_motion_status 和 nx_motion_preflight 仅检查运动对象集合，不创建机构或求解运动。direct 和 assembly 的写任务均需在 NX 内播放 task_journal.py 并确认。
-- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，在空会话创建一个毫米制实体。支持长方体、球、圆柱、圆锥、阶梯轴、套筒、简化带轮、简化法兰、带孔板、凸多边形拉伸、回转和圆弧拉伸。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。用户主目录下 .nxak-v2/jobs/任务号 中的长方体保存为 block.prt，其他形状为 model.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
+- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，在空会话创建一个毫米制实体。支持长方体、球、圆柱、圆锥、阶梯轴、套筒、简化带轮、简化法兰、带孔板、凸多边形拉伸、回转和圆弧拉伸。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。通过 nx_background_inspect 或 nx_background_compare_holes 可重开已核验的任务副本并分析孔位，详见 [后台任务](BACKGROUND.md)。用户主目录下 .nxak-v2/jobs/任务号 中的长方体保存为 block.prt，其他形状为 model.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
 
 ## 第七批兼容入口
 

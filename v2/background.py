@@ -177,7 +177,7 @@ def worker(root, key, expected_digest=None):
 
 
 def register(server, root):
-    from pydantic import StrictFloat
+    from pydantic import StrictFloat, StrictInt
 
     @server.tool()
     def nx_background_submit(
@@ -253,6 +253,37 @@ def register(server, root):
     def nx_background_result(task_id: str) -> dict[str, object]:
         """Return relative PRT path after file checks. Legacy artifacts lack a completion digest."""
         return status(task_id, True)
+
+    @server.tool()
+    def nx_background_inspect(
+        task_id: str,
+        diameter_mm: StrictFloat | None = None,
+        expected_count: StrictInt | None = None,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen a verified job copy in a separate licensed NX process. Return counts,
+        bounds, volume and a change fingerprint. Supply both diameter_mm and expected_count
+        to resolve straight Z through-hole rims. IDs apply only to this report, never to edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        return inspect_job(root, task_id, diameter_mm, expected_count, side)
+
+    @server.tool()
+    def nx_background_compare_holes(
+        before_id: str,
+        after_id: str,
+        diameter_mm: StrictFloat,
+        expected_count: StrictInt,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen two verified job copies serially and compare Z through-hole positions.
+        Both must use the same coordinate frame and have the requested count and diameter.
+        Removed and added coordinates do not establish feature identity.
+        """
+        from p9.inspect_job import compare_holes
+
+        return compare_holes(root, before_id, after_id, diameter_mm, expected_count, side)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,95 @@
+"""NX 1872 Python 3.7. Inspect one temporary copy in a fresh batch session."""
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+
+
+def extract(nx, uf, body):
+    def bounds(obj):
+        return list(uf.ModlGeneral.AskBoundingBox(obj.Tag))
+
+    faces, edges = list(body.GetFaces()), list(body.GetEdges())
+    if not 1 <= len(faces) <= 2000 or len(edges) > 6000:
+        raise ValueError("Unsupported model size")
+    ids = {}
+    rows = []
+    for index, edge in enumerate(edges, 1):
+        key = "e" + str(index)
+        ids[str(edge.Tag)] = key
+        box = bounds(edge)
+        kind = "other"
+        if edge.SolidEdgeType == nx.Edge.EdgeType.Linear:
+            kind = "line"
+        elif edge.SolidEdgeType == nx.Edge.EdgeType.Circular:
+            # Require a complete horizontal ring for hole selection. A trimmed
+            # arc may have the same X and Y extrema as the whole circle.
+            diameter = box[3] - box[0]
+            if (diameter > 0 and abs(box[5] - box[2]) < 1e-6
+                    and abs(box[4] - box[1] - diameter) < 1e-6
+                    and math.isclose(edge.GetLength(), math.pi * diameter,
+                                     rel_tol=1e-8, abs_tol=1e-7)):
+                kind = "circle"
+        rows.append(dict(id=key, kind=kind, bounds_mm=box))
+
+    surfaces = []
+    remaining = 24000
+    for index, face in enumerate(faces, 1):
+        refs = [ids[str(edge.Tag)] for edge in face.GetEdges()]
+        remaining -= len(refs)
+        if remaining < 0:
+            raise ValueError("Too many edge references")
+        row = dict(id="f" + str(index), kind="other", bounds_mm=bounds(face), edge_ids=refs)
+        if face.SolidFaceType == nx.Face.FaceType.Planar:
+            row["kind"] = "plane"
+        elif face.SolidFaceType == nx.Face.FaceType.Cylindrical:
+            _, _, axis, _, radius, _, orientation = uf.Modeling.AskFaceData(face.Tag)
+            if orientation not in (-1, 1):
+                raise ValueError("Unknown face orientation")
+            row.update(kind="cylinder", axis=list(axis), radius_mm=radius,
+                       internal=orientation == -1)
+        surfaces.append(row)
+    return dict(schema=1, units="mm", bounds_mm=bounds(body), faces=surfaces, edges=rows)
+
+
+def main():
+    import NXOpen
+    import NXOpen.UF
+
+    token = os.environ["NXAK_INSPECT_ID"]
+    if not re.fullmatch("[0-9a-f]{32}", token):
+        raise ValueError("Bad inspection ID")
+    folder = Path.home() / ".nxak-v2" / ("inspect-" + token)
+    source = folder / "input.prt"
+    if source.resolve() != source.absolute() or not source.is_file():
+        raise ValueError("Missing inspection copy")
+    digest = hashlib.sha256()
+    with source.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1048576), b""):
+            digest.update(chunk)
+    if digest.hexdigest() != os.environ["NXAK_INSPECT_DIGEST"]:
+        raise ValueError("Inspection copy changed")
+    session = NXOpen.Session.GetSession()
+    if session.Parts.Work is not None or session.Parts.Display is not None:
+        raise ValueError("Fresh NX process required")
+    part, status = session.Parts.OpenDisplay(str(source))
+    status.Dispose()
+    if (part != session.Parts.Work or part.PartUnits != NXOpen.BasePart.Units.Millimeters
+            or len(list(part.Bodies)) != 1):
+        raise ValueError("Expected a single metric body")
+    body, = list(part.Bodies)
+    if not body.IsSolidBody:
+        raise ValueError("Expected a solid")
+    uf = NXOpen.UF.UFSession.GetUFSession()
+    snapshot = extract(NXOpen, uf, body)
+    volume = uf.Modeling.AskMassProps3d(
+        [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
+    )[0][1] * 1000
+    with (folder / "inspection.json").open("x", encoding="utf8") as out:
+        json.dump(dict(snapshot=snapshot, volume_mm3=volume), out, allow_nan=False)
+
+
+if __name__ == "__main__":
+    main()
