@@ -150,10 +150,14 @@ def _switch(root, current, previous):
 
 
 def install(store, path):
+    return _install(store, path, pack.FILES)
+
+
+def _install(store, path, files, *, expected=None):
     path = Path(path).absolute()
-    info = pack.verify(path)
+    info = pack._verify(path, files)
     data = pack.regular(path, pack.ARCHIVE_LIMIT)
-    if pack.inspect_zip(data) != info:
+    if (expected is not None and data != expected) or pack._inspect_zip(data, files) != info:
         raise ValueError("package changed since verification")
     key = info["sha256"]
     root = _store(store, create=True)
@@ -167,7 +171,7 @@ def install(store, path):
             with (stage / ".package.zip").open("xb") as stream:
                 stream.write(data)
             with zipfile.ZipFile(io.BytesIO(data)) as archive:
-                for name in (*pack.FILES, pack.MANIFEST):
+                for name in (*files, pack.MANIFEST):
                     target = stage / name
                     target.parent.mkdir(parents=True, exist_ok=True)
                     with target.open("xb") as stream:

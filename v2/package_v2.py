@@ -10,6 +10,12 @@ from pathlib import Path
 
 # Keep an explicit list in source control. Never add files by walking a checkout.
 V2_FILES = [
+    "core_bundle.py",
+    "core_check.py",
+    "CORE_BUNDLE.md",
+    "tests/test_core_bundle.py",
+    "tests/test_core_flow.py",
+    "tests/test_package_subset.py",
     "CORE_PLAN.md",
     "CORE_UPGRADE.md",
     "core_migration.py",
@@ -326,13 +332,30 @@ def source_bytes(path):
     return data
 
 
+def _check_files(files):
+    """Accept only canonical, nonempty subsets of the full release manifest."""
+    if (
+        type(files) is not tuple
+        or not 0 < len(files) <= len(FILES)
+        or any(type(name) is not str for name in files)
+        or any(left >= right for left, right in zip(files, files[1:]))
+        or not set(files).issubset(FILES)
+    ):
+        raise ValueError("invalid package file selection")
+
+
 def encode(payloads):
-    manifest = "".join(f"{digest(payloads[name])}  {name}\n" for name in FILES).encode(
+    return _encode(payloads, FILES)
+
+
+def _encode(payloads, files):
+    _check_files(files)
+    manifest = "".join(f"{digest(payloads[name])}  {name}\n" for name in files).encode(
         "ascii"
     )
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
-        for name in (*FILES, MANIFEST):
+        for name in (*files, MANIFEST):
             info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             info.create_system = 3
             info.external_attr = (stat.S_IFREG | 0o644) << 16
@@ -344,12 +367,17 @@ def encode(payloads):
 
 
 def inspect_zip(data):
+    return _inspect_zip(data, FILES)
+
+
+def _inspect_zip(data, files):
+    _check_files(files)
     # Exact member order rejects path traversal, Windows aliases, extras and duplicates.
     if len(data) > ARCHIVE_LIMIT:
         raise ValueError("archive too large")
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
-        if [e.orig_filename for e in entries] != [*FILES, MANIFEST]:
+        if [e.orig_filename for e in entries] != [*files, MANIFEST]:
             raise ValueError("unexpected member path or order")
         payloads = {}
         size = 0
@@ -368,7 +396,7 @@ def inspect_zip(data):
             raw = archive.read(entry)
             if entry.filename != MANIFEST:
                 payloads[entry.filename] = raw
-    if encode(payloads) != data:
+    if _encode(payloads, files) != data:
         raise ValueError("manifest or ZIP layout mismatch")
     return {"files": len(payloads), "bytes": len(data), "sha256": digest(data)}
 
@@ -380,27 +408,37 @@ def checksum(path, data):
 
 
 def verify(path):
+    return _verify(path, FILES)
+
+
+def _verify(path, files):
+    _check_files(files)
     path = Path(path)
     data = regular(path, ARCHIVE_LIMIT)
     if regular(path.with_suffix(".zip.sha256"), 2048) != checksum(path, data):
         raise ValueError("ZIP sidecar mismatch")
-    return inspect_zip(data)
+    return _inspect_zip(data, files)
 
 
 def build(path, root=ROOT):
+    return _build(path, root, FILES)
+
+
+def _build(path, root, files):
+    _check_files(files)
     path = Path(path)
     root = Path(root).resolve(strict=True)
     payloads = {}
     size = 0
-    for name in FILES:
+    for name in files:
         raw = source_bytes(root / name)
         size += len(raw)
         if size > ARCHIVE_LIMIT:
             raise ValueError("input too large")
         payloads[name] = raw
-    data = encode(payloads)
+    data = _encode(payloads, files)
     side = checksum(path, data)
-    inspect_zip(data)
+    _inspect_zip(data, files)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.parent.resolve() != path.parent.absolute():
         raise ValueError("redirected output directory")
@@ -410,7 +448,7 @@ def build(path, root=ROOT):
             with file.open("xb") as stream:
                 created.append(file)
                 stream.write(raw)
-        return verify(path)
+        return _verify(path, files)
     except Exception:
         for file in created:
             file.unlink(missing_ok=True)

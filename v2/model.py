@@ -43,7 +43,12 @@ def location(key):
     if not isinstance(key, str) or not re.fullmatch("[a-f0-9]{64}", key):
         raise ValueError("invalid approval")
     folder = Path.home() / ".nxak-v2" / "dispatch" / key
-    if folder.resolve() != folder.absolute() or folder.drive.startswith(chr(92)):
+    # While another process creates the claim directory, Windows realpath can
+    # retain the extended-length prefix on an otherwise identical local path.
+    resolved = folder.resolve()
+    absolute = folder.absolute()
+    extended = os.name == "nt" and str(resolved) == "\\\\?\\" + str(absolute)
+    if folder.drive.startswith(chr(92)) or (resolved != absolute and not extended):
         raise ValueError("redirected records")
     return folder
 
