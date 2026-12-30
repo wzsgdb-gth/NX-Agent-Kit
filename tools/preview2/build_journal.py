@@ -1,4 +1,4 @@
-"""NX Python 3.7+ worker for a single explicitly approved, new-part flange."""
+"""NX Python 3.7+ worker for a single explicitly approved, new-part flange or stepped shaft."""
 import hashlib
 import json
 import math
@@ -24,15 +24,17 @@ def fresh(output, receipt):
         raise ValueError("expected fresh output and receipt")
 
 
-def construct(nx, part, ops, sequence):
+def construct(nx, part, ops, sequence, *, shaft=False):
+    operation = "unite" if shaft else "subtract"
+    direction = [1.0, 0.0, 0.0] if shaft else [0.0, 0.0, 1.0]
     if list(part.Bodies):
         raise RuntimeError("expected an empty test part")
     for index, step in enumerate(sequence):
-        if step["op"] != ("create" if index == 0 else "subtract"):
-            raise ValueError("unexpected flange operation")
+        if step["op"] != ("create" if index == 0 else operation):
+            raise ValueError("unexpected solid operation")
         before = ops.bodies(part)
         ops.create(nx, part, "cylinder", {
-            "origin": step["origin_mm"], "dir": [0.0, 0.0, 1.0],
+            "origin": step["origin_mm"], "dir": direction,
             "d": step["diameter_mm"], "h": step["height_mm"],
         })
         after = ops.bodies(part)
@@ -41,7 +43,7 @@ def construct(nx, part, ops, sequence):
         if index:
             target, = before.values()
             key, = after.keys() - before.keys()
-            ops.combine(nx, part, target, after[key], "subtract")
+            ops.combine(nx, part, target, after[key], operation)
         bodies = list(part.Bodies)
         if len(bodies) != 1 or not bodies[0].IsSolidBody:
             raise RuntimeError("expected a single solid after each step")
@@ -52,9 +54,16 @@ def build(nx, session, folder, digest, plan, flange_steps, ops):
     fresh(output, receipt)
     validated = plan.evaluate(request(folder, digest))
     if validated["status"] != "validated":
-        raise ValueError("rejected flange plan")
+        raise ValueError("rejected solid plan")
     normalized = validated["plan"]
-    sequence = flange_steps.steps(normalized["params"])
+    shaft = normalized["operation"] == "shaft"
+    if shaft:
+        import shaft_spec
+        sequence = shaft_spec.steps(normalized["params"])
+    elif normalized["operation"] == "flange":
+        sequence = flange_steps.steps(normalized["params"])
+    else:
+        raise ValueError("unsupported solid plan")
     parts = session.Parts
     if parts.Work is not None or parts.Display is not None:
         raise ValueError("fresh session required")
@@ -67,11 +76,11 @@ def build(nx, session, folder, digest, plan, flange_steps, ops):
             raise RuntimeError("unexpected target")
 
     check_target()
-    construct(nx, part, ops, sequence)
+    construct(nx, part, ops, sequence, shaft=shaft)
     body, = list(part.Bodies)
     actual = ops.measure(nx.UF.UFSession.GetUFSession(), body)["volume_mm3"]
     if not math.isclose(actual, normalized["expected"]["volume_mm3"], rel_tol=0.001):
-        raise RuntimeError("unexpected flange volume")
+        raise RuntimeError("unexpected solid volume")
     check_target()
     request(folder, digest)
     fresh(output, receipt)

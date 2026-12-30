@@ -10,6 +10,10 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Nxak.Resident;
 
+#if NXAK_SHAFT_PREVIEW && !NXAK_PREVIEW
+#error Shaft previews require NXAK_PREVIEW.
+#endif
+
 namespace Nxak.P9 {
     public sealed class Step {
         public string Shape;
@@ -92,6 +96,9 @@ namespace Nxak.P9 {
                 ",\"work_part_tag\":\"" + model.Tag + "\",\"writer\":\"p9-v2\",\"seq\":" + sequence +
 #if NXAK_PREVIEW
                 ",\"preview_only\":true,\"hole_measurement\":true" +
+#if NXAK_SHAFT_PREVIEW
+                ",\"shaft_measurement\":true" +
+#endif
 #endif
                 ",\"locked\":" + Flag(locked) + ",\"remaining\":" + (150-attempts) +
                 ",\"bodies\":" + model.Count + ",\"undo\":" + Flag(!locked && previous != null && model.CanUndo) + "}";
@@ -134,8 +141,13 @@ namespace Nxak.P9 {
                 if (age < -1 || age > 15) result = "{\"state\":\"expired\"}";
                 else {
 #if NXAK_PREVIEW
-                    if (h[6]!="preview" || lines.Length!=2 || lines[1]!="flange" ||
+                    if (h[6]!="preview" || lines.Length!=2 ||
                         model.Count!=0 || model.Features!=0) throw new FormatException();
+#if NXAK_SHAFT_PREVIEW
+                    if (lines[1]!="flange" && lines[1]!="shaft") throw new FormatException();
+#else
+                    if (lines[1]!="flange") throw new FormatException();
+#endif
 #endif
                     var steps = lines.Skip(1).Select(Step.Parse).ToArray();
                     if (h[6]=="undo" ? steps.Length!=0 : (steps.Length==0 || (h[6]!="keep" && h[6]!="preview")))

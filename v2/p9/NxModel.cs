@@ -56,7 +56,11 @@ namespace Nxak.P9 {
             return data;
         }
 #if NXAK_PREVIEW
-        string FlangeCylinders(Body body) {
+        string CylinderRows(Body body, int axial) {
+            // UF gives an axis point and direction. Project the point onto YZ for
+            // the +X shaft or XY for the +Z flange. Axis sign is surface-specific.
+            int a=(axial+1)%3, b=(axial+2)%3;
+            bool shaft=axial==0;
             var rows=new List<string>();
             int planes=0;
             foreach(var face in body.GetFaces()) {
@@ -74,14 +78,14 @@ namespace Nxak.P9 {
                 if(type!=UFConstants.UF_MODL_CYLINDRICAL_FACE
                     || point.Concat(axis).Concat(box).Concat(new[]{diameter})
                         .Any(v=>Double.IsNaN(v)||Double.IsInfinity(v))
-                    || Math.Abs(axis[0])>1e-9 || Math.Abs(axis[1])>1e-9 || Math.Abs(Math.Abs(axis[2])-1)>1e-9
-                    || diameter<=0 || box[2]>=box[5] || (orientation!=1 && orientation!=-1))
-                    throw new InvalidOperationException("invalid flange surface");
-                // UF supplies a point on the axis. Only Z-parallel axes have constant X,Y.
-                var data=new[]{point[0],point[1],diameter,box[2],box[5],orientation};
+                    || Math.Abs(axis[a])>1e-9 || Math.Abs(axis[b])>1e-9 || Math.Abs(Math.Abs(axis[axial])-1)>1e-9
+                    || diameter<=0 || box[axial]>=box[axial+3] || (orientation!=1 && (shaft || orientation!=-1)))
+                    throw new InvalidOperationException("invalid cylindrical surface");
+                var data=new[]{point[a],point[b],diameter,box[axial],box[axial+3],orientation};
                 rows.Add("["+String.Join(",",data.Select(F))+"]");
             }
-            if(planes!=2 || rows.Count!=6) throw new InvalidOperationException("flange topology");
+            if(planes!=(shaft ? 3 : 2) || rows.Count!=(shaft ? 2 : 6))
+                throw new InvalidOperationException("preview topology");
             return "["+String.Join(",",rows)+"]";
         }
 #endif
@@ -138,7 +142,10 @@ namespace Nxak.P9 {
                 throw new InvalidOperationException("insufficient X clearance");
             string surfaces="";
 #if NXAK_PREVIEW
-            if(step.Shape=="flange") surfaces=",\"cylinders\":"+FlangeCylinders(body);
+            if(step.Shape=="flange") surfaces=",\"cylinders\":"+CylinderRows(body,2);
+#if NXAK_SHAFT_PREVIEW
+            if(step.Shape=="shaft") surfaces=",\"cylinders\":"+CylinderRows(body,0);
+#endif
 #else
             if(step.Shape=="flange" && body.GetFaces().Length!=8) throw new InvalidOperationException("flange faces");
 #endif

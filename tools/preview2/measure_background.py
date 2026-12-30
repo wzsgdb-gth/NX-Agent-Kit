@@ -42,8 +42,8 @@ def _unique(pairs):
     return data
 
 
-def _result(path, *, flange=False):
-    limit = 8192 if flange else 2048
+def _result(path, *, mode="bounds"):
+    limit = 2048 if mode == "bounds" else 8192
     if _regular(path).st_size > limit:
         raise ValueError("oversized measurement")
     with path.open("rb") as stream:
@@ -52,30 +52,35 @@ def _result(path, *, flange=False):
         raise ValueError("oversized measurement")
     data = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)
     fields = {"units", "solid_count", "bounds"}
-    if flange:
+    if mode != "bounds":
         fields.update(("volume_mm3", "face_count", "cylinders"))
     if not isinstance(data, dict) or set(data) != fields:
         raise ValueError("invalid measurement")
     count, bounds = data["solid_count"], data["bounds"]
     if data["units"] not in ("mm", "in") or type(count) is not int or not 0 <= count <= 10000:
         raise ValueError("invalid count or units")
-    if flange:
+    if mode != "bounds":
         volume, faces = data["volume_mm3"], data["face_count"]
         if (data["units"] != "mm" or count != 1
                 or type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0
-                or type(faces) is not int or not 6 <= faces <= 36):
+                or type(faces) is not int):
             raise ValueError("invalid reopened solid")
         rows = data["cylinders"]
-        if not isinstance(rows, list) or len(rows) != faces - 2:
-            raise ValueError("invalid cylinder count")
+        if not isinstance(rows, list):
+            raise ValueError("invalid cylinder data")
+        if mode == "shaft":
+            if not 2 <= len(rows) <= 8 or faces != 2 * len(rows) + 1:
+                raise ValueError("invalid shaft face count")
+        elif not 6 <= faces <= 36 or len(rows) != faces - 2:
+            raise ValueError("invalid flange face count")
         for row in rows:
             if (not isinstance(row, list) or len(row) != 6
                     or any(type(v) not in (int, float) or not math.isfinite(v) for v in row[:5])
                     or row[2] <= 0 or row[3] >= row[4]
                     or type(row[5]) is not int or row[5] not in (-1, 1)):
                 raise ValueError("invalid cylinder measurement")
-        if sum(row[5] == 1 for row in rows) != 1:
-            raise ValueError("expected one outer cylinder")
+        if sum(row[5] == 1 for row in rows) != (len(rows) if mode == "shaft" else 1):
+            raise ValueError("invalid outer cylinder count")
     if count == 0 and bounds is None:
         return data
     if (not count or not isinstance(bounds, list) or len(bounds) != 6
@@ -112,7 +117,7 @@ foreach ($n in 'None','All','LastSet','LastFilter','SpecifyFilter') {
     return ",".join(v.decode("ascii") for v in values)
 
 
-def _measure(root, source, *, flange=False):
+def _measure(root, source, *, mode):
     _local(root)
     if source.suffix.casefold() != ".prt":
         raise ValueError("expected a PRT file")
@@ -133,20 +138,20 @@ def _measure(root, source, *, flange=False):
         _regular(script)
         journal.write_bytes(script.read_bytes())
         env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
-                   NXAK_MEASURE_MODE="flange" if flange else "bounds",
+                   NXAK_MEASURE_MODE=mode,
                    NXAK_MEASURE_DIGEST=original[-1], NXAK_LOAD_ENUM=load_enum(root))
         subprocess.run([str(exe), str(journal)], cwd=folder, env=env, check=True, timeout=120,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if _snapshot(copy)[-1] != original[-1] or _snapshot(source) != original:
             raise ValueError("part changed during inspection")
-        return _result(folder / "result.json", flange=flange)
+        return _result(folder / "result.json", mode=mode)
 
 
-def _inspect(root, source, *, flange):
+def _inspect(root, source, *, mode):
     """Never retry failed or ambiguous jobs. Do not disclose local paths."""
     try:
-        return _measure(Path(root), Path(source), flange=flange)
+        return _measure(Path(root), Path(source), mode=mode)
     except subprocess.TimeoutExpired:
         raise ValueError("measurement_timeout_no_retry") from None
     except subprocess.CalledProcessError:
@@ -157,9 +162,9 @@ def _inspect(root, source, *, flange):
 
 def measure(root: Path, source: Path) -> dict:
     """Return original unit, solid count and combined bounds."""
-    return _inspect(root, source, flange=False)
+    return _inspect(root, source, mode="bounds")
 
 
-def reopen(root: Path, source: Path) -> dict:
-    """Read one metric flange copy. Caller must compare against the requested plan."""
-    return _inspect(root, source, flange=True)
+def reopen(root: Path, source: Path, *, shaft=False) -> dict:
+    """Read one metric flange or stepped shaft copy. Caller must compare against the requested plan."""
+    return _inspect(root, source, mode="shaft" if shaft else "flange")

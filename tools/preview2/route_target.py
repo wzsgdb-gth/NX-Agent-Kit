@@ -9,7 +9,7 @@ else:
     import front_checks
 
 
-def select_front(root: Path, profile: str | None = None):
+def select_front(root: Path, profile: str | None = None, *, shaft=False):
     """Return the pinned writer and its fresh status. Never fall back on explicit selection."""
     try:
         found = front.session.discover(root)
@@ -35,7 +35,7 @@ def select_front(root: Path, profile: str | None = None):
             try:
                 writer = front.PreviewWriter(root, name)
                 status = writer.status()
-                front_checks.validate_before(status)
+                front_checks.validate_before(status, shaft=shaft)
             except (OSError, RuntimeError, ValueError, KeyError, TypeError):
                 # Discovery also includes expired grants and read-only sessions.
                 continue

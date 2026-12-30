@@ -59,7 +59,7 @@ def installation(root, engine):
     runtime = {name: _snapshot(root / name)[-1] for name in files}
     runtime["inventory_fingerprint"] = fingerprint
     runtime["discovery"] = _snapshot(compat_inventory.SCRIPT)[-1]
-    names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec",
+    names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec", "shaft_spec",
              "flange_steps", "hole_check", "engine_views", "measure_background",
              "compat_inventory", "bridge_probe", "batch_plan"]
     if engine == "background":
@@ -94,7 +94,10 @@ def dispatch(raw, intent, root=None, *, output=None, profile=None, approval=None
         if output is not None:
             return reject("preview_has_no_output")
         try:
-            writer, current = route_target.select_front(root, profile)
+            if "segments" in route["params_mm"][0]:
+                writer, current = route_target.select_front(root, profile, shaft=True)
+            else:
+                writer, current = route_target.select_front(root, profile)
             binding.update(profile=writer.profile, status=current)
             result.update(pid=current["session_pid"], sequence=current["seq"])
         except Exception:

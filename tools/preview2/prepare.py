@@ -26,7 +26,21 @@ def prepare(raw: bytes, engine: str) -> dict:
     normalized = validated["plan"]
     params = normalized["params"]
     try:
-        view = engine_views.payload(engine, params)
+        if normalized["operation"] == "shaft":
+            if __package__:
+                from . import shaft_spec
+            else:
+                import shaft_spec
+            if engine == "foreground":
+                if params != {"segments": [{"d": 20, "l": 10}, {"d": 12, "l": 20}]}:
+                    raise ValueError("unsupported_geometry")
+                view = {"step": "shaft"}
+            else:
+                view = {"shape": "shaft", "params": shaft_spec.normalize(params, "mm")}
+            steps = shaft_spec.steps(params)
+        else:
+            view = engine_views.payload(engine, params)
+            steps = flange_steps.steps(params)
     except ValueError:
         return {**reply, "error": "unsupported_geometry"}
     requirements = ["explicit_write_grant", "new_empty_mm_part"]
@@ -36,12 +50,12 @@ def prepare(raw: bytes, engine: str) -> dict:
     else:
         requirements.extend(["isolated_session", "fresh_output", "reopen_and_measure"])
     return {**reply, "status": "prepared", "plan": normalized, "payload": view,
-            "steps": flange_steps.steps(params), "requirements": requirements,
+            "steps": steps, "requirements": requirements,
             "recovery": "none"}
 
 
 def main():
-    cli = argparse.ArgumentParser(description="Prepare an offline flange preview. No NX execution.")
+    cli = argparse.ArgumentParser(description="Prepare an offline flange or shaft preview. No NX execution.")
     cli.add_argument("engine", help="foreground or background")
     cli.add_argument("source", help="original UTF-8 plan file or - for stdin")
     args = cli.parse_args()

@@ -13,7 +13,13 @@ public class NxakTestWriter {
         if (busy) return;
         if (writer!=null && !writer.Closed) { Stop(); return; }
         Stop();
-#if NXAK_PREVIEW
+#if NXAK_PREVIEW && NXAK_SHAFT_PREVIEW
+        if(MessageBox.Show("Allow local previews for 15 minutes in ONE NEW unsaved metric test part?\n"+
+            "One fixed flange or stepped shaft per preview, up to 150 previews.\n"+
+            "Measure cylindrical faces, bounds and volume. Automatic rollback. No keep or save.\n"+
+            "Do not edit or switch the test part. Reload this DLL to revoke.",
+            "NXAK 07.9 Preview",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes) return;
+#elif NXAK_PREVIEW
         if(MessageBox.Show("Allow local flange previews for 15 minutes in ONE NEW unsaved metric test part?\n"+
             "One fixed flange per preview, up to 150 previews. Automatic rollback. No keep or save.\n"+
             "Do not edit or switch the test part. Reload this DLL to revoke.",

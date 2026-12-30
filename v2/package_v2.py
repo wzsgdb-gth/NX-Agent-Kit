@@ -125,6 +125,7 @@ V2_FILES = [
     "MODEL.md",
     "dispatch_receipt.py",
     "tests/test_model.py",
+    "tests/test_model_shaft.py",
     "tests/test_dispatch_receipt.py",
     "tests/test_dispatch_suite.py",
     "bridge_inventory.py",
@@ -200,6 +201,7 @@ V2_FILES = [
     "workshop_tools.py",
 ]
 DISPATCH_TESTS = (
+    "shaft_spec", "shaft_build", "shaft_front",
     "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
     "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
     "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
@@ -217,6 +219,7 @@ FILES = tuple(
                 "test_solid_probe", "test_front_readback", "test_audit_front", "test_audit_sessions",
             )),
             *("tools/preview2/" + name for name in (
+                "shaft_spec.py", "shaft.json", "mixed.json", "check_part.py", "verify_front.py",
                 "PLAN.md", "flange.json", "flanges.json", "flange_inch.json",
                 "dispatch.py", "route_plan.py", "route_target.py", "front.py", "front_checks.py",
                 "batch.py", "batch_audit.py", "batch_plan.py", "build.py", "build_journal.py",

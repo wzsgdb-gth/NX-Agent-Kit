@@ -1,4 +1,4 @@
-"""03.7 Independently reopen a metric flange copy and compare its measured geometry."""
+"""03.7 Independently reopen a metric flange or shaft copy and compare its measured geometry."""
 import argparse
 import json
 import math
@@ -20,11 +20,29 @@ def check(raw, root, source, *, front=None):
     normalized = evaluated["plan"]
     params, expected = normalized["params"], normalized["expected"]
     try:
-        measured = build.reopen(root, source)
+        shaft = normalized.get("operation") == "shaft"
+        measured = build.reopen(root, source, shaft=True) if shaft else build.reopen(root, source)
     except (ValueError, OSError):
         return {**reply, "error": "reopen_failed"}
     if not build.matches(measured, expected, params, measured.get("volume_mm3")):
         return {**reply, "status": "mismatch", "error": "geometry_mismatch", "measured": measured}
+    if shaft:
+        import shaft_spec
+        rows = shaft_spec.verify(measured["cylinders"], params)
+        if front is not None:
+            try:
+                others = shaft_spec.verify(front["cylinders"], params)
+                if (not build.close_number(front["volume_mm3"], measured["volume_mm3"], relative=1e-6)
+                        or any(not build.close_number(a, b, absolute=.001)
+                               for a, b in zip(front["bounds_mm"], measured["bounds"], strict=True))
+                        or any(abs(a[i] - b[i]) > .001 for a, b in zip(rows, others, strict=True)
+                               for i in range(5))):
+                    raise ValueError("shaft measurements differ")
+            except (KeyError, ValueError, TypeError, OverflowError):
+                return {**reply, "status": "mismatch", "error": "front_mismatch"}
+        return {**reply, "status": "verified", "compared_front": front is not None,
+                "measured": measured, "segments": [
+                    dict(start_mm=r[3], end_mm=r[4], diameter_mm=r[2]) for r in rows]}
     rows = hole_check.verify(measured["cylinders"], params)
     if front is not None:
         try:

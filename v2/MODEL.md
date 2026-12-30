@@ -1,4 +1,4 @@
-# 07.8 · 法兰前台预览与后台建模
+# 07.9 · 阶梯轴和法兰的前台预览与后台建模
 
 在解压包 v2 目录运行，外部 Python 3.12。以下入口可在禁用第三方包的环境下工作。执行时仍需本机 NX、对应许可和写入授权。只使用自己的可信安装、计划和新输出目录。示例是几何验收件，不能作为标准件选型依据。
 
@@ -11,7 +11,18 @@ python -I -S -B model.py plan $plan --intent preview
 python -I -S -B model.py plan $plan --intent create
 ~~~
 
-plan 不连接 NX。按[计划格式](../tools/preview2/PLAN.md)校验，输出毫米参数、请求编号和理论体积。原计划字段 preview 和 scope 用于校验，执行通道由命令显式指定。preview 只支持固定 80 mm 四孔测试件。create 支持单件或 flanges.json 这样的 1 至 12 件顺序批次，可混用英寸和毫米。
+plan 不连接 NX。按[计划格式](../tools/preview2/PLAN.md)校验，输出毫米参数、请求编号和理论体积。原计划字段 preview 和 scope 用于校验，执行通道由命令显式指定。preview 支持固定 80 mm 四孔法兰和固定 30 mm 阶梯轴，阶梯轴要求新预览桥。create 支持单件或 flanges.json 这样的 1 至 12 件顺序批次，可混用英寸和毫米。
+
+## 阶梯轴与混合批次
+
+~~~powershell
+$axis = '..\tools\preview2\shaft.json'
+$mix = '..\tools\preview2\mixed.json'
+python -I -S -B model.py plan $axis --intent preview
+python -I -S -B model.py plan $mix --intent create
+~~~
+
+下面命令中的 $plan 可改为 $axis。后台还可以改用 $mix，依次创建三段轴、法兰和英寸输入的两段轴。每个输出目录需独立核对和批准。保存件统一为毫米制。前台只能预览单件。
 
 ## 后台创建
 
@@ -29,11 +40,17 @@ python -I -S -B model.py status $key
 python -I -S -B model.py audit $plan --output $out
 ~~~
 
-创建时独立运行 NX，保存 model.prt，重开副本核对孔位、尺寸与体积。批次在 01、02 等子目录依次生成零件。仅在批次已启动后，新建输出目录下的 STOP 空文件可请求在下一件开始前停止。检查实际回执确认停止结果。audit 不运行 NX，只核对完整成功记录、计划原始字节、保存和重开测量、标记及当前文件摘要。不能鉴定本地记录来源。
+创建时独立运行 NX，保存 model.prt，重开副本核对孔位或各轴段、尺寸与体积。批次在 01、02 等子目录依次生成零件。仅在批次已启动后，新建输出目录下的 STOP 空文件可请求在下一件开始前停止。检查实际回执确认停止结果。audit 不运行 NX，只核对完整成功记录、计划原始字节、保存和重开测量、标记及当前文件摘要。不能鉴定本地记录来源。
+
+如需重新实测，可指定自己的本机非装配 PRT 和一份单件计划。inspect 会启动独立 NX 进程并占用许可，测量临时副本，不保存或覆盖原文件。退出码 0 表示几何符合，2 表示未通过，详见 inspection 字段。
+
+~~~powershell
+python -I -S -B model.py inspect $plan --root $nx --part (Join-Path $out 'model.prt')
+~~~
 
 ## 前台预览
 
-需要单独的 [P9 预览桥](p9/README.md)。在 v2 目录使用 PowerShell 执行 `./p9/build.ps1 -Root $nx -OutDir $newFolder -PreviewOnly`，其中 $newFolder 指向新的本机编译目录。核对输出后在 NX 按 Ctrl+U 加载 NxakPreview037.dll。在空闲测试会话中使用本机编译的 PreviewOnly 版，经 NX 操作者同意后仅对授权的新建未保存毫米测试件预览。07.6 只读桥不能授予写入权限。多会话可加 --profile 明确指定已确认的预览会话。准备和执行必须使用同一目标。
+需要单独的 [P9 预览桥](p9/README.md)。在 v2 目录使用 PowerShell 执行 `./p9/build.ps1 -Root $nx -OutDir $newFolder -PreviewOnly`，其中 $newFolder 指向新的本机编译目录。仅法兰时加载 NxakPreview037.dll。要同时支持固定阶梯轴，编译时另加 -ShaftPreview，核对后在 NX 按 Ctrl+U 加载 NxakPreview079.dll。请选择一种预览桥，不要在同一会话混用。在空闲测试会话中使用本机编译的 PreviewOnly 版，经 NX 操作者同意后仅对授权的新建未保存毫米测试件预览。07.6 只读桥不能授予写入权限。多会话可加 --profile 明确指定已确认的预览会话。准备和执行必须使用同一目标。
 
 ~~~powershell
 python -I -S -B model.py preview $plan --root $nx

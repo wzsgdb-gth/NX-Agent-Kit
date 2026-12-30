@@ -1,4 +1,4 @@
-"""One-shot local flange modelling. No engine fallback, job replay or implicit approval."""
+"""One-shot local modelling. No engine fallback, job replay or implicit approval."""
 import argparse
 import hashlib
 import json
@@ -31,7 +31,11 @@ def result(state, **fields):
 
 def offline(raw, intent):
     route = dispatch.route_plan.resolve(raw, intent)
-    estimates = [dispatch.plan.flange_spec.expected(p)["volume_mm3"] for p in route["params_mm"]]
+    doc = dispatch.plan.plan_receipt.parse(raw)
+    items = [raw] if doc["protocol"] == "nxak.plan/1" else dispatch.route_plan.batch_plan.decode(raw)
+    normalized = [dispatch.plan.evaluate(item)["plan"] for item in items]
+    estimates = [entry["expected"]["volume_mm3"] for entry in normalized]
+    route["operations"] = [entry["operation"] for entry in normalized]
     return result("validated", **route, expected_mm3=estimates, execution_authorized=False)
 
 
@@ -142,12 +146,15 @@ def submit(raw, intent, root, *, output=None, profile=None, approval=None):
 def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     sub = cli.add_subparsers(dest="action", required=True)
-    for action in ("plan", "create", "preview", "audit", "status"):
+    for action in ("plan", "create", "preview", "audit", "status", "inspect"):
         p = sub.add_parser(action, allow_abbrev=False)
         if action == "status":
             p.add_argument("approval")
             continue
         p.add_argument("source", type=Path)
+        if action == "inspect":
+            p.add_argument("--root", type=Path, required=True)
+            p.add_argument("--part", type=Path, required=True)
         if action == "plan":
             p.add_argument("--intent", required=True, choices=["preview", "create"])
         if action in ("create", "audit"):
@@ -168,6 +175,10 @@ def main():
             raw = dispatch.plan.read_source(source)
             if args.action == "plan":
                 answer = offline(raw, args.intent)
+            elif args.action == "inspect":
+                import check_part
+                checked = check_part.check(raw, args.root, args.part)
+                answer = result(checked["status"], inspection=checked)
             elif args.action == "audit":
                 answer = dispatch_receipt.verify(args.output, raw)
             else:

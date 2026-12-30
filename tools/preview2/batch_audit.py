@@ -1,4 +1,4 @@
-"""Read-only verification of a finished background flange. Never dispatch NX."""
+"""Read-only verification of a finished background flange or stepped shaft. Never dispatch NX."""
 import hashlib
 import json
 from pathlib import Path
@@ -29,6 +29,8 @@ def _validate(record, expected_fields, normalized):
     for name, value in expected_fields.items():
         if type(record[name]) is not type(value) or record[name] != value:
             raise ValueError("unexpected receipt field")
+    if normalized["operation"] not in ("flange", "shaft"):
+        raise ValueError("unsupported operation")
     measured = record["measured"]
     if type(measured) is not dict or set(measured) != {
         "units", "solid_count", "bounds", "volume_mm3", "face_count", "cylinders"

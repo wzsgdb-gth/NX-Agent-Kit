@@ -1,4 +1,4 @@
-"""03.3 Single new background flange. Never reopen the foreground session."""
+"""03.3 Single new background flange or stepped shaft. Never reopen the foreground session."""
 import argparse
 import hashlib
 import json
@@ -10,13 +10,14 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 if __package__:
-    from . import plan, prepare, hole_check
+    from . import plan, prepare, hole_check, shaft_spec
     from .measure_background import _local, _regular, _snapshot, reopen
 else:
     sys.path.insert(0, str(HERE))
     import plan
     import prepare
     import hole_check
+    import shaft_spec
     from measure_background import _local, _regular, _snapshot, reopen
 
 
@@ -28,7 +29,7 @@ def exclusive(path, data):
 def launch(root, output, digest):
     library = HERE / "v2" if (HERE / "v2").is_dir() else HERE.parents[1] / "v2"
     for name in ("build_journal.py", "flange_spec.py", "flange_steps.py",
-                 "plan.py", "plan_receipt.py", "solid_ops.py"):
+                 "plan.py", "plan_receipt.py", "shaft_spec.py", "solid_ops.py"):
         src = (library if name == "solid_ops.py" else HERE) / name
         _regular(src)
         exclusive(output / name, src.read_bytes())
@@ -54,12 +55,15 @@ def close_number(value, expected, *, relative=0, absolute=0):
 
 
 def matches(actual, expected, params, volume):
+    shaft = "segments" in params
+    expected_faces = 2 * len(params["segments"]) + 1 if shaft else params["count"] + 4
     if (type(actual) is not dict or actual.get("units") != "mm"
             or type(actual.get("solid_count")) is not int or actual["solid_count"] != 1
-            or type(actual.get("face_count")) is not int or actual["face_count"] != params["count"] + 4):
+            or type(actual.get("face_count")) is not int or actual["face_count"] != expected_faces):
         return False
     try:
-        hole_check.verify(actual.get("cylinders"), params)
+        verifier = shaft_spec if shaft else hole_check
+        verifier.verify(actual.get("cylinders"), params)
     except ValueError:
         return False
     bounds = actual.get("bounds")
@@ -103,10 +107,10 @@ def build(raw, root, output, *, allow_write=False):
         snapshot = _snapshot(part)
         reply["changes"].append("model.prt")
         reply["error"] = "reopen_unconfirmed"
-        measured = reopen(root, part)
+        normalized = preview["plan"]
+        measured = reopen(root, part, shaft=True) if normalized["operation"] == "shaft" else reopen(root, part)
         if _snapshot(part) != snapshot or _snapshot(request)[-1] != digest:
             raise ValueError("changed while verifying")
-        normalized = preview["plan"]
         reply["error"] = "geometry_mismatch"
         if matches(measured, normalized["expected"], normalized["params"], volume):
             reply.update(measured=measured, model_sha256=snapshot[-1],
@@ -122,7 +126,7 @@ def build(raw, root, output, *, allow_write=False):
 
 
 def main():
-    cli = argparse.ArgumentParser(description="Build and reopen one new background flange")
+    cli = argparse.ArgumentParser(description="Build and reopen one new background flange or stepped shaft")
     cli.add_argument("source")
     cli.add_argument("--root", required=True)
     cli.add_argument("--output", required=True, help="new absolute job directory")

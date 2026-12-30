@@ -1,4 +1,4 @@
-"""Preview one fixed flange on an explicitly selected rollback-only bridge."""
+"""Preview one fixed flange or shaft on an explicitly selected rollback-only bridge."""
 import argparse
 import json
 from pathlib import Path
@@ -36,8 +36,11 @@ def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=Non
     if allow_preview is not True or type(timeout) not in (int, float) or not 0 < timeout <= 60:
         return {**result, "error": "check_preview_permission_or_timeout"}
     try:
+        shape = request["plan"]["operation"]
+        if shape not in ("flange", "shaft") or request["payload"] != {"step": shape}:
+            raise ValueError("preview_shape_mismatch")
         before = writer.status()
-        front_checks.validate_before(before)
+        front_checks.validate_before(before, shaft=shape == "shaft")
         if expected_status is not None and before != expected_status:
             raise ValueError("target_changed")
     except Exception:
@@ -46,7 +49,7 @@ def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=Non
     result.update(status="uncertain", seq=seq, operation_id=key, changes=None,
                   recovery="inspect_session_do_not_replay", error="publication_unconfirmed")
     try:
-        ack = writer.submit(key, seq, "preview", [{"shape": request["payload"]["step"]}])
+        ack = writer.submit(key, seq, "preview", [{"shape": shape}])
         if ack != {"id": key, "seq": seq, "state": "submitted"} or type(ack["seq"]) is not int:
             return result
         result["error"] = "rollback_unconfirmed"
@@ -58,7 +61,7 @@ def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=Non
             if receipt.get("id") != key or receipt.get("seq") != seq or time.monotonic() >= deadline:
                 return result
             time.sleep(0.05)
-        measured = front_checks.measurement(receipt, key, seq, request["plan"]["expected"])
+        measured = front_checks.measurement(receipt, key, seq, request["plan"]["expected"], shape=shape)
         result["error"] = "postcheck_unconfirmed"
         front_checks.validate_after(before, writer.status())
         return {**result, "status": "rolled_back", "changes": [], "measured": measured,
@@ -68,7 +71,7 @@ def preview(raw, writer, *, allow_preview=False, timeout=15, expected_status=Non
 
 
 def main():
-    cli = argparse.ArgumentParser(description="Local fixed flange preview, no keep or save")
+    cli = argparse.ArgumentParser(description="Local fixed flange or shaft preview, no keep or save")
     modes = cli.add_subparsers(dest="command", required=True)
     for name in ("list", "preview", "release"):
         parser = modes.add_parser(name)
