@@ -1,3 +1,30 @@
+# NXAK 03 · UG/NX 单件测量
+
+在可信的解压目录中使用 Windows 外部 Python 3.12，先运行 diagnose.py 检查目标。命令行显示中文摘要，给 measure.py 加 --json 可供 Agent 读取。两个入口均统计单个零件中的全部实体，忽略片体。装配件不支持。units 表示原件单位，bounds_mm 为绝对坐标系的最小 XYZ 和最大 XYZ，size_mm 为三个方向的跨度，均换算成毫米。空件或无实体返回 null，多个实体取整体范围。UF AskBoundingBox 给出轴向包围范围，复杂几何可能偏大，不作公差检验、最小旋转包围盒或体积依据。
+
+## 后台测量
+
+仅在确认可信 NX 安装、可信本地单件和可占用许可后执行。指定两个本机绝对路径。只打开临时副本，禁止加载装配组件，执行前后复核源文件和副本。每次启动一个独立 NX 进程，失败或超时停止检查，不自动重试。部分 NX 的 Python 枚举缺少 None，工具通过同一安装的 NXOpen.dll 提取映射并对照内置 Python 其他成员，无法确认时停止。
+
+~~~powershell
+py -3.12 -I -S -B measure.py --json background --root "D:\Siemens\NX1872" --part "D:\Samples\part.prt"
+~~~
+
+## 前台测量
+
+~~~powershell
+py -3.12 -I -S -B bridge_probe.py build --measure --root "D:\Siemens\NX1872"
+py -3.12 -I -S -B bridge_probe.py verify --dll "替换为输出的绝对路径\NxakMeasure.dll" --root "D:\Siemens\NX1872"
+~~~
+
+candidate_matches 后在目标 NX 空闲测试会话 Ctrl+U 加载对应的 NxakMeasure.dll 并确认 15 分钟只读测量授权。不要同时开启两份授权。基础版 NxakReadOnly.dll 不提供测量。测量版需同目录 NXOpen.UF.dll，授权范围包括期间切换的工作件。测量时保持工作件与显示件一致且不编辑。仅选择唯一匹配会话，检查三次响应的零件标识。测量版在读取零件计数时一并计算包围盒，最多 256 个体（含片体），循环预算约 500 ms，超限或数据不一致拒绝返回尺寸。退出码 2 表示需检查，不应改用另一执行通道重试。
+
+~~~powershell
+py -3.12 -I -S -B measure.py --json foreground
+~~~
+
+本版修改了桥源码，02.4 候选可能需要重新核对。可继续使用原包与原 DLL 回退。2026-12-30 实测 NX1872.1500 独立进程加载测量版和临时空白件，验证毫米、英寸与多实体合并。后台副本核对 13 个样件，原件摘要一致。交互式加载和其他 NX 版本另行验收。下文保留历版诊断命令。
+
 # NXAK 02.4 · 本机适配经验库
 
 适用于 Windows 和外部 Python 3.12，解压后在包根目录运行。首次使用见下文 02.2。每台电脑独立存储。经验库只帮助找回匹配的诊断配置、查看最近一次成功的能力和时间。它不会启动建模或恢复授权。

@@ -18,7 +18,12 @@ public class NxakReadOnly
     {
         if (bridge != null && !bridge.Closed) { Stop(); return; }
         Stop();
-        if (MessageBox.Show("Allow local NXAK read-only status, units and part counts for 15 minutes?",
+#if NXAK_MEASURE
+        const string permission = "Allow local NXAK read-only status, units, part counts and solid bounding box measurements for 15 minutes?";
+#else
+        const string permission = "Allow local NXAK read-only status, units and part counts for 15 minutes?";
+#endif
+        if (MessageBox.Show(permission,
             "NXAK", MessageBoxButtons.YesNo, MessageBoxIcon.Question,
             MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
         try
@@ -75,9 +80,62 @@ public class NxakReadOnly
         foreach (var feature in part.Features) if (++features > 10000) throw new InvalidOperationException();
         return "{\"connected\":true,\"work_part\":true,\"body_count\":" + bodies
             + ",\"work_part_tag\":\"" + Convert.ToUInt64(part.Tag).ToString(System.Globalization.CultureInfo.InvariantCulture)
-            + "\",\"feature_count\":" + features + "}";
+            + "\",\"feature_count\":" + features
+#if NXAK_MEASURE
+            + Measurement(part, bodies)
+#endif
+            + "}";
     }
 
+#if NXAK_MEASURE
+    // Optional diagnostics: omit the entire measurement on unsupported input,
+    // inconsistent geometry or a timeout. Never return a partial bounding box.
+    private static string Measurement(Part part, int bodyCount)
+    {
+        if (bodyCount > 256) return "";
+        try
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            var parts = Session.GetSession().Parts;
+            if (parts.Work != part || parts.Display != part || part.ComponentAssembly.RootComponent != null)
+                return "";
+            string units;
+            if (part.PartUnits == BasePart.Units.Millimeters) units = "mm";
+            else if (part.PartUnits == BasePart.Units.Inches) units = "in";
+            else return "";
+
+            var modl = NXOpen.UF.UFSession.GetUFSession().Modl;
+            var combined = new double[6];
+            int seen = 0, solids = 0;
+            foreach (Body body in part.Bodies)
+            {
+                // Budget the optional work below the resident RPC's 1.5s limit.
+                if (++seen > bodyCount || timer.ElapsedMilliseconds >= 500) return "";
+                if (!body.IsSolidBody) continue;
+                var box = new double[6];
+                modl.AskBoundingBox(body.Tag, box);
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    double lo = box[axis], hi = box[axis + 3];
+                    if (Double.IsNaN(lo) || Double.IsInfinity(lo)
+                        || Double.IsNaN(hi) || Double.IsInfinity(hi) || lo > hi) return "";
+                    combined[axis] = solids == 0 ? lo : Math.Min(combined[axis], lo);
+                    combined[axis + 3] = solids == 0 ? hi : Math.Max(combined[axis + 3], hi);
+                }
+                ++solids;
+            }
+            if (seen != bodyCount || parts.Work != part || parts.Display != part
+                || timer.ElapsedMilliseconds >= 500) return "";
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            string bounds = solids == 0 ? "null" : "[" + String.Join(",",
+                Array.ConvertAll(combined, value => value.ToString("R", culture))) + "]";
+            return ",\"measurement\":{\"units\":\"" + units + "\",\"solid_count\":"
+                + solids.ToString(culture) + ",\"bounds\":" + bounds + "}";
+        }
+        catch (Exception) { return ""; }
+    }
+
+#endif
     private static void Stop()
     {
         if (timer != null) { timer.Stop(); timer.Dispose(); timer = null; }

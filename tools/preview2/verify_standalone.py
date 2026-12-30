@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import diagnose as diag
+import measure
 import bridge_probe as probe
 
 
@@ -23,13 +24,15 @@ def wait_for(proc, path):
 
 def check(row, unit, folder):
     root = Path(row["root"])
-    build = probe.build(row, folder)
+    build = probe.build(row, folder, measure=True)
+    if not build.get("dll"):
+        raise RuntimeError(Path(build["log"]).read_bytes()[:500])
     dll = Path(build["dll"])
     cwd = dll.parent
     _, compiler, nx, util, *_ = probe.inputs(row)
     exe = cwd / "DiagnosticHost.exe"
     subprocess.run([str(compiler), "/nologo", "/platform:x64", "/out:" + str(exe),
-                    "/r:" + str(dll), "/r:" + str(nx), "/r:" + str(util),
+                    "/r:" + str(dll), "/r:" + str(nx), "/r:" + str(util), "/r:" + str(nx.with_name("NXOpen.UF.dll")),
                     str(Path(__file__).resolve().with_name("DiagnosticHost.cs"))],
                    cwd=cwd, check=True, timeout=45)
     env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
@@ -51,6 +54,17 @@ def check(row, unit, folder):
                     if (result.get("units") != unit or result.get("body_count") != 0
                             or result["next_action"] != "read_only_ready"):
                         raise RuntimeError(result)
+                if measure.foreground(root, proc.pid)["size_mm"] is not None:
+                    raise RuntimeError("expected no solids")
+                (cwd / "blocks").touch()
+                wait_for(proc, cwd / "built")
+                value = measure.foreground(root, proc.pid)
+                print(unit, value)
+                scale = 25.4 if unit == "in" else 1.0
+                expected = [-1, -2, 1, 3, 0, 4]
+                if value["solid_count"] != 2 or any(
+                        abs(value["bounds_mm"][i] - n * scale) > 1e-5 for i, n in enumerate(expected)):
+                    raise RuntimeError("combined bounds mismatch")
         finally:
             (cwd / "done").touch()
             proc.wait(timeout=45)

@@ -39,6 +39,15 @@ class DiagnosticHost {
                         unit == "mm" ? Part.Units.Millimeters : Part.Units.Inches);
                     File.WriteAllText("created", "");
                 }
+                if (File.Exists("blocks") && !File.Exists("built")) {
+                    var uf = NXOpen.UF.UFSession.GetUFSession().Modl;
+                    NXOpen.Tag feature;
+                    foreach (double offset in new double[]{-1.0, 2.0}) {
+                        uf.CreateBlock1(NXOpen.UF.FeatureSigns.Nullsign,
+                            new double[]{offset, -2.0, 1.0}, new string[]{"1","2","3"}, out feature);
+                    }
+                    File.WriteAllText("built", "");
+                }
                 bridge.Tick(method => (string)inspect.Invoke(null, new object[]{method}));
                 Thread.Sleep(10);
             }

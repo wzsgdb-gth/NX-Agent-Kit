@@ -70,12 +70,17 @@ def managed(root):
     return [complete[0] / n for n in names]
 
 
-def inputs(row):
+def inputs(row, *, measure=False):
     refs = managed(Path(row["root"]))
     csc = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     if not csc.is_file():
         raise ValueError("compiler_unavailable")
     src = BASE / "v2/resident"
+    if measure:
+        uf = refs[0].with_name("NXOpen.UF.dll")
+        if not uf.is_file() or uf.resolve() != uf.absolute():
+            raise ValueError("check_managed_references")
+        refs.append(uf)
     return [Path(row["executable"]), csc, *refs,
             src / "Bridge.cs", src / "NxPlugin.cs"]
 
@@ -85,30 +90,31 @@ def snapshot(files):
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
-def build(row, parent):
-    files = inputs(row)
+def build(row, parent, *, measure=False):
+    files = inputs(row, measure=measure)
     identity = snapshot(files)
-    _, compiler, nx, utilities, bridge, entry = files
+    _, compiler, nx, utilities, *optional, bridge, entry = files
+    flags = ["/define:NXAK_MEASURE", "/reference:" + str(optional[0])] if measure else []
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(prefix="ro-" + identity[:8] + "-", dir=parent))
-    dll = folder / "NxakReadOnly.dll"
+    dll = folder / ("NxakMeasure.dll" if measure else "NxakReadOnly.dll")
     proc = subprocess.run([str(compiler), "/nologo", "/noconfig", "/platform:x64", "/target:library",
                            "/out:" + str(dll), "/reference:System.dll", "/reference:System.Core.dll",
                            "/reference:System.Windows.Forms.dll", "/reference:" + str(nx),
-                           "/reference:" + str(utilities), str(bridge), str(entry)],
+                           "/reference:" + str(utilities), *flags, str(bridge), str(entry)],
                           cwd=folder, capture_output=True, timeout=60)
     if proc.returncode or not dll.is_file():
         (folder / "compile.log").write_bytes(proc.stdout + proc.stderr)
         return {"next_action": "review_compile_error", "log": str(folder / "compile.log")}
     if snapshot(files) != identity:
         raise ValueError("inputs_changed_rebuild")
-    record = {"root": row["root"], "version": row["product_version"], "inputs": identity,
+    record = {"measure": measure, "root": row["root"], "version": row["product_version"], "inputs": identity,
               "dll_sha256": digest(dll)}
     (folder / "build.json").write_text(json.dumps(record, indent=2), encoding="utf8")
     return {"next_action": "load_in_matching_nx_and_confirm", "dll": str(dll), **record}
 
 
-def status(root, pid, detail=False):
+def status(root, pid, detail=False, *, measure=False):
     if not pid:
         return {"next_action": "start_matching_nx"}
     found = session.discover(root)
@@ -148,6 +154,8 @@ def status(root, pid, detail=False):
         return {**basic, "bodies_api": "unconfirmed", "next_action": "check_part_info"}
     if "work_part_tag" not in counts:
         return {**basic, "bodies_api": "called_without_identity", "next_action": "update_read_only_bridge"}
+    if measure and "measurement" in counts:
+        basic["measurement"] = counts["measurement"]
     return {**basic, "bodies_api": "verified", "body_count": count}
 
 
@@ -157,19 +165,23 @@ def main():
     parser.add_argument("--root", type=Path)
     parser.add_argument("--out", type=Path, default=Path.home() / ".nxak-v2/bridges")
     parser.add_argument("--dll", type=Path)
+    parser.add_argument("--measure", action="store_true", help="build optional UF measurement edition")
     args = parser.parse_args()
+    if args.measure and args.action != "build":
+        parser.error("--measure is for build only")
     row, pid, problem = detect(args.root)
     if problem:
         return {"next_action": problem}
     common = {"root": row["root"], "version": row["product_version"]}
     if args.action == "build":
-        return {**common, **build(row, args.out.resolve())}
+        return {**common, **build(row, args.out.resolve(), measure=args.measure)}
     if args.action == "verify":
-        if not args.dll or args.dll.name != "NxakReadOnly.dll":
+        if not args.dll or args.dll.name not in ("NxakReadOnly.dll", "NxakMeasure.dll"):
             return {**common, "next_action": "specify_candidate_dll"}
         saved = json.loads(args.dll.with_name("build.json").read_text(encoding="utf8"))
-        ok = (saved.get("root") == row["root"] and saved.get("version") == row["product_version"]
-              and saved.get("inputs") == snapshot(inputs(row)) and saved.get("dll_sha256") == digest(args.dll))
+        measure = args.dll.name == "NxakMeasure.dll"
+        ok = (saved.get("measure", False) is measure and saved.get("root") == row["root"] and saved.get("version") == row["product_version"]
+              and saved.get("inputs") == snapshot(inputs(row, measure=measure)) and saved.get("dll_sha256") == digest(args.dll))
         return {**common, "next_action": "candidate_matches" if ok else "rebuild_required"}
     return {**common, **status(Path(row["root"]), pid)}
 

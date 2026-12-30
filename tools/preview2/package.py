@@ -1,4 +1,4 @@
-"""Build the minimal Preview 02.4 source bundle without local state or NX files."""
+"""Build the minimal Preview 03 source bundle without local state or NX files."""
 from pathlib import Path
 import sys
 import zipfile
@@ -10,6 +10,7 @@ files = ["LICENSE", "THIRD_PARTY_NOTICES.md", "tools/preview1_1/Discover-NX.ps1"
 with zipfile.ZipFile(sys.argv[1], "x", zipfile.ZIP_DEFLATED) as bundle:
     for name in files:
         bundle.write(root / name, name)
-    for name in ["experience.py", "test_experience.py", "repair.py", "remedies.py", "test_remedies.py", "test_repair.py",
+    for name in ["measure.py", "measure_background.py", "measure_journal.py",
+                 "test_measure.py", "test_measure_background.py", "experience.py", "test_experience.py", "repair.py", "remedies.py", "test_remedies.py", "test_repair.py",
                  "test_records.py", "local_profile.py", "test_local_profile.py", "diagnose.py", "test_diagnose.py", "bridge_probe.py", "test_probe.py", "README.md"]:
         bundle.write(Path(__file__).with_name(name), name)
