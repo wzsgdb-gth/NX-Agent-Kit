@@ -43,7 +43,7 @@ def installation(root, engine):
     # Bind the implementation as well as the NX runtime across the two CLI calls.
     runtime = {name: _snapshot(root / name)[-1] for name in files}
     names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec",
-             "flange_steps", "engine_views", "measure_background"]
+             "flange_steps", "hole_check", "engine_views", "measure_background"]
     if engine == "background":
         names.extend(["build", "batch", "batch_audit", "batch_plan", "build_journal",
                       "measure_journal"])

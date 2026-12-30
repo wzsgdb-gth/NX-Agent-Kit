@@ -24,7 +24,7 @@ def compile_host(root, folder):
     compiler = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     managed = root / "NXBIN/managed"
     p9 = V2 / "p9"
-    dll = folder / "NxakPreview.dll"
+    dll = folder / "NxakPreview037.dll"
     exe = folder / "TestHost.exe"
     common = [compiler, "/nologo", "/platform:x64"]
     refs = ["/r:" + str(managed / name) for name in
@@ -50,7 +50,7 @@ def profile_for(host, folder):
     raise RuntimeError("isolated NX host unavailable")
 
 
-def exercise(host, root, folder, mode, dispatch):
+def exercise(host, root, folder, mode, dispatch, compare_part):
     from p9.client import Writer
 
     profile = profile_for(host, folder)
@@ -103,6 +103,14 @@ def exercise(host, root, folder, mode, dispatch):
     actual = result.returncode, json.loads(result.stdout).get("status")
     if actual != expected:
         raise RuntimeError("unexpected preview result: %r" % (actual,))
+    if compare_part is not None:
+        sys.path.insert(0, str(HERE))
+        import check_part
+        report = check_part.check((HERE / "flange.json").read_bytes(), root, compare_part,
+                                  front=json.loads(result.stdout)["receipt"]["measured"])
+        if report["status"] != "verified" or not report["compared_front"]:
+            raise RuntimeError("cross-engine comparison failed")
+        print("verified holes", report["holes"])
     receipt = writer.recover(0)
     if receipt["state"] != EXPECTED[mode] or (writer.folder / "1.reserved").exists():
         raise RuntimeError("expected one preview with matching host outcome")
@@ -113,7 +121,7 @@ def exercise(host, root, folder, mode, dispatch):
         raise RuntimeError("unexpected rollback receipt")
 
 
-def verify(root, mode, folder, dispatch=False):
+def verify(root, mode, folder, dispatch=False, compare_part=None):
     exe = compile_host(root, folder)
     env = dict(os.environ, NXAK_P9_TEST=mode, UGII_BASE_DIR=str(root),
                UGII_ROOT_DIR=str(root / "UGII") + os.sep,
@@ -123,7 +131,7 @@ def verify(root, mode, folder, dispatch=False):
         host = subprocess.Popen([exe], cwd=folder, env=env, stdout=stream, stderr=subprocess.STDOUT,
                                 creationflags=subprocess.CREATE_NO_WINDOW)
         try:
-            exercise(host, root, folder, mode, dispatch)
+            exercise(host, root, folder, mode, dispatch, compare_part)
             if host.wait(timeout=30) != 0: raise RuntimeError("NX host exit failed")
         finally:
             if host.poll() is None:
@@ -148,13 +156,16 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--mode", choices=EXPECTED, default="normal")
     parser.add_argument("--dispatch", action="store_true", help="use the two-phase dispatcher")
+    parser.add_argument("--compare-part", type=Path)
     args = parser.parse_args()
+    if args.compare_part and (not args.dispatch or args.mode != "normal" or not args.compare_part.is_absolute()):
+        parser.error("comparison requires --dispatch --mode normal and an absolute PRT path")
     if os.name != "nt" or not args.root.is_absolute() or args.root.drive.startswith("\\\\"):
         parser.error("select an absolute local NX installation on Windows")
     root = args.root.resolve(strict=True)
     sys.path.insert(0, str(V2))
     with tempfile.TemporaryDirectory(prefix="nxak-front-") as temp:
-        verify(root, args.mode, Path(temp).resolve(), args.dispatch)
+        verify(root, args.mode, Path(temp).resolve(), args.dispatch, args.compare_part)
     print("PASS", args.mode, EXPECTED[args.mode], "no saved part or live endpoint")
 
 

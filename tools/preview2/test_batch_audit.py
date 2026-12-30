@@ -16,6 +16,12 @@ else:
     import batch_audit as audit
 
 
+if __package__:
+    from . import cylinder_fixture as fixture
+else:
+    import cylinder_fixture as fixture
+
+
 class BatchAudit(unittest.TestCase):
     def setUp(self):
         folder = self.enterContext(tempfile.TemporaryDirectory())
@@ -31,7 +37,7 @@ class BatchAudit(unittest.TestCase):
                           changes=["job_directory","model.prt"], error=None, recovery="none",
                           request_sha256=hashlib.sha256(self.raw).hexdigest(),
                           model_sha256=hashlib.sha256(self.model.read_bytes()).hexdigest(),
-                          measured=dict(units="mm", solid_count=1, face_count=8,
+                          measured=dict(units="mm", solid_count=1, face_count=8, cylinders=fixture.cylinders(),
                                         bounds=[-40,-40,0,40,40,10], volume_mm3=13110*math.pi))
         self.write(self.reply)
         for name in ("build", "reopen", "launch"):

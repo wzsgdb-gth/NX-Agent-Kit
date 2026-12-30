@@ -31,7 +31,7 @@ def _validate(record, expected_fields, normalized):
             raise ValueError("unexpected receipt field")
     measured = record["measured"]
     if type(measured) is not dict or set(measured) != {
-        "units", "solid_count", "bounds", "volume_mm3", "face_count"
+        "units", "solid_count", "bounds", "volume_mm3", "face_count", "cylinders"
     }:
         raise ValueError("invalid measurement")
     # build() already compared the original volume against the reopened volume.

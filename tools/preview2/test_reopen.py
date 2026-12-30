@@ -1,5 +1,6 @@
 """Offline checks for the optional, metric single-solid inspection mode."""
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -15,16 +16,25 @@ import measure_journal as journal
 
 def sample():
     return dict(units="mm", solid_count=1, bounds=[-40,-40,0,40,40,10],
-                volume_mm3=41186.28, face_count=8)
+                volume_mm3=41186.28, face_count=8,
+                cylinders=[[0, 0, 80, 0, 10, 1], [0, 0, 30, 0, 10, -1],
+                           [30, 0, 8, 0, 10, -1], [0, 30, 8, 0, 10, -1],
+                           [-30, 0, 8, 0, 10, -1], [0, -30, 8, 0, 10, -1]])
 
 
 class Flange(unittest.TestCase):
     def setUp(self):
         self.nx = Obj(BasePart=Obj(Units=Obj(Millimeters=1, Inches=2)))
+        self.nx.Face = Obj(FaceType=Obj(Planar=1, Cylindrical=2))
+        self.rows = {}
+        for tag, (x, y, d, low, high, sign) in enumerate(sample()["cylinders"]):
+            r = d / 2
+            self.rows[tag] = [16, [x, y, 5], [0, 0, sign], [x-r, y-r, low, x+r, y+r, high], r, 0, sign]
+        self.faces = [Obj(Tag=i, SolidFaceType=2 if i < 6 else 1) for i in range(8)]
         self.mass = Mock(return_value=([0, 41.18628], []))
         self.uf = Obj(ModlGeneral=Obj(AskBoundingBox=lambda tag: sample()["bounds"]),
-                      Modeling=Obj(AskMassProps3d=self.mass))
-        self.body = Obj(IsSolidBody=True, Tag=12, GetFaces=lambda: list(range(8)))
+                      Modeling=Obj(AskMassProps3d=self.mass, AskFaceData=self.rows.__getitem__))
+        self.body = Obj(IsSolidBody=True, Tag=12, GetFaces=lambda: self.faces)
         self.part = Obj(ComponentAssembly=Obj(RootComponent=None), PartUnits=1,
                         Bodies=[self.body])
 
@@ -37,8 +47,21 @@ class Flange(unittest.TestCase):
         self.mass.assert_not_called()
         data = self.inspect()
         self.assertAlmostEqual(data.pop("volume_mm3"), sample()["volume_mm3"])
-        self.assertEqual(data, dict(ordinary, face_count=8))
+        self.assertEqual(data, dict(ordinary, face_count=8, cylinders=sample()["cylinders"]))
         self.mass.assert_called_once_with([12],1,1,3,1.0,1,[0.9999] + [0.0]*10)
+
+    def test_invalid_faces(self):
+        for field, value in [(1, [0, math.nan, 0]), (2, [1, 0, 0]), (2, [0, 0, 0]),
+                             (2, [0, 0, math.inf]), (3, [0, 0, 2, 1, 1, 2]),
+                             (4, -1), (4, math.nan), (6, 0), (6, True), (6, 1)]:
+            row = self.rows[1].copy()
+            row[field] = value
+            with patch.dict(self.rows, {1: row}), self.assertRaises(ValueError):
+                self.inspect()
+        for kind in (1, 3):
+            self.faces[1].SolidFaceType = kind
+            with self.assertRaises(ValueError):
+                self.inspect()
 
     def test_only_one_metric_solid(self):
         for units, bodies in [(2,[self.body]),(1,[]),(1,[self.body]*2),
@@ -85,6 +108,34 @@ class Reopen(unittest.TestCase):
             self.data = dict(sample(), **change)
             with self.assertRaises(ValueError):
                 bg.reopen(self.root,self.prt)
+
+    def test_full_size_receipt(self):
+        rows = self.data["cylinders"][:2]
+        for i in range(32):
+            angle = math.pi * i / 16
+            rows.append([30 * math.cos(angle), 30 * math.sin(angle), 3.125, 0.0, 10.0, -1])
+        self.data.update(face_count=36, cylinders=rows)
+        self.assertGreater(len(json.dumps(self.data)), 2048)
+        self.assertEqual(bg.reopen(self.root, self.prt), self.data)
+        rows.append(rows[-1])
+        self.data["face_count"] += 1
+        with self.assertRaises(ValueError):
+            bg.reopen(self.root, self.prt)
+
+    def test_required_cylinders(self):
+        del self.data["cylinders"]
+        with self.assertRaises(ValueError):
+            bg.reopen(self.root, self.prt)
+        for index, value in [(0, True), (1, math.inf), (2, 0), (3, 10), (4, math.nan),
+                             (5, True), (5, -1.0), (5, 0), (5, 1)]:
+            self.data = sample()
+            self.data["cylinders"][1][index] = value
+            with self.assertRaises(ValueError):
+                bg.reopen(self.root, self.prt)
+        for rows in ([], None, [None]*6, [[1]*5]*6):
+            self.data = dict(sample(), cylinders=rows)
+            with self.assertRaises(ValueError):
+                bg.reopen(self.root, self.prt)
 
     def test_timeout_no_retry(self):
         self.run.side_effect = subprocess.TimeoutExpired("runner",120)

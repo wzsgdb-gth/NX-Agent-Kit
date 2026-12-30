@@ -1,0 +1,66 @@
+"""03.7 Independently reopen a metric flange copy and compare its measured geometry."""
+import argparse
+import json
+import math
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import build
+import hole_check
+import plan
+
+
+def check(raw, root, source, *, front=None):
+    evaluated = plan.evaluate(raw)
+    reply = {"request_id": evaluated["request_id"], "status": "rejected",
+             "retry_allowed": False, "error": evaluated["error"]}
+    if evaluated["status"] != "validated":
+        return reply
+    normalized = evaluated["plan"]
+    params, expected = normalized["params"], normalized["expected"]
+    try:
+        measured = build.reopen(root, source)
+    except (ValueError, OSError):
+        return {**reply, "error": "reopen_failed"}
+    if not build.matches(measured, expected, params, measured.get("volume_mm3")):
+        return {**reply, "status": "mismatch", "error": "geometry_mismatch", "measured": measured}
+    rows = hole_check.verify(measured["cylinders"], params)
+    if front is not None:
+        try:
+            other = hole_check.verify(front["cylinders"], params)
+            bounds = front["bounds_mm"]
+            if (len(bounds) != 6
+                    or not build.close_number(front["volume_mm3"], measured["volume_mm3"], relative=1e-6)
+                    or not all(build.close_number(a, b, absolute=.001)
+                               for a, b in zip(bounds, measured["bounds"]))
+                    or any(math.dist(a[:2], b[:2]) > .001 or a[5] != b[5]
+                           or any(abs(a[i] - b[i]) > .001 for i in (2, 3, 4))
+                           or abs(2 * math.hypot(*a[:2]) - 2 * math.hypot(*b[:2])) > .001
+                           for a, b in zip(rows, other, strict=True))):
+                raise ValueError("different geometry")
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return {**reply, "status": "mismatch", "error": "front_mismatch"}
+    return {**reply, "status": "verified", "compared_front": front is not None,
+            "measured": measured, "od_mm": rows[0][2], "bore_mm": rows[1][2],
+            "holes": [{"center_mm": row[:2], "diameter_mm": row[2],
+                       "pcd_mm": 2 * math.hypot(*row[:2])} for row in rows[2:]]}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("plan")
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--part", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        result = check(plan.read_source(args.plan), args.root, args.part)
+    except OSError:
+        print("Cannot read input", file=sys.stderr)
+        return 1
+    print(json.dumps(result, allow_nan=False))
+    return {"verified": 0, "rejected": 2, "mismatch": 3}[result["status"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

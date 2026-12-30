@@ -28,7 +28,7 @@ class Dispatch(unittest.TestCase):
         self.multi = encode(dict(protocol="nxak.batch/1",
                                  items=[item, dict(item, request_id="other")]))
         self.writer = SimpleNamespace(profile="res" + "b"*24)
-        self.state = dict(connected=True, work_part=True, writer="p9-v2", preview_only=True,
+        self.state = dict(connected=True, work_part=True, writer="p9-v2", preview_only=True, hole_measurement=True,
                           session_pid=7201, work_part_tag="12345", seq=7,
                           locked=False, remaining=143, bodies=0, undo=False)
         self.select = self.enterContext(patch.object(dispatch.route_target, "select_front",

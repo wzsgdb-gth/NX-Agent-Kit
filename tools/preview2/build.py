@@ -10,12 +10,13 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 if __package__:
-    from . import plan, prepare
+    from . import plan, prepare, hole_check
     from .measure_background import _local, _regular, _snapshot, reopen
 else:
     sys.path.insert(0, str(HERE))
     import plan
     import prepare
+    import hole_check
     from measure_background import _local, _regular, _snapshot, reopen
 
 
@@ -56,6 +57,10 @@ def matches(actual, expected, params, volume):
     if (type(actual) is not dict or actual.get("units") != "mm"
             or type(actual.get("solid_count")) is not int or actual["solid_count"] != 1
             or type(actual.get("face_count")) is not int or actual["face_count"] != params["count"] + 4):
+        return False
+    try:
+        hole_check.verify(actual.get("cylinders"), params)
+    except ValueError:
         return False
     bounds = actual.get("bounds")
     return (type(bounds) is list and len(bounds) == 6

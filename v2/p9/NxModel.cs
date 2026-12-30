@@ -55,6 +55,36 @@ namespace Nxak.P9 {
                 throw new InvalidOperationException("bad measurement");
             return data;
         }
+#if NXAK_PREVIEW
+        string FlangeCylinders(Body body) {
+            var rows=new List<string>();
+            int planes=0;
+            foreach(var face in body.GetFaces()) {
+                int type, orientation;
+                double radius, otherRadius;
+                var point=new double[3];
+                var axis=new double[3];
+                var box=new double[6];
+                uf.AskFaceData(face.Tag,out type,point,axis,box,out radius,out otherRadius,out orientation);
+                if(type==UFConstants.UF_MODL_PLANAR_FACE) {
+                    planes++;
+                    continue;
+                }
+                double diameter=2*radius;
+                if(type!=UFConstants.UF_MODL_CYLINDRICAL_FACE
+                    || point.Concat(axis).Concat(box).Concat(new[]{diameter})
+                        .Any(v=>Double.IsNaN(v)||Double.IsInfinity(v))
+                    || Math.Abs(axis[0])>1e-9 || Math.Abs(axis[1])>1e-9 || Math.Abs(Math.Abs(axis[2])-1)>1e-9
+                    || diameter<=0 || box[2]>=box[5] || (orientation!=1 && orientation!=-1))
+                    throw new InvalidOperationException("invalid flange surface");
+                // UF supplies a point on the axis. Only Z-parallel axes have constant X,Y.
+                var data=new[]{point[0],point[1],diameter,box[2],box[5],orientation};
+                rows.Add("["+String.Join(",",data.Select(F))+"]");
+            }
+            if(planes!=2 || rows.Count!=6) throw new InvalidOperationException("flange topology");
+            return "["+String.Join(",",rows)+"]";
+        }
+#endif
         public string Snapshot() {
             if (!Selected) throw new InvalidOperationException("wrong part");
             var features=String.Join(",",p.Features.ToArray().Select(f=>f.Tag.ToString()));
@@ -106,9 +136,14 @@ namespace Nxak.P9 {
                     throw new InvalidOperationException("dimensions");
             if(old.Any(b=>data[0]-Bounds(b)[3]<GapMm-ToleranceMm))
                 throw new InvalidOperationException("insufficient X clearance");
+            string surfaces="";
+#if NXAK_PREVIEW
+            if(step.Shape=="flange") surfaces=",\"cylinders\":"+FlangeCylinders(body);
+#else
             if(step.Shape=="flange" && body.GetFaces().Length!=8) throw new InvalidOperationException("flange faces");
+#endif
             return "{\"shape\":\""+step.Shape+"\",\"tag\":\""+body.Tag+"\",\"bounds_mm\":["+
-                String.Join(",",data.Take(6).Select(F))+"],\"volume_mm3\":"+F(data[6])+"}";
+                String.Join(",",data.Take(6).Select(F))+"],\"volume_mm3\":"+F(data[6])+surfaces+"}";
         }
     }
 }

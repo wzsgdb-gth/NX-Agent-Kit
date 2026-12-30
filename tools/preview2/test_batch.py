@@ -29,6 +29,12 @@ def raw(items):
     return encode({"protocol": "nxak.batch/1", "items": items})
 
 
+if __package__:
+    from . import cylinder_fixture as fixture
+else:
+    import cylinder_fixture as fixture
+
+
 class Batch(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -59,7 +65,7 @@ class Batch(unittest.TestCase):
         item = json.loads(source.read_bytes())
         self.events.append(("reopen", source.parent.name, item["request_id"]))
         height = item["params"]["h"]
-        return dict(units="mm", solid_count=1, face_count=8, bounds=[-40,-40,0,40,40,height],
+        return dict(units="mm", solid_count=1, face_count=8, cylinders=fixture.cylinders(height), bounds=[-40,-40,0,40,40,height],
                     volume_mm3=math.pi * 1311 * height)
 
     def execute(self, data):

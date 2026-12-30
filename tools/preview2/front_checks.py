@@ -2,8 +2,16 @@
 import math
 import re
 
+if __package__:
+    from . import hole_check
+else:
+    import hole_check
 
-_STATUS = frozenset("connected work_part session_pid work_part_tag writer seq locked remaining bodies undo preview_only".split())
+
+_FIXED_MM = dict(od=80, id=30, h=10, pcd=60, hole_d=8, count=4)
+
+
+_STATUS = frozenset("connected work_part session_pid work_part_tag writer seq locked remaining bodies undo preview_only hole_measurement".split())
 
 
 def _int(value, lo, hi):
@@ -18,6 +26,7 @@ def _tag(value):
 def _status(data):
     if (type(data) is not dict or set(data) != _STATUS
             or data["connected"] is not True or data["work_part"] is not True
+            or data["hole_measurement"] is not True
             or data["preview_only"] is not True or data["writer"] != "p9-v2" or data["locked"] is not False
             or data["undo"] is not False or not _int(data["bodies"], 0, 0)
             or not _int(data["session_pid"], 1, 2**31-1)
@@ -70,7 +79,7 @@ def measurement(reply, key, seq, expected):
             or type(reply["steps"]) is not list or len(reply["steps"]) != 1):
         raise ValueError("invalid_preview_receipt")
     step = reply["steps"][0]
-    if (type(step) is not dict or set(step) != {"shape", "tag", "bounds_mm", "volume_mm3"}
+    if (type(step) is not dict or set(step) != {"shape", "tag", "bounds_mm", "volume_mm3", "cylinders"}
             or step["shape"] != "flange" or not _tag(step["tag"]) or type(expected) is not dict):
         raise ValueError("invalid_preview_step")
     bounds, volume = step["bounds_mm"], step["volume_mm3"]
@@ -80,4 +89,6 @@ def measurement(reply, key, seq, expected):
             or not _finite(volume) or not _finite(predicted)
             or predicted <= 0 or volume <= 0 or abs(volume-predicted) > predicted * 0.001):
         raise ValueError("geometry_mismatch")
-    return {"bounds_mm": bounds.copy(), "volume_mm3": volume}
+    hole_check.verify(step["cylinders"], _FIXED_MM)
+    return {"bounds_mm": bounds.copy(), "volume_mm3": volume,
+            "cylinders": [row.copy() for row in step["cylinders"]]}

@@ -43,16 +43,17 @@ def _unique(pairs):
 
 
 def _result(path, *, flange=False):
-    if _regular(path).st_size > 2048:
+    limit = 8192 if flange else 2048
+    if _regular(path).st_size > limit:
         raise ValueError("oversized measurement")
     with path.open("rb") as stream:
-        raw = stream.read(2049)
-    if len(raw) > 2048:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
         raise ValueError("oversized measurement")
     data = json.loads(raw.decode("utf8"), object_pairs_hook=_unique)
     fields = {"units", "solid_count", "bounds"}
     if flange:
-        fields.update(("volume_mm3", "face_count"))
+        fields.update(("volume_mm3", "face_count", "cylinders"))
     if not isinstance(data, dict) or set(data) != fields:
         raise ValueError("invalid measurement")
     count, bounds = data["solid_count"], data["bounds"]
@@ -62,8 +63,19 @@ def _result(path, *, flange=False):
         volume, faces = data["volume_mm3"], data["face_count"]
         if (data["units"] != "mm" or count != 1
                 or type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0
-                or type(faces) is not int or faces <= 0):
+                or type(faces) is not int or not 6 <= faces <= 36):
             raise ValueError("invalid reopened solid")
+        rows = data["cylinders"]
+        if not isinstance(rows, list) or len(rows) != faces - 2:
+            raise ValueError("invalid cylinder count")
+        for row in rows:
+            if (not isinstance(row, list) or len(row) != 6
+                    or any(type(v) not in (int, float) or not math.isfinite(v) for v in row[:5])
+                    or row[2] <= 0 or row[3] >= row[4]
+                    or type(row[5]) is not int or row[5] not in (-1, 1)):
+                raise ValueError("invalid cylinder measurement")
+        if sum(row[5] == 1 for row in rows) != 1:
+            raise ValueError("expected one outer cylinder")
     if count == 0 and bounds is None:
         return data
     if (not count or not isinstance(bounds, list) or len(bounds) != 6

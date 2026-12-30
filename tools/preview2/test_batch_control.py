@@ -12,6 +12,12 @@ sys.path.insert(0, str(HERE))
 import batch
 
 
+if __package__:
+    from . import cylinder_fixture as fixture
+else:
+    import cylinder_fixture as fixture
+
+
 class Controls(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -34,7 +40,7 @@ class Controls(unittest.TestCase):
         plan = batch.plan.evaluate(request)["plan"]
         expected = plan["expected"]
         return dict(units="mm", solid_count=1, face_count=4 + plan["params"]["count"],
-                    volume_mm3=expected["volume_mm3"], bounds=expected["bounds_mm"])
+                    volume_mm3=expected["volume_mm3"], bounds=expected["bounds_mm"], cylinders=fixture.for_plan(plan))
 
     def execute(self):
         return batch.run(self.raw, self.root, self.out, allow_write=True)

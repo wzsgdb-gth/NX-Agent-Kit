@@ -13,7 +13,7 @@ else:
 
 class Status(unittest.TestCase):
     def setUp(self):
-        self.before = dict(connected=True, work_part=True, writer="p9-v2", session_pid=91, preview_only=True,
+        self.before = dict(connected=True, work_part=True, writer="p9-v2", session_pid=91, preview_only=True, hole_measurement=True,
                            work_part_tag="320", seq=0, remaining=150, locked=False, bodies=0, undo=False)
         self.after = dict(self.before,seq=1,remaining=149)
 
@@ -34,6 +34,7 @@ class Status(unittest.TestCase):
 
     def test_unsafe_status(self):
         for change in (dict(connected=False),dict(connected=1),dict(work_part=False),
+                       dict(hole_measurement=1),dict(hole_measurement=False),
                        dict(writer="other"),dict(locked=True),dict(locked=0),dict(bodies=False),
                        dict(undo=True),dict(bodies=1),dict(session_pid=True),dict(session_pid=-1),
                        dict(work_part_tag="0"),dict(work_part_tag=23),dict(work_part_tag="１２"),
@@ -57,6 +58,9 @@ class Receipt(unittest.TestCase):
         self.key = "a"*32
         self.expected = dict(bounds_mm=[-40,-40,0,40,40,10],volume_mm3=13110*math.pi)
         self.step = dict(shape="flange", tag="100", bounds_mm=self.expected["bounds_mm"].copy(),
+                         cylinders=[[0,0,80,0,10,1], [0,0,30,0,10,-1],
+                                    [30,0,8,0,10,-1], [0,30,8,0,10,-1],
+                                    [-30,0,8,0,10,-1], [0,-30,8,0,10,-1]],
                          volume_mm3=self.expected["volume_mm3"])
         self.reply = dict(id=self.key,seq=0,state="rolled_back_preview",bodies=0,steps=[self.step])
 
@@ -65,10 +69,28 @@ class Receipt(unittest.TestCase):
 
     def test_drops_transient_data(self):
         result = self.read()
-        self.assertEqual(result,self.expected)
+        self.assertEqual(result,dict(self.expected, cylinders=self.step["cylinders"]))
+        result["cylinders"][0][2] = 0
+        self.assertEqual(self.step["cylinders"][0][2],80)
         result["bounds_mm"][0] = 0
         self.assertEqual(self.step["bounds_mm"][0],-40)
         self.read(steps=[dict(self.step,volume_mm3=self.expected["volume_mm3"]*1.0009)])
+
+    def test_preserve_measured_values_and_face_order(self):
+        rows = self.step["cylinders"]
+        rows.reverse()
+        rows[0][0] = 0.0001
+        self.assertEqual(self.read()["cylinders"], rows)
+
+    def test_reject_unmeasured_or_wrong_holes(self):
+        rows = self.step.pop("cylinders")
+        with self.assertRaises(ValueError):
+            self.read()
+        for change in (None, rows[:-1], rows[:-1]+[rows[2]], rows[:-1]+[[0,-28,8,0,10,-1]],
+                       rows[:-1]+[[0,-30,8,0,10,1]], rows[:-1]+[[0,-30,8,0,9,-1]],
+                       rows[:-1]+[[0,-30,9,0,10,-1]], rows[:-1]+[[0,-30,math.nan,0,10,-1]]):
+            with self.assertRaises(ValueError):
+                self.read(steps=[dict(self.step,cylinders=change)])
 
     def test_receipt_identity_and_state(self):
         for change in (dict(id="b"*32),dict(seq=1),dict(seq=False),dict(state="completed"),

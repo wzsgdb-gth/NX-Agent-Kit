@@ -19,7 +19,8 @@ from resident import session
 class PreviewWriter(Writer):
     def status(self):
         data = super().status()
-        if data.get("preview_only") is not True or self.live.pinned.get("protocol") != 2:
+        if (data.get("preview_only") is not True or data.get("hole_measurement") is not True
+                or self.live.pinned.get("protocol") != 2):
             raise ValueError("preview_bridge_required")
         return data
 

@@ -16,11 +16,14 @@ class FakeWriter(front.PreviewWriter):
         self.live = self
         self.pinned = {"protocol": 2}
         self.profile = "res" + "b" * 24
-        self.before = dict(connected=True, work_part=True, writer="p9-v2", preview_only=True,
+        self.before = dict(connected=True, work_part=True, writer="p9-v2", preview_only=True, hole_measurement=True,
                            session_pid=7201, work_part_tag="12345", seq=7,
                            locked=False, remaining=143, bodies=0, undo=False)
         self.after = dict(self.before, seq=8, remaining=142)
         self.step = dict(shape="flange", tag="87654", bounds_mm=[-40,-40,0,40,40,10],
+                         cylinders=[[0,0,80,0,10,1], [0,0,30,0,10,-1],
+                                    [30,0,8,0,10,-1], [0,30,8,0,10,-1],
+                                    [-30,0,8,0,10,-1], [0,-30,8,0,10,-1]],
                          volume_mm3=13110 * math.pi)
         self.outcome = dict(state="rolled_back_preview", bodies=0, steps=[self.step])
         self.submissions = []
@@ -69,6 +72,7 @@ class ForegroundPreview(unittest.TestCase):
         self.assertEqual(writer.lookups, [7])
         self.assertGreaterEqual(writer.status_calls, 2)
         self.assertEqual(result["measured"]["bounds_mm"], writer.step["bounds_mm"])
+        self.assertEqual(result["measured"]["cylinders"], writer.step["cylinders"])
         self.assertAlmostEqual(result["measured"]["volume_mm3"], writer.step["volume_mm3"])
 
     def test_explicit_grant_required(self):
@@ -105,6 +109,11 @@ class ForegroundPreview(unittest.TestCase):
         writer.pinned["protocol"] = 1
         self.check(writer, "rejected")
 
+    def test_legacy_bridge_never_submits(self):
+        writer = FakeWriter()
+        del writer.before["hole_measurement"]
+        self.check(writer, "rejected")
+
     def test_invalid_initial_state(self):
         for change in (dict(connected=False), dict(work_part=False), dict(locked=True),
                        dict(remaining=0), dict(bodies=1), dict(writer="p9-v1"),
@@ -115,7 +124,7 @@ class ForegroundPreview(unittest.TestCase):
                 self.check(writer, "rejected")
 
     def test_target_or_budget_changed_after_submit(self):
-        for change in (dict(preview_only=False), dict(work_part_tag="4321"), dict(session_pid=7202),
+        for change in (dict(hole_measurement=False), dict(preview_only=False), dict(work_part_tag="4321"), dict(session_pid=7202),
                        dict(work_part=False), dict(locked=True), dict(bodies=1),
                        dict(seq=9), dict(remaining=143), dict(remaining=141)):
             with self.subTest(change=change):
@@ -133,7 +142,7 @@ class ForegroundPreview(unittest.TestCase):
                 self.check(writer, "uncertain")
 
     def test_invalid_step(self):
-        for change in (dict(shape="shaft"), dict(volume_mm3=1), dict(volume_mm3=float("nan")),
+        for change in (dict(cylinders=[]), dict(shape="shaft"), dict(volume_mm3=1), dict(volume_mm3=float("nan")),
                        dict(bounds_mm=[0,-40,0,80,40,10]), dict(bounds_mm=[-40,-40,0])):
             with self.subTest(change=change):
                 writer = FakeWriter()

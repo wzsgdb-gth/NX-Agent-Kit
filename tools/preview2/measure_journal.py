@@ -6,6 +6,30 @@ import os
 from pathlib import Path
 
 
+def flange_cylinders(nx, uf, faces):
+    # Outer wall, central bore, 2..32 bolt holes and two end planes.
+    if not 6 <= len(faces) <= 36:
+        raise ValueError("unexpected flange face count")
+    rows = []
+    for face in faces:
+        if face.SolidFaceType == nx.Face.FaceType.Planar:
+            continue
+        if face.SolidFaceType != nx.Face.FaceType.Cylindrical:
+            raise ValueError("unexpected flange surface")
+        _, point, axis, box, radius, _, orientation = uf.Modeling.AskFaceData(face.Tag)
+        if (len(point) != 3 or len(axis) != 3 or len(box) != 6
+                or any(type(v) not in (int, float) or not math.isfinite(v)
+                       for v in (*point, *axis, *box, radius))
+                or max(abs(axis[0]), abs(axis[1]), abs(abs(axis[2]) - 1)) > 1e-9
+                or type(orientation) is not int or orientation not in (-1, 1)
+                or radius <= 0 or not math.isfinite(2 * radius) or box[2] >= box[5]):
+            raise ValueError("invalid flange cylinder")
+        rows.append([point[0], point[1], 2 * radius, box[2], box[5], orientation])
+    if len(faces) - len(rows) != 2 or sum(row[5] == 1 for row in rows) != 1:
+        raise ValueError("unexpected flange surfaces")
+    return rows
+
+
 def geometry(nx, uf, part, *, flange=False):
     if part.ComponentAssembly.RootComponent is not None:
         raise ValueError("assembly not supported")
@@ -48,10 +72,11 @@ def geometry(nx, uf, part, *, flange=False):
             [solid.Tag], 1, 1, 3, 1.0, 1, [0.9999] + [0.0] * 10
         )[0]
         volume = values[1] * 1000.0
-        faces = len(solid.GetFaces())
-        if not math.isfinite(volume) or volume <= 0 or faces < 1:
+        faces = solid.GetFaces()
+        if not math.isfinite(volume) or volume <= 0:
             raise ValueError("invalid solid properties")
-        result.update(volume_mm3=volume, face_count=faces)
+        result.update(volume_mm3=volume, face_count=len(faces),
+                      cylinders=flange_cylinders(nx, uf, faces))
     return result
 
 

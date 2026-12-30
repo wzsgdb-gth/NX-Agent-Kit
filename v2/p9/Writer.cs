@@ -91,7 +91,7 @@ namespace Nxak.P9 {
             return "{\"connected\":true,\"work_part\":true,\"session_pid\":" + pid +
                 ",\"work_part_tag\":\"" + model.Tag + "\",\"writer\":\"p9-v2\",\"seq\":" + sequence +
 #if NXAK_PREVIEW
-                ",\"preview_only\":true" +
+                ",\"preview_only\":true,\"hole_measurement\":true" +
 #endif
                 ",\"locked\":" + Flag(locked) + ",\"remaining\":" + (150-attempts) +
                 ",\"bodies\":" + model.Count + ",\"undo\":" + Flag(!locked && previous != null && model.CanUndo) + "}";

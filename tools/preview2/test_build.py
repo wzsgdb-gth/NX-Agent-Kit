@@ -14,6 +14,12 @@ sys.path.insert(0, str(HERE))
 import build
 
 
+if __package__:
+    from . import cylinder_fixture as fixture
+else:
+    import cylinder_fixture as fixture
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -29,7 +35,7 @@ class Build(unittest.TestCase):
         self.sample = json.loads(self.raw)
         self.volume = 13110 * math.pi
         self.geometry = dict(units="mm", solid_count=1, bounds=[-40,-40,0,40,40,10],
-                             volume_mm3=self.volume, face_count=8)
+                             volume_mm3=self.volume, face_count=8, cylinders=fixture.cylinders())
         self.enterContext(patch("subprocess.run", side_effect=AssertionError("must stay offline")))
         self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("must stay offline")))
         self.launch = self.enterContext(patch.object(build, "launch", side_effect=self.generate))

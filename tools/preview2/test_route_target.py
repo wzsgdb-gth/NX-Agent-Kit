@@ -22,7 +22,7 @@ def entry(name=A, pid=91):
 def ready(pid=91):
     return dict(connected=True, work_part=True, session_pid=pid, work_part_tag="320",
                 writer="p9-v2", seq=0, locked=False, remaining=150, bodies=0,
-                undo=False, preview_only=True)
+                undo=False, preview_only=True, hole_measurement=True)
 
 
 class SelectionTests(unittest.TestCase):
@@ -81,7 +81,7 @@ class SelectionTests(unittest.TestCase):
         self.factory.assert_not_called()
 
     def test_status_rejected(self):
-        for patch_fields in (dict(session_pid=92), dict(preview_only=False), dict(locked=True),
+        for patch_fields in (dict(session_pid=92), dict(hole_measurement=False), dict(preview_only=False), dict(locked=True),
                              dict(remaining=0), dict(bodies=1), dict(writer="p9-v1")):
             self.writer.status.return_value = {**ready(), **patch_fields}
             self.reject()

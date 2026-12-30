@@ -7,7 +7,7 @@ $flags=@()
 $out=Join-Path $OutDir 'NxakTestWriter.dll'
 if($PreviewOnly){
     $flags=@('/define:NXAK_PREVIEW')
-    $out=Join-Path $OutDir 'NxakPreview.dll'
+    $out=Join-Path $OutDir 'NxakPreview037.dll'
 }
 if(Test-Path -LiteralPath $out){throw "Choose a fresh build folder"}
 & $compiler @flags /nologo /platform:x64 /target:library "/out:$out" /reference:System.Windows.Forms.dll "/reference:$managed\NXOpen.dll" "/reference:$managed\NXOpen.Utilities.dll" "/reference:$managed\NXOpen.UF.dll" "$PSScriptRoot\..\resident\Bridge.cs" "$PSScriptRoot\Writer.cs" "$PSScriptRoot\NxModel.cs" "$PSScriptRoot\Plugin.cs"
