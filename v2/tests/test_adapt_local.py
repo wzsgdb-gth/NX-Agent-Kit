@@ -5,6 +5,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import adapt_local as adapt
+import agent_local
 
 
 class Adapt(TestCase):
@@ -89,6 +90,42 @@ class Adapt(TestCase):
                 adapt.run("preview", [], **opts)
         with self.assertRaises(adapt.Stop):
             adapt.run("background", [], pid=11)
+
+    def test_session_listing_and_pinned_route(self):
+        other = dict(pid=12, started="123", path=str(self.roots[1] / "NXBIN/ugraf.exe"))
+        self.processes.return_value.append(other)
+        report = agent_local.sessions([])
+        self.assertEqual(report["next_action"], "select_session")
+        self.assertFalse(report["execution_authorized"])
+        self.assertEqual(self.processes.call_count, 2)
+        self.ro.assert_not_called()
+        self.preview.assert_not_called()
+        self.assertEqual(len(report["sessions"]), 2)
+        row = report["sessions"][1]
+        key = row["installation"]["fingerprint"]
+        self.assertEqual(row["args"], ["--fingerprint", key, "--pid", "12", "--started", "123"])
+        for channel in ("preview", "readonly"):
+            self.assertEqual(adapt.run(channel, [], fingerprint=key)["process"], row["process"])
+            with self.assertRaises(adapt.Stop):
+                adapt.run(channel, [], pid=11, fingerprint=key)
+        subset = agent_local.sessions(self.roots[1:])
+        self.assertEqual(subset["unmatched_processes"], 1)
+        self.assertEqual(subset["sessions"][0]["args"], row["args"] + ["--root", str(self.roots[1])])
+
+    def test_session_inventory_rejects_reuse_or_changed_installation(self):
+        self.processes.side_effect = [[self.proc], [dict(self.proc, started="102")]]
+        with self.assertRaises(agent_local.Stop):
+            agent_local.sessions([])
+        self.processes.side_effect = None
+        self.processes.return_value = []
+        report = agent_local.sessions([])
+        self.assertEqual(report["sessions"], [])
+        self.assertEqual(len(report["installations"]), 2)
+        self.assertEqual(report["next_action"], "check_running_nx_and_roots")
+        with patch.object(adapt.model.dispatch.compat_inventory, "scan",
+                          side_effect=[report["installations"], report["installations"][:1]]):
+            with self.assertRaises(agent_local.Stop):
+                agent_local.sessions([])
 
     def test_two_processes_require_exact_pid(self):
         other = dict(pid=12, started="123", path=str(self.roots[1] / "NXBIN/ugraf.exe"))

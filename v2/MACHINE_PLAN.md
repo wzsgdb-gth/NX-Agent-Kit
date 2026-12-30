@@ -1,4 +1,4 @@
-# 07.20 本机 Agent 适配前台预览与后台建模
+# 07.24 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -6,13 +6,29 @@
 
 本机 Agent 只需选择通道。前台要求已有运行中的 NX，后台独立选择有执行器的安装。多会话加 --pid，多安装可用 --root 限定或用 --fingerprint 指定之前核对的安装指纹。任务含路径和参数，报告仅保存在本机。
 
+### 多版本会话选择
+
+先运行 sessions。它两次核对安装清单和进程快照，不读模型、不连接桥、不编译。installations 包括未运行的安装。sessions 按进程号排列，只有与安装匹配的进程才提供参数。unmatched_processes 仅统计清单外的进程。可重复使用 --root 指定安装范围。
+
+~~~powershell
+$scan = python -I -S -B agent_local.py sessions | ConvertFrom-Json
+if ($LASTEXITCODE -or $scan.status -ne 'enumerated') { throw 'Rescan NX sessions' }
+$scan.sessions | ConvertTo-Json -Depth 6
+if ($scan.sessions.Count -ne 1 -or $scan.unmatched_processes) { throw 'Choose the intended NX process explicitly' }
+$targetArgs = @($scan.sessions[0].args)
+~~~
+
+多会话时按已确认的安装路径、版本及 PID 选定一行，取该行的 args。不要默认选第一行。若安装位置非标准，使用 sessions --root 指定绝对路径，返回参数会带上原范围。将数组逐项传给前台准备和心跳命令。--started 为字符串形式的 UTC ticks，须同时给出 PID 和安装指纹。即使进程号被复用，启动时刻不匹配也会在读取登记和创建缓存前停止。重启 NX 后重新扫描。
+
+仅给 --fingerprint 时，若该安装只有一个运行进程，可在其他版本同时运行时选定它。同一安装多开仍需 PID。没有选择条件时要求全机仅一个 NX 进程。指纹只标识安装，不代表实机验收或许可。若 NXBIN 与 UGII 都有 ugraf.exe，只读桥仍按 NXBIN 优先核对，实际进程不匹配时停止。
+
 ### 前台
 
-在可信包的 v2 目录运行。预览时把 readonly 改成 preview。
+在可信包的 v2 目录运行，沿用上一步的 $targetArgs。预览时把 readonly 改成 preview。
 
 ~~~powershell
 $channel = 'readonly'
-$ready = python -I -S -B agent_local.py $channel | ConvertFrom-Json
+$ready = python -I -S -B agent_local.py $channel @targetArgs | ConvertFrom-Json
 if ($LASTEXITCODE -or $ready.status -ne 'prepared') { throw $ready.next_action }
 $ready.installation
 $ready.process
@@ -28,7 +44,7 @@ $ready.artifact
 若确认已授权，用原始准备结果发起双心跳。使用自定义 --store 时沿用原缓存根。多会话等限定参数也须沿用。
 
 ~~~powershell
-python -I -S -B agent_local.py $channel --store $ready.original_store --heartbeat --binding $ready.binding --sha256 $ready.artifact.dll_sha256
+python -I -S -B agent_local.py $channel @targetArgs --store $ready.original_store --heartbeat --binding $ready.binding --sha256 $ready.artifact.dll_sha256
 ~~~
 
 心跳模式不创建缓存或编译。仅在登记唯一、两次状态一致且构建匹配时返回 readonly_verified 或 preview_verified。这个过程不授予写入权限，也不释放桥。其他细节见下方实时桥诊断。
@@ -51,7 +67,7 @@ $job.estimates_mm3
 
 在可信包的 v2 目录执行。只读桥用 readonly，预览桥用 preview，后台建模用 background。首次扫描不编译。返回 selected 后核对安装版本和路径，再传 binding 进行准备。它只绑定通道、安装、进程身份及编译输入，不能授权执行。
 
-前台按全局唯一的运行中 NX 匹配。多个会话时两步都加 --pid 指定同一进程。可追加 --fingerprint 限定安装。缓存放在 NX 和发行包之外的个人本机目录。
+未指定条件时前台按全局唯一的运行中 NX 匹配。可在两步中使用相同的 --fingerprint 限定安装，仍有多个匹配会话时加 --pid 指定同一进程。缓存放在 NX 和发行包之外的个人本机目录。
 
 ~~~powershell
 $channel = 'readonly'

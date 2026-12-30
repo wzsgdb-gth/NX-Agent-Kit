@@ -39,7 +39,7 @@ def resolve(channel, roots, *, pid=None, fingerprint=None):
         process = key = None
     else:
         try:
-            row, process = session_route.select(rows, pid)
+            row, process = session_route.select(rows, pid, fingerprint=fingerprint)
         except ValueError as exc:
             raise Stop("check_running_nx_or_specify_pid") from exc
         if fingerprint is not None and row["fingerprint"] != fingerprint:

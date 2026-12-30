@@ -1,4 +1,4 @@
-# 07.23 标准库核心包
+# 07.24 标准库核心包
 
 核心包保留控制流程、版本管理、只读桥与预览桥的编译输入、NX 后台适配和实体测量。插件宿主、MCP 服务入口、V1 目录及客户端配置不随包分发。可选插件宿主由独立的 plugins.zip 分发，使用同级 nxak-plugins 安装库。使用 Windows 外部 Python 3.12，无需 pip 安装。实际建模仍需本机 NX 和对应许可，实时桥编译还需 .NET Framework 编译器。
 
@@ -10,9 +10,10 @@
 python -I -S -B core_check.py
 python -I -S -B model.py plan ..\tools\preview2\mixed.json --intent create
 python -I -S -B machine_plan.py
+python -I -S -B agent_local.py sessions
 ~~~
 
-第一条执行隔离自检，阻止外部进程和网络访问，NX 调用由测试替身代替。第二条仅校验计划。第三条使用 Windows PowerShell 检查本机安装。自检通过不能证明许可证、现场会话或实际建模可用。
+第一条执行隔离自检，阻止外部进程和网络访问，NX 调用由测试替身代替。第二条仅校验计划。第三条使用 Windows PowerShell 检查本机安装。第四条双次核对安装与进程，列出前台会话选择参数。自检通过不能证明许可证、现场会话或实际建模可用。
 
 - [一条命令准备前台桥或后台任务](MACHINE_PLAN.md#一条命令准备任务)
 - [建模与任务查询](MODEL.md) 和 [后台验收](BACKGROUND_READY.md)

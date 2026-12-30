@@ -67,3 +67,65 @@ class SessionRoute(TestCase):
         self.snapshot.return_value = [dict(self.processes[0], path=str(exe))]
         with self.assertRaises(ValueError):
             route.select(self.rows, 1)
+
+    def test_sessions_include_unmatched_process_without_exposing_path(self):
+        self.snapshot.return_value = self.processes
+        result = route.sessions(self.rows)
+        self.snapshot.assert_called_once_with()
+        self.assertIsInstance(result, list)
+        self.assertCountEqual(result, [
+            (self.rows[0], dict(pid=1, started="501")),
+            (self.rows[1], dict(pid=2, started="502")),
+            (None, dict(pid=3, started="503")),
+        ])
+        self.snapshot.return_value = []
+        self.assertEqual(route.sessions(self.rows), [])
+        with self.assertRaises(ValueError):
+            route.select(self.rows, fingerprint=self.rows[0]["fingerprint"])
+
+    def test_fingerprint_selects_one_running_installation(self):
+        self.snapshot.return_value = self.processes
+        pin = self.rows[1]["fingerprint"]
+        row, identity = route.select(self.rows, fingerprint=pin)
+        self.snapshot.assert_called_once_with()
+        self.assertIs(row, self.rows[1])
+        self.assertEqual(identity, dict(pid=2, started="502"))
+        self.snapshot.return_value = self.processes[:1]
+        with self.assertRaises(ValueError):
+            route.select(self.rows, fingerprint=pin)
+
+    def test_same_installation_needs_pid_even_with_fingerprint(self):
+        first = self.processes[0]
+        self.snapshot.return_value = [first, dict(first, pid=8, started="777")]
+        pin = self.rows[0]["fingerprint"]
+        with self.assertRaises(ValueError):
+            route.select(self.rows, fingerprint=pin)
+        self.assertEqual(route.select(self.rows, 8, fingerprint=pin),
+                         (self.rows[0], dict(pid=8, started="777")))
+
+    def test_pid_and_fingerprint_must_agree(self):
+        self.snapshot.return_value = self.processes
+        pin = self.rows[0]["fingerprint"]
+        for pid in (2, 3, 4, True):
+            with self.subTest(pid=pid), self.assertRaises(ValueError):
+                route.select(self.rows, pid, fingerprint=pin)
+
+    def test_duplicate_fingerprints_even_if_only_one_is_running(self):
+        self.snapshot.return_value = self.processes[:1]
+        pin = self.rows[0]["fingerprint"]
+        rows = [self.rows[0], dict(self.rows[1], fingerprint=pin)]
+        with self.assertRaises(ValueError):
+            route.sessions(rows)
+        with self.assertRaises(ValueError):
+            route.select(rows, 1, fingerprint=pin)
+
+    def test_invalid_fingerprint_or_invalid_unselected_process(self):
+        self.snapshot.return_value = self.processes[:1]
+        for pin in ("", "a" * 63, "A" * 64, "1" * 64 + "\n", 1, True, {}, "f" * 64):
+            with self.subTest(pin=pin), self.assertRaises(ValueError):
+                route.select(self.rows, fingerprint=pin)
+        self.snapshot.return_value = [self.processes[0], dict(self.processes[2], started="0")]
+        with self.assertRaises(ValueError):
+            route.sessions(self.rows)
+        with self.assertRaises(ValueError):
+            route.select(self.rows, fingerprint=self.rows[0]["fingerprint"])

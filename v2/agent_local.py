@@ -25,6 +25,34 @@ class Stop(ValueError):
     pass
 
 
+def _inventory(roots):
+    rows = adapt_local.model.dispatch.compat_inventory.scan(roots)
+    sessions = []
+    unknown = []
+    for row, process in adapt_local.session_route.sessions(rows):
+        if row is None:
+            unknown.append(process)
+            continue
+        options = ["--fingerprint", row["fingerprint"], "--pid", str(process["pid"]),
+                   "--started", process["started"]]
+        for root in roots:
+            options.extend(["--root", str(root)])
+        sessions.append(dict(installation=row, process=process, args=options))
+    return dict(installations=rows, sessions=sessions, unmatched_processes=unknown)
+
+
+def sessions(roots):
+    """Return stable identities only. No registration, bridge build or NX connection."""
+    result = _inventory(roots)
+    if _inventory(roots) != result:
+        raise Stop("rescan_changed_target")
+    result["unmatched_processes"] = len(result["unmatched_processes"])
+    count = len(result["sessions"])
+    action = ("select_session" if count > 1 else "review_session" if count
+              else "check_running_nx_and_roots")
+    return dict(FLAGS, **result, status="enumerated", next_action=action)
+
+
 def _locate(route, base, sha256):
     """Find an existing pinned artifact only. Never build during a heartbeat."""
     for path in bridge_slots.locations(base, route):
@@ -44,9 +72,12 @@ def _locate(route, base, sha256):
 
 
 def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, output=None,
-        heartbeat=False, binding=None, sha256=None):
+        heartbeat=False, binding=None, sha256=None, started=None):
     if channel not in adapt_local.CHANNELS or type(heartbeat) is not bool:
         raise Stop("check_channel")
+    if started is not None and (channel == "background" or pid is None or fingerprint is None
+                                or type(started) is not str or not re.fullmatch("[1-9][0-9]{0,18}", started)):
+        raise Stop("supply_session_pid_start_and_fingerprint")
     opts = dict(pid=pid, fingerprint=fingerprint)
     if channel == "background":
         if (source is None or output is None or heartbeat or any(
@@ -68,6 +99,8 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
         raise Stop("pins_require_heartbeat")
 
     route, rows = adapt_local.resolve(channel, roots, **opts)
+    if started is not None and route["process"] != dict(pid=pid, started=started):
+        raise Stop("rescan_changed_target")
     if heartbeat and binding != route["binding"]:
         raise Stop("rescan_changed_target")
     root = Path(route["installation"]["root"])
@@ -111,6 +144,8 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
 def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     commands = cli.add_subparsers(dest="channel", required=True)
+    listing = commands.add_parser("sessions", allow_abbrev=False)
+    listing.add_argument("--root", type=Path, action="append", default=[])
     for name in adapt_local.CHANNELS:
         sub = commands.add_parser(name, allow_abbrev=False)
         sub.add_argument("--root", type=Path, action="append", default=[])
@@ -121,13 +156,14 @@ def main():
         else:
             sub.add_argument("--store", type=Path)
             sub.add_argument("--pid", type=int)
+            sub.add_argument("--started", help="UTC start ticks from sessions, with PID and fingerprint")
             sub.add_argument("--heartbeat", action="store_true")
             sub.add_argument("--binding")
             sub.add_argument("--sha256")
     args = vars(cli.parse_args())
     args["roots"] = args.pop("root")
     try:
-        result = run(**args)
+        result = sessions(args["roots"]) if args["channel"] == "sessions" else run(**args)
     except bridge_doctor.ERRORS as exc:
         action = (str(exc) if isinstance(exc, (Stop, adapt_local.Stop, bridge_repair.Stop))
                   else "check_installation_plan_or_local_cache")

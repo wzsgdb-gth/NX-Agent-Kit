@@ -82,6 +82,21 @@ class LocalAgent(unittest.TestCase):
         self.assertEqual(self.doctor.call_count, 2)
         self.adapt.assert_not_called()
 
+    def test_started_pin_checked_before_registration_or_cache(self):
+        for channel in ("readonly", "preview"):
+            for ticks in ("1", "0", 42, "", "001"):
+                with self.subTest(channel=channel, ticks=ticks), self.assertRaises(agent_local.Stop):
+                    self.foreground(channel, started=ticks)
+            with self.assertRaises(agent_local.Stop):
+                agent_local.run(channel, [], pid=42, started=self.process["started"])
+            with self.assertRaises(agent_local.Stop):
+                agent_local.run(channel, [], fingerprint=self.row["fingerprint"], started="123")
+        self.reg.assert_not_called()
+        self.cache.assert_not_called()
+        self.repair.assert_not_called()
+        self.doctor.assert_not_called()
+        self.assertEqual(self.foreground("readonly", started=self.process["started"])["status"], "prepared")
+
     def test_existing_grant_never_returns_dll(self):
         self.reg.return_value = (self.profile,)
         for channel in ("readonly", "preview"):
@@ -202,7 +217,8 @@ class PinnedLookup(unittest.TestCase):
         import contextlib
         import io
         for args in (["background", "--source", "a", "--output", "b", "--approve", "c"],
-                     ["preview", "--source", "a"], ["readonly", "--load"]):
+                     ["preview", "--source", "a"], ["readonly", "--load"],
+                     ["sessions", "--heartbeat"], ["sessions", "--store", "test"]):
             with patch.object(sys, "argv", ["agent_local.py", *args]), contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(SystemExit) as failed:
                     agent_local.main()
