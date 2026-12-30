@@ -78,3 +78,78 @@ class PartMeasurement(unittest.TestCase):
         with self.assertRaises(ValueError):
             measure.capture(None, self.part)
         self.worker.assert_called_once()
+
+    def setup_compare(self):
+        other = self.root / "second"
+        other.mkdir()
+        self.second = dict(self.row, root=str(other), version="2", fingerprint="b"*64)
+        self.choose.side_effect = lambda root: self.second if root == other else self.row
+        self.runner = self.enterContext(patch.object(measure.runner_path, "select"))
+        return other
+
+    def test_two_installations(self):
+        other = self.setup_compare()
+        body = dict(name="secret", faces=3, edges=2, tag="12", solid=True,
+                    volume_mm3=50, area_mm2=20, mass_kg=0.1)
+        self.report.update(count=1, bodies=[body])
+        for version, scope in (("2", "different_versions"), ("1", "different_installations_same_version")):
+            self.second["version"] = version
+            result = measure.compare_saved(self.root, self.part, other_root=other)
+            self.assertEqual(result["scope"], scope)
+            self.assertEqual(result["status"], "matched")
+            self.assertFalse(result["cutover_allowed"])
+            self.assertNotIn("secret", str(result))
+            self.assertNotIn("root", str(result))
+            self.assertEqual([call.args[0] for call in self.worker.call_args_list], [self.root, other])
+            self.worker.reset_mock()
+        self.worker.side_effect = [(self.identity, self.report), (self.identity, dict(count=0, bodies=[]))]
+        self.assertEqual(measure.compare_saved(self.root, self.part, other_root=other)["status"], "different")
+
+    def test_repeat_empty_is_inconclusive(self):
+        self.setup_compare()
+        result = measure.compare_saved(None, self.part, repeat=True)
+        self.assertEqual(result["scope"], "repeat")
+        self.assertEqual(result["status"], "empty")
+        self.assertEqual(self.worker.call_count, 2)
+
+    def test_preflight_both(self):
+        other = self.setup_compare()
+        for kwargs in ({}, dict(other_root=self.root), dict(other_root=other, repeat=True),
+                       dict(sha256="0"*64, repeat=True)):
+            with self.assertRaises(ValueError):
+                measure.compare_saved(self.root, self.part, **kwargs)
+        with self.assertRaises(ValueError):
+            measure.compare_saved(None, self.part, other_root=other)
+        self.runner.side_effect = [True, ValueError()]
+        with self.assertRaises(ValueError):
+            measure.compare_saved(self.root, self.part, other_root=other)
+        self.worker.assert_not_called()
+
+    def test_no_retry_or_second_run_on_failure(self):
+        other = self.setup_compare()
+        self.worker.side_effect = ValueError("failed")
+        with self.assertRaises(ValueError):
+            measure.compare_saved(self.root, self.part, other_root=other)
+        self.worker.assert_called_once()
+
+    def test_change_between_runs(self):
+        other = self.setup_compare()
+        def change(root):
+            if root == other and self.worker.called:
+                self.part.write_bytes(b"changed")
+            return self.second if root == other else self.row
+        self.choose.side_effect = change
+        with self.assertRaises(ValueError):
+            measure.compare_saved(self.root, self.part, other_root=other)
+        self.worker.assert_called_once()
+
+    def test_recheck_first_installation_after_second(self):
+        other = self.setup_compare()
+        def choose(root):
+            if root == other:
+                return self.second
+            return dict(self.row, version="changed") if self.worker.call_count == 2 else self.row
+        self.choose.side_effect = choose
+        with self.assertRaises(ValueError):
+            measure.compare_saved(self.root, self.part, other_root=other)
+        self.assertEqual(self.worker.call_count, 2)

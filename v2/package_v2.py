@@ -167,7 +167,7 @@ V2_FILES = [
     "tests/test_session_route.py",
     "tests/test_readonly_ready.py",
     "machine_plan.py",
-    "measure.py",
+    "measure.py", "solid_compare.py", "tests/test_solid_compare.py",
     "MEASURE.md",
     "nx_process.py",
     "solid_capture.py",
