@@ -117,6 +117,10 @@ V2_FILES = [
     "provenance.py",
     "recovery.py",
     "requirements.txt",
+    "FRONT_CHECK.md",
+    "resident/lifecycle.py",
+    "tests/test_lifecycle.py",
+    "tests/test_front_suite.py",
     "resident/Bridge.cs",
     "resident/NxPlugin.cs",
     "resident/Offline.cs",
@@ -183,6 +187,11 @@ FILES = tuple(
             "LICENSE-GPL-3.0",
             "THIRD_PARTY_NOTICES.md",
             "tools/preview1_1/Discover-NX.ps1",
+            *("tools/preview7/" + name + ".py" for name in (
+                "shape_checks", "shape_probe", "solid_probe", "front_readback", "front_sequence",
+                "audit_front", "audit_sessions", "test_shape_checks", "test_shape_probe",
+                "test_solid_probe", "test_front_readback", "test_audit_front", "test_audit_sessions",
+            )),
             "tools/preview2/compat_inventory.py",
 
             *("v2/" + p for p in V2_FILES),

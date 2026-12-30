@@ -40,6 +40,8 @@ $py = '.\.venv\Scripts\python.exe'
 
 ## 前台写入与回读
 
+[07.5 前台辅助检查](FRONT_CHECK.md)提供逐步几何核验、常驻只读桥双读与到期检查、历史记录核对。
+
 每次提交前结束只读窗口。收到任务编号后用 Alt+F8 播放 task_journal.py，核对工作件和参数后决定是否执行。用 files 的 nx_task_status 查同一 task_id。重新播放 nxak2_journal.py，调用 geometry 的 nx_measure 核对几何，最后调用 nx_part_info 退出。只读监听约 30 秒，其间可接受多次短连接，成功的 nx_release 也会结束监听。
 
 - **阶梯轴**用 rotary 的 nx_shaft，输入 `{"segments":[{"d":20,"l":10},{"d":12,"l":20}]}`。沿 +X，总长 30 mm，理论体积 1720π mm³。

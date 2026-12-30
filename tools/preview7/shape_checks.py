@@ -25,6 +25,15 @@ _WALLS = {
 }
 
 
+# E starts with a tube, followed by four cuts in the acceptance plan order.
+# Each cut removes two circular patches and adds the inner cylinder wall.
+for _n in range(4):
+    _key = "ring_" + str(_n)
+    _TARGETS[_key] = (_TARGETS["flange"][0], 2, 4 + 2*_n,
+                      (13750 - 160*_n)*math.pi, (3850 + 48*_n)*math.pi)
+    _WALLS[_key] = _WALLS["flange"][:2+_n]
+
+
 def _number(value):
     if type(value) not in (int, float) or not math.isfinite(value):
         raise ValueError("invalid measurement")
@@ -59,7 +68,7 @@ def _wall(face, axis, remaining):
     for spec in remaining:
         low, high, x, y, signed = spec
         if (abs(2 * (radius * sense - signed)) > _MM + 1e-12
-                or math.dist(center, (x, y)) > _MM + 1e-12):
+                or math.hypot(center[0] - x, center[1] - y) > _MM + 1e-12):
             continue
         if (x or y) and abs(2 * math.hypot(*center) - 60) > _MM + 1e-12:
             raise ValueError("unexpected pitch diameter")
