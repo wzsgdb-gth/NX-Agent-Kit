@@ -11,7 +11,7 @@ $nx = 'D:\Siemens\NX1872'
 $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 $out = Join-Path $env:TEMP ("nxak-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $out
-& $csc /nologo /target:library /platform:x64 "/out:$out\NxakReadOnly.dll" /reference:System.Windows.Forms.dll "/reference:$nx\NXBIN\Managed\NXOpen.dll" .\resident\Bridge.cs .\resident\NxPlugin.cs
+& $csc /nologo /target:library /platform:x64 "/out:$out\NxakReadOnly.dll" /reference:System.Windows.Forms.dll "/reference:$nx\NXBIN\Managed\NXOpen.dll" "/reference:$nx\NXBIN\Managed\NXOpen.Utilities.dll" .\resident\Bridge.cs .\resident\NxPlugin.cs
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 ~~~
 

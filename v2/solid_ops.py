@@ -28,7 +28,8 @@ def scalar(value, low=-100000):
 def vector(values):
     if not isinstance(values, list) or len(values) != 3:
         raise ValueError("expected a three-component vector")
-    return [scalar(x) for x in values]
+    # NX 1872 UF bindings require doubles even for integral coordinates.
+    return [float(scalar(x)) for x in values]
 
 
 def axis(values):
@@ -247,7 +248,7 @@ def length(v):
 
 
 def create(nx, part, k, p):
-    pt = nx.Point3d(*p["center" if k == "sphere" else "origin"])
+    pt = nx.Point3d(*vector(p["center" if k == "sphere" else "origin"]))
     with builder(
         part,
         nx,
@@ -435,7 +436,7 @@ def duplicate(nx, part, uf, source, kind, p):
     vector = [float(c == p["axis"]) for c in "XYZ"]
     if kind == "circular":
         rotation = part.Axes.CreateAxis(
-            nx.Point3d(*p["center"]), nx.Vector3d(*vector), update
+            nx.Point3d(*map(float, p["center"])), nx.Vector3d(*vector), update
         )
     for distance in offsets(p):
         copy = part.BaseFeatures.CreateMoveObjectBuilder(nx.Features.MoveObject.Null)

@@ -341,9 +341,13 @@ def solid(nx, part, job):
                 2 * math.pi,
             )
         )
-    for curve in curves:
-        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-    sketch.Update()
+    sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
+    try:
+        for curve in curves:
+            sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+        sketch.Update()
+    finally:
+        sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
     if job["op"] == "revolve":
         origin, vector, expected = revolution(job)
         uf = nx.UF.UFSession.GetUFSession()

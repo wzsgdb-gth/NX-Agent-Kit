@@ -84,4 +84,8 @@ class Launcher(TestCase):
             "if errorlevel 7 goto end\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
             text,
         )
-        self.assertIn(":manager\npy -3.12 -I bootstrap.py manager\ngoto done", text)
+        self.assertIn('set "NXAK_PY=py -3.12"', text)
+        self.assertIn('where py.exe >nul 2>&1\nif not errorlevel 1 goto menu', text)
+        self.assertIn(r'set NXAK_PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"', text)
+        self.assertIn(":manager\n%NXAK_PY% -I bootstrap.py manager\ngoto done", text)
+        self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 6)
