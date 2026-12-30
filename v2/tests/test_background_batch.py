@@ -66,6 +66,21 @@ class Batch(TestCase):
         self.assertFalse((self.home / ".nxak-v2").exists())
         self.launch.assert_not_called()
 
+    def test_preview_without_runner_is_never_executable(self):
+        bg.runner(self.root).unlink()
+        offline = batch.preview(self.path, self.root)
+        self.assertIsNone(offline["runner_binding"])
+        self.assertEqual(offline["items"][0]["expected_mm3"], 24000)
+        self.cli(self.path, "--root", self.root, "--approve", offline["fingerprint"], code=2)
+        self.launch.assert_not_called()
+        self.assertFalse(batch.location(offline["fingerprint"]).exists())
+
+    def test_runner_change_invalidates_batch(self):
+        bg.runner(self.root).write_bytes(b"changed")
+        self.cli(self.path, "--root", self.root, "--approve", self.key, code=2)
+        self.launch.assert_not_called()
+        self.assertFalse(batch.location(self.key).exists())
+
     def test_bound_approval(self):
         self.cli(self.path, "--approve", self.key, code=2)
         self.cli(self.path, "--root", self.home, "--approve", self.key, code=2)
@@ -95,6 +110,7 @@ class Batch(TestCase):
 
         def launch(cmd, **kwargs):
             self.assertEqual(cmd[1], "-E")
+            self.assertEqual(cmd[-3], bg.runner_binding(bg.runner(self.root)))
             task = cmd[-2]
             events.append(("spawn", task))
             request = bg.shapes.read_json(bg.folder(task) / "request.json")
@@ -112,6 +128,8 @@ class Batch(TestCase):
                 "state": "completed",
                 "shape": request.get("shape", "box"),
                 "dimensions_mm": request.get("params", request),
+                "artifact_integrity": "matched",
+                "artifact_sha256": task * 2,
             }
 
         with patch.object(bg, "status", side_effect=poll):
@@ -119,6 +137,8 @@ class Batch(TestCase):
         self.assertEqual(record["state"], "completed")
         self.assertEqual([e[0] for e in events], ["spawn", "finish", "spawn", "finish"])
         self.assertEqual(self.cli("--status", self.key)["jobs"], record["jobs"])
+        for item in record["jobs"]:
+            self.assertEqual(item["artifact_sha256"], item["task_id"] * 2)
         self.cli(self.path, "--root", self.root, "--approve", self.key, code=2)
         self.assertEqual(self.launch.call_count, 2)
 
@@ -130,6 +150,8 @@ class Batch(TestCase):
                 "state": "completed",
                 "shape": "box",
                 "dimensions_mm": {"l": 40, "w": 30, "h": 20},
+                "artifact_integrity": "matched",
+                "artifact_sha256": "b" * 64,
             }
 
         with patch.object(bg, "status", side_effect=poll):
@@ -186,9 +208,58 @@ class Batch(TestCase):
                 "state": "completed",
                 "shape": "shaft",
                 "dimensions_mm": {},
+                "artifact_integrity": "matched",
+                "artifact_sha256": "b" * 64,
             },
         ):
             self.assertEqual(batch.wait_for_job(TASK, SHAFT), "unknown")
+
+    def test_require_verified_digest(self):
+        receipt = {
+            "task_id": TASK,
+            "state": "completed",
+            "shape": "shaft",
+            "dimensions_mm": SHAFT["params"],
+        }
+        for extra in (
+            {},
+            {"artifact_sha256": "a" * 64},
+            {"artifact_integrity": "matched"},
+            {"artifact_integrity": "legacy_unverified", "artifact_sha256": "f" * 64},
+            *(
+                {"artifact_integrity": "matched", "artifact_sha256": digest}
+                for digest in (None, 1, "f" * 63, "f" * 65, "A" * 64, "z" * 64)
+            ),
+        ):
+            with self.subTest(extra=extra), patch.object(
+                bg, "status", return_value={**receipt, **extra}
+            ):
+                job = {}
+                self.assertEqual(batch.wait_for_job(TASK, SHAFT, job=job), "unknown")
+                self.assertNotIn("artifact_sha256", job)
+
+    def test_legacy_completion_stops_batch(self):
+        with (
+            patch.object(batch, "submit", return_value=TASK) as submit,
+            patch.object(
+                bg,
+                "status",
+                return_value={
+                    "task_id": TASK,
+                    "state": "completed",
+                    "shape": "box",
+                    "dimensions_mm": {"l": 40, "w": 30, "h": 20},
+                    "artifact_integrity": "legacy_unverified",
+                },
+            ),
+        ):
+            self.assertEqual(self.execute()["state"], "unknown")
+        submit.assert_called_once()
+        saved = batch.status(self.key)
+        self.assertEqual(saved["state"], "unknown")
+        self.assertEqual(len(saved["jobs"]), 1)
+        self.assertEqual(saved["jobs"][0]["state"], "unknown")
+        self.assertNotIn("artifact_sha256", saved["jobs"][0])
 
     def test_bad_id(self):
         self.cli("--stop", "../job", code=2)

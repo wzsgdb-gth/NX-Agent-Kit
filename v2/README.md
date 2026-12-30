@@ -2,7 +2,11 @@
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，已接入 Windows 离线 CI，尚未完成 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
+[07.23 插件版本授权与资源限制](PLUGINS.md) · [07.38 V1 兼容入口](CORE_UPGRADE.md#v1-正式版输入兼容入口) · [07.37 凹轮廓拉伸](BACKGROUND.md#凹轮廓拉伸) · [07.36 草图拉伸核验](CORE_UPGRADE.md#草图拉伸核验) · [07.35.1 文件操作复核](CORE_UPGRADE.md#文件任务升级) · [07.34 已保存零件检查](MEASURE.md#已保存零件检查) · [07.33 发布范围复核](CORE_UPGRADE.md#按发布范围核对工具) · [07.32 零件测量对照](MEASURE.md#两次独立测量) · [07.31 V1 清单复核](CORE_UPGRADE.md#v1-迁移前检查) · [07.30 后台执行器选择](MACHINE_PLAN.md#后台执行器选择) · [07.29 前后台历史几何复核](MODEL.md#前后台历史几何复核) · [07.28 预览核验并释放](MACHINE_PLAN.md#预览核验并释放) · [07.27 绑定预览桥构建](MACHINE_PLAN.md#绑定预览桥构建) · [07.26 只读核验并释放](MACHINE_PLAN.md#只读核验并释放) · [07.25 双目录实时桥](MACHINE_PLAN.md#双目录实时桥) · [07.24 多版本会话选择](MACHINE_PLAN.md#多版本会话选择) · [07.20 本机 Agent 入口](MACHINE_PLAN.md#一条命令准备任务) · [07.19 桥缓存恢复](MACHINE_PLAN.md#桥缓存恢复) · [07.18 实时桥诊断](MACHINE_PLAN.md#实时桥诊断) · [07.17 本机通道适配](MACHINE_PLAN.md) · [07.16 跨版本复核](CORE_BUNDLE.md#跨版本复核) · [07.15 独立核心包](CORE_BUNDLE.md) · [07.14 实体测量](MEASURE.md) · [07.13 兼容计算](PLANNERS.md) · [07.12 后台验收](BACKGROUND_READY.md) · [07.11 本机适配](MACHINE_PLAN.md) · [07.10 可选插件](PLUGINS.md) · [第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
+
+## 核心框架升级
+
+先查看 [独立安装与迁移验收](CORE_UPGRADE.md)、[收尾计划](CORE_PLAN.md)、[契约对照](CORE_CONTRACT.md)、[并排版本](CORE_VERSIONS.md) 和 [任务恢复](CORE_RECOVERY.md)。迁移以隔离候选为起点，原 V1 客户端继续保留。
 
 ## 选择入口
 
@@ -47,7 +51,7 @@ flowchart TD
 
 ### 核心服务清单
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 143 个工具，含 133 个与 V1 同名的入口及 10 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 147 个工具，含 133 个与 V1 同名的入口及 14 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -78,7 +82,7 @@ flowchart TD
 | direct | 6 | 基准平面、平面修剪、移动面、删除实体和修补面 |
 | motion | 5 | 仅本地开链正运动学计算，不操作 NX Motion |
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
-| background | 3 | 12 类单件后台建模、状态与结果 |
+| background | 7 | 12 类单件后台建模、状态、结果、拓扑检查、孔位对比、只读选择与副本倒角预览 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
 | guide | 2 | 本地调用示例和错误排查建议 |
 | scripts | 4 | 受限建模指令与任务回执 |
@@ -260,7 +264,7 @@ Journal 在前台同步等待，期间界面可能暂时无响应。成功返回
 
 **限制与恢复**
 
-- 仅支持 XY 草稿，使用 NX 默认新草图平面，实际平面和方向需要实机核对。外形可用矩形、按顺序闭合的严格凸多边形或圆。仅支持独立正向或反向拉伸，可设起始偏移。内圆须位于外形内且互不接触。草图拉伸暂不支持切除。已有实体可用 edit 服务单独切圆孔。
+- 仅支持 XY 草稿，使用 NX 默认新草图平面，实际平面和方向需要实机核对。外形可用矩形、按顺序闭合且不自交的凹或凸多边形或圆。仅支持独立正向或反向拉伸，可设起始偏移。内圆须位于外形内且互不接触。草图拉伸暂不支持切除。已有实体可用 edit 服务单独切圆孔。
 - 草稿存在当前进程内，重启会丢失。最多 16 份，可用 discard_draft 丢弃。每份最多 64 条线和 33 个圆。nx_finish_sketch 冻结草稿，成功提交任务后移除草稿。
 - 待处理文件位于 `%USERPROFILE%\.nxak-v2\pending-task.json`，有效期 15 分钟。过期后播放一次 Journal 会拒绝并清除过期请求。任务文件及 receipts 目录只限本人访问。只在可信本机使用，不要导入他人提供的任务文件。
 - 回执可能为 pending_manual_review、review_or_execution、completed、cancelled、expired 或 failed。completed 只说明 Journal 执行结束。失败或崩溃后请查看 NX 和磁盘的实际状态，不要自动重试。建模过程中发生异常会尝试撤销。文件操作没有自动回滚。长期停在 review_or_execution 时，先检查 NX 有无未处理弹窗。原有 prepare_test_box 使用独立流程，不提供该回执。
@@ -357,7 +361,7 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 - 草稿示例。用 nx_sketch_rectangle 建 40 × 30 mm 矩形，将 sketch_id 作为 sketch 传给 nx_sketch_add_dimension，指定 kind=horizontal、ref1=0、value=80。用 nx_sketch_status 查顶点，给第 2 号边指定 40 应报冲突并保持宽度 80。nx_sketch_solve 重算闭合凸轮廓，nx_sketch_add_constraint 支持水平或垂直。线段和内圆分别从 0 编号，内圆尺寸用 diameter。约束仅在进程内有效，不生成 NX 原生约束或自由度报告。
 - direct 通过 nx_datum_plane 准备基准平面。执行后用 nx_list_planes 读取最多 32 个平面。nx_trim 仅支持用一个基准平面修剪单个实体，使用 nx_measure 快照，务必在副本核对保留侧。nx_move_face 使用 nx_list_faces 的快照和 1 至 16 个面标签进行平移。
 - assembly 的 nx_tree 最多返回 60 个组件，深度上限 12。nx_list_attributes 列出至多 30 个工作部件标量字符串属性，nx_set_attribute 需要对应快照。注意组件名称和属性可能含敏感数据。nx_motion_status 和 nx_motion_preflight 仅检查运动对象集合，不创建机构或求解运动。direct 和 assembly 的写任务均需在 NX 内播放 task_journal.py 并确认。
-- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，在空会话创建一个毫米制实体。支持长方体、球、圆柱、圆锥、阶梯轴、套筒、简化带轮、简化法兰、带孔板、凸多边形拉伸、回转和圆弧拉伸。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。用户主目录下 .nxak-v2/jobs/任务号 中的长方体保存为 block.prt，其他形状为 model.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
+- background 默认关闭。仅在信任安装路径且允许消耗 NX 许可证时，给第二条配置命令追加 --background，使用新的配置文件名。需 Windows 和 NXBIN/run_journal.exe 或 UGII/run_journal.exe。调用 nx_background_submit 会直接启动独立进程，无交互确认，在空会话创建一个毫米制实体。支持长方体、球、圆柱、圆锥、阶梯轴、套筒、简化带轮、简化法兰、带孔板、凹凸多边形拉伸、回转和圆弧拉伸。不可指定脚本或输出路径。用 task_id 调用 nx_background_status 和 nx_background_result。通过 nx_background_inspect 或 nx_background_compare_holes 可重开已核验的任务副本并分析孔位，详见 [后台任务](BACKGROUND.md)。用户主目录下 .nxak-v2/jobs/任务号 中的长方体保存为 block.prt，其他形状为 model.prt。运行器超时 600 秒，状态异常时先查本机进程和文件，不自动重试。
 
 ## 第七批兼容入口
 

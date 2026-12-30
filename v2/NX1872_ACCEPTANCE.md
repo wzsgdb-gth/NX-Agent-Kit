@@ -1,13 +1,13 @@
 # NX 1872 实机验收单
 
-**当前状态为待实机验收。** Windows CI 使用模拟 NX 数据。每次验收在本机单独保存记录，写明 Git 提交、Windows 版本、NX 完整 Build、外部和内置 Python 版本、客户端、测试日期。每项填写通过、失败、受阻或未测，附脱敏回执、实际测量和截图。不要上传含路径、令牌或模型的原始文件。
+**已分项实测，整体验收未签收。** 2026-12-30 的 A、B、C、F、I、L 记录见[开发方案](../docs/V2-DEVELOPMENT-PLAN.md)。 Windows CI 使用模拟 NX 数据。每次验收在本机单独保存记录，写明 Git 提交、Windows 版本、NX 完整 Build、外部和内置 Python 版本、客户端、测试日期。每项填写通过、失败、受阻或未测，附脱敏回执、实际测量和截图。不要上传含路径、令牌或模型的原始文件。
 
 使用[本地记录工具](VALIDATION_REPORT.md)生成 A 至 L 的空表并检查记录完整性。核对报告仍需要人工审核。
 
 ## 准备
 
 1. 只用本机可信的 NX 1872 安装和可丢弃的空白毫米测试件。先保存工作，关闭其他 NX 会话，确认没有遗留待执行任务。每项换新测试件，确保工作件和显示件一致。
-2. 按 [V2 说明](README.md) 创建独立虚拟环境。以下命令从 v2 目录执行，替换安装路径与输出文件名。--background 需要 NXBIN/run_journal.exe，缺失时去掉该选项，将后台项记为受阻。
+2. 按 [V2 说明](README.md) 创建独立虚拟环境。以下命令从 v2 目录执行，替换安装路径与输出文件名。--background 需要 NXBIN/run_journal.exe 或 UGII/run_journal.exe，缺失时去掉该选项，将后台项记为受阻。
 
 ~~~powershell
 $nx = 'D:\Siemens\NX1872'
@@ -25,7 +25,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py acceptance.py --root $nx --live
 ~~~
 
-默认搜索 CreateBlockFeatureBuilder，只有 HXX 时用 --query 指定本机已知类型。review 表示返回了待核对的样例或统计。请人工完成下表的文档来源、会话版本、连接清理和重复连接检查。返回码 2 表示至少一项未取得可核对的结果。脚本没有建模、保存或后台提交入口。
+可用 --live-only 单独复验 B。运行时和适配服务共享同一次只读 Journal，最后核对会话文件消失。重连须再次运行命令并重新播放。后台 C、F 可用[已完成任务复验工具](../tools/preview7/README.md)独立重开副本。默认搜索 CreateBlockFeatureBuilder，只有 HXX 时用 --query 指定本机已知类型。review 表示返回了待核对的样例或统计。请人工完成下表的文档来源、会话版本、连接清理和重复连接检查。返回码 2 表示至少一项未取得可核对的结果。脚本没有建模、保存或后台提交入口。
 
 ## 核心检查
 
@@ -39,6 +39,8 @@ $py = '.\.venv\Scripts\python.exe'
 | F 后台轴和法兰 | 按 [后台参数示例](BACKGROUND.md) 分别提交 shaft 和 flange。与 C 项一样独立查询回执和重开 model.prt | 各一个实体。轴沿 +X，体积 1720π mm³。法兰沿 +Z，体积 13110π mm³，核对中心孔与四个均布通孔。前台结果不能代替本项 |
 
 ## 前台写入与回读
+
+[07.5 前台辅助检查](FRONT_CHECK.md)提供逐步几何核验、常驻只读桥双读与到期检查、历史记录核对。
 
 每次提交前结束只读窗口。收到任务编号后用 Alt+F8 播放 task_journal.py，核对工作件和参数后决定是否执行。用 files 的 nx_task_status 查同一 task_id。重新播放 nxak2_journal.py，调用 geometry 的 nx_measure 核对几何，最后调用 nx_part_info 退出。只读监听约 30 秒，其间可接受多次短连接，成功的 nx_release 也会结束监听。
 

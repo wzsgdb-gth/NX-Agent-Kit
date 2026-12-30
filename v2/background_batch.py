@@ -70,8 +70,14 @@ def preview(path, root=None):
         if root
         else None
     )
+    # The desktop manager also previews plans on installations without a runner.
+    try:
+        pin = background.runner_binding(background.runner(root)) if root else None
+    except (ValueError, OSError):
+        pin = None
     payload = {
-        "version": 1,
+        "version": 2,
+        "runner_binding": pin,
         "installation": binding,
         "jobs": [entry["request"] for entry in entries],
     }
@@ -82,6 +88,7 @@ def preview(path, root=None):
         "fingerprint": hashlib.sha256(encoded).hexdigest(),
         "installation": binding,
         "items": entries,
+        "runner_binding": pin,
     }
 
 
@@ -119,11 +126,11 @@ def status(key, stop=False):
     return dict(info, stop_requested=(folder / "stop").exists())
 
 
-def submit(root, request):
+def submit(root, request, *, expected_runner=None):
     from mcp.server.fastmcp import FastMCP
 
     menu = FastMCP("background_batch")
-    background.register(menu, root)
+    background.register(menu, root, expected_runner=expected_runner)
     reply = asyncio.run(menu.call_tool("nx_background_submit", request))[1]
     key = reply["task_id"]
     if reply["state"] != "queued" or not re.fullmatch("[0-9a-f]{32}", key):
@@ -131,7 +138,8 @@ def submit(root, request):
     return key
 
 
-def wait_for_job(key, request):
+def wait_for_job(key, request, *, job=None):
+    """Record the digest from the same verified status that completes the job."""
     deadline = time.monotonic() + DEADLINE
     while time.monotonic() < deadline:
         result = background.status(key, True)
@@ -147,11 +155,17 @@ def wait_for_job(key, request):
                 }
             else:
                 expected = request["params"]
+            digest = result.get("artifact_sha256")
             if (
-                result["shape"] != request["shape"]
-                or result["dimensions_mm"] != expected
+                result.get("shape") != request["shape"]
+                or result.get("dimensions_mm") != expected
+                or result.get("artifact_integrity") != "matched"
+                or not isinstance(digest, str)
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
             ):
                 return "unknown"
+            if job is not None:
+                job["artifact_sha256"] = digest
             return state
         if state not in ("running", "queued"):
             return state if state in ("failed", "interrupted") else "unknown"
@@ -159,12 +173,12 @@ def wait_for_job(key, request):
     return "timeout"
 
 
-def execute(path, root, approved):
+def execute(path, root, approved, *, verify_completed=None):
     if not root or not root.is_absolute():
         raise ValueError("use an absolute NX installation path")
     root = root.resolve(strict=True)
     plan = preview(path, root)
-    if approved != plan["fingerprint"]:
+    if not plan["runner_binding"] or approved != plan["fingerprint"]:
         raise ValueError("review the current plan first")
     background.runner(root)
     if sys.platform != "win32":
@@ -187,11 +201,13 @@ def execute(path, root, approved):
         record["state"] = "submitting"
         save(folder, record)
         try:
-            key = submit(root, item["request"])
+            key = submit(root, item["request"], expected_runner=plan["runner_binding"])
             job.update(task_id=key, state="waiting")
             record["state"] = "waiting"
             save(folder, record)
-            state = wait_for_job(key, item["request"])
+            state = wait_for_job(key, item["request"], job=job)
+            if state == "completed" and verify_completed is not None:
+                verify_completed(dict(job))
         except (Exception, KeyboardInterrupt):  # noqa: BLE001 - uncertain launches must not be repeated
             state = "unknown"
         job["state"] = state

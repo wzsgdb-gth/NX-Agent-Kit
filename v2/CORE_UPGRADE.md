@@ -1,0 +1,137 @@
+# V2 独立安装与迁移验收
+
+## 当前边界
+
+本流程在本地开发机并排安装 V2 源码包。安装仓库只管理 V2 候选，回退恢复上一个 V2 候选。原先 V1 的客户端、许可、文件和工作件保持原样。当前未提供一键替换 V1。核查日期 2026-12-30。
+
+## 构建与独立检查
+
+在受信任的 v2 源码目录执行。准备与源仓库分离的专用工作目录、外部 CPython 3.12 x64 和本机可信依赖。每次构建使用新的文件名。不要在安装仓库中创建虚拟环境。
+
+~~~powershell
+$lab = Join-Path $HOME 'nxak-candidate-lab'
+New-Item -ItemType Directory -Force -Path $lab | Out-Null
+$base = Join-Path $env:LOCALAPPDATA 'Programs\Python\Python312\python.exe'
+& $base -I -m venv "$lab\runtime"
+if ($LASTEXITCODE) { throw 'venv' }
+$p = "$lab\runtime\Scripts\python.exe"
+& $p -I -m pip install -r requirements.txt
+if ($LASTEXITCODE) { throw 'dependencies' }
+$build = Join-Path $lab ([guid]::NewGuid().ToString('N'))
+$zip = "$build.zip"
+$report = "$build.json"
+$store = "$lab\store"
+& $p -I -B package_v2.py build $zip
+if ($LASTEXITCODE) { throw 'package' }
+& $p -I -B core_gate.py $zip --report $report
+if ($LASTEXITCODE) { throw 'offline gate' }
+~~~
+
+core_gate 先按固定发布清单校验压缩包和摘要，逐文件对照当前可信源码，再在临时目录运行依赖检查、直接导入扫描、全部角色注册检查、四个独立服务握手和离线测试。握手使用模拟安装，不加载 NX。符号链接权限和两项仓库外部扩展测试允许跳过，其他跳过应中止验收。仅在成功后新建报告，失败不覆盖旧报告。报告中的 offline_passed 仅代表离线检查。摘要用于内容一致性，不证明作者身份。动态加载、许可证、交互式授权和实机行为仍需独立审查。
+
+## 安装与显式切换
+
+~~~powershell
+& $p -I -B core_versions.py --store $store install $zip
+if ($LASTEXITCODE) { throw 'install' }
+$id = (Get-Content $report -Raw | ConvertFrom-Json).package_sha256
+& $p -I -B core_versions.py --store $store activate $id --report $report
+if ($LASTEXITCODE) { throw 'activate' }
+& $p -I -B core_versions.py --store $store status
+~~~
+
+独立测试客户端可将 command 设为上述外部解释器，args 依次为 -I、-B、可信管理目录中 core_launch.py 的绝对路径、--store、安装仓库绝对路径、--root、NX 安装根目录和服务名。服务名限 adapt、runtime、api、background。启动器复核文件后只在本进程加载选中版本。已运行的进程不会自动切换。后台建模及 NX 写入需单独授权，不要复制已有会话记录。
+
+升级时重复构建、检查、安装和激活，保留旧环境和旧包。执行以下命令复核并切回上一候选。重载隔离客户端后重新检查服务。仓库只记录最近一次回退目标，首次激活没有上一版本。
+
+~~~powershell
+& $p -I -B core_versions.py --store $store rollback
+if ($LASTEXITCODE) { throw 'rollback' }
+~~~
+
+## V1 迁移前检查
+
+- 完整包使用已安装 MCP SDK 的 Python 对照原生角色注册。核心包加 --adapters-only 仅检查两个规划入口和 nx_measure。两种模式均不连接 NX，不执行旧工具。
+- 输入 1 至 8 个 UTF-8 JSON 数组文件，每个最多 4 MiB、4096 项。支持纯名称数组或带 name/inputSchema、tool_id/input_schema 的记录。按输入顺序和文件 SHA-256 识别来源。多文件报告用 schema_conflicts 标出已知定义间的差异，missing_schema_in_any 指至少一处缺定义。优先确认实际使用的来源，禁止跨文件补全。
+- same_fields_only 仅表示顶层名称与必填集合一致。另看 structure.equal、changed_fields、default_changes 和 root_changed。比较嵌套结构，忽略描述等注释，不解析外部引用，无法证明语义等价。
+- next_step 给出每份清单的独立建议。缺定义先采集，缺同名入口保留旧工具，输入有变化先复核。结构相同仍需对照单位、结果、错误和授权。adapter 是独立入口，试算走 planners.py，测量只试已保存毫米件快照。所有报告均禁止自动切换。
+- 为实际在用的旧操作建立逐项样件。先验证只读工具，再在副本中验证写入、撤销和异常恢复。发现不一致时沿用原入口。不要复制许可值、客户端密钥或用户模型。
+- 现有桥和旧客户端未切换。发生结果不明的任务时按 [恢复说明](CORE_RECOVERY.md) 查询，禁止自动重写。完整上线条件见 [框架方案](CORE_PLAN.md)。
+
+~~~powershell
+& $p -I -B core_contract.py
+& $p -I -B core_migration.py $catalog $devCatalog $namesOnly
+& $p -I -S -B core_migration.py --adapters-only $catalog
+~~~
+
+## 按发布范围核对工具
+
+依次指定内部工具目录、发布白名单、实际发布服务的 tools/list 完整结果。可以传 JSON 数组或 tools 对象。分页结果先收齐，禁止用历史基准填充旧服务未声明的参数。三个文件分别记录摘要，仍需自行核实其来源。核心包只运行第一条命令。
+
+~~~powershell
+& $p -I -S -B core_migration.py --release --scope-only $inventory $allowed $observed
+& $p -I -B core_migration.py --release --verify-menus $inventory $allowed $observed
+~~~
+
+白名单有目录外名称、实列名称有增减、实列工具缺少输入声明时停止，退出码为 2。ready_for_review 只表示清单可供对照。完整包生成 roles，selected 为选取项，excluded 为该角色额外提供的项，only_args 可用于单独的试验进程。no_native_match 标记无同名原生入口的项。未提供 --verify-menus 时仅进行进程内注册检查。加此选项会在临时目录逐个启动原生角色，核对 stdio 实列名称及其与原生注册的输入结构，不调用 NX 工具。api 角色需要明确安装，此项自动验证不支持该角色。menus_verified 只证明受限菜单与预期一致，不证明 V1 调用兼容。
+
+~~~powershell
+& $p -I -B serve.py runtime --only nx_status
+~~~
+
+--only 可重复，重名或不属于该角色时拒绝启动。不传时保留该角色的默认完整菜单。该选项只限制工具入口，不代替工作件授权。未验证行为前保留 V1，禁止自动切换生产配置。
+
+开发仓库可针对可信的 MVP-001.1 发布目录运行以下采集工具。它会以显式指定的旧版 Python 执行旧启动脚本，仅做初始化和工具枚举。请用可信路径并将输出存入新的本机文件，勿上传含默认值的原始声明。采集工具不随安装包分发。
+
+~~~powershell
+$data = & $p -I -B tools/preview7/verify_release_catalog.py --runtime $runtime --server-python $oldPython
+if ($LASTEXITCODE) { throw 'V1 discovery failed' }
+$file = [IO.File]::Open($observed, [IO.FileMode]::CreateNew)
+try { $file.Write([Text.Encoding]::UTF8.GetBytes($data)) } finally { $file.Dispose() }
+~~~
+
+## 文件任务升级
+
+07.35.1 的完整包对新建、打开、保存和关闭任务使用 file_binding。提交时记录操作、目标路径、是否存在。已有文件还记录卷和文件标识、大小、修改时间及 SHA-256。在 NX 弹窗前和确认后重新检查。不匹配则停止。核对期间仍须独占测试目录，检查不能锁定其他应用的写入。外部 Python 与 NX 内置 Python 使用同一 Windows 卷序列号低 32 位。
+
+升级前先用原包处理待办。新版拒绝旧版未绑定的文件任务。若出现失败回执，先检查文件和 NX 当前状态，禁止根据失败回执自动重发。
+
+- V1 的 nx_save_part 不带路径，V2 要求明确的测试件文件名，只允许匹配的工作件原位保存。
+- V1 的 nx_close_part 默认先保存。迁移时先独立申请保存，确认回执和文件内容后再单独申请关闭。V2 只允许关闭唯一加载、未修改、已保存的独立测试件。旧请求中的 save=false 也不允许丢弃修改。无法确认修改状态时停止。
+- nx_export_step 要求已保存且未修改的毫米工作件、新目标文件名和当前快照。使用所选安装自带的 AP214 定义（如有），显式关闭 FileSaveFlag。导出到临时文件后核对 STEP 分段、结束标记、重复采样的文件身份及内容，并检查源件未变，再发布到新路径。只检查交换文件结构与稳定性，几何仍需另行验证。
+
+## 草图拉伸核验
+
+07.36 完整包沿用 `serve.py sketch`。可按需只开放以下四个工具，调用时请保持同一个 MCP 会话。
+
+1. `nx_create_sketch(plane="XY")` 返回本次会话的 sketch_id。
+2. `nx_sketch_rectangle` 使用该 ID 和两个对角点，例如 corner1 为 {"x":13,"y":-4}，corner2 为 {"x":-7,"y":8}。需要通孔时另开放 `nx_sketch_circle`，在结束草图前添加。
+3. `nx_finish_sketch` 冻结草图。单段长度至少 0.01 mm，圆周也必须在坐标限制内。
+4. `nx_extrude` 使用该 ID、distance=5、start_offset=3、reverse=true。无孔时返回 expected_mm3=1200，Z 范围应为 -8 至 -3 mm。distance 是厚度，起点沿所选方向偏移。
+
+前三步仅在内存准备，第四步生成 pending_manual_review。请在空白毫米测试件中按原流程复核，确认后才建模。Journal 按截面扣除圆孔后计算预计体积，测量实体并检查体积和 Z 上下界。体积相对容差 0.1%，绝对容差 1e-8 mm³，Z 容差 0.001 mm。超差会尝试撤销。通过检查仍不能证明每个孔的位置或直径都正确。
+
+V1 的非 XY 平面、草图名称和对目标实体做布尔运算不在本次适配范围。请勿把待确认状态当成 NX 已生成实体。
+
+## V1 正式版输入兼容入口
+
+07.38 完整包提供独立的 `release_mcp.py`。它只暴露 MVP-001.1 的 13 个工具，保留 V2 的任务回执、草稿和确认流程。需要完整包的 MCP 依赖，不加载 V1 实现。请单独试用，避免和 V1 同名工具混用。
+
+在完整包 v2 目录下运行。$p 为安装过依赖的 Python，$nx 为本机 UG 安装根目录，$observed 是前文采集的完整 tools/list 文件。
+
+~~~powershell
+& $p -I -B release_mcp.py --root $nx --check-inputs $observed
+& $p -I -B release_mcp.py --root $nx --only nx_create_sketch --only nx_sketch_rectangle --only nx_finish_sketch --only nx_extrude
+~~~
+
+第一行只比较名称和输入结构，匹配返回 0，差异或格式错误返回 2。第二行是独立 stdio 服务的启动示例。省略 --only 列出全部 13 项。inputs_match 不证明返回结构、执行时机或旧客户端自动化兼容，cutover_allowed 保持 false。
+
+| V1 工具 | V2 试用行为 |
+|---|---|
+| nx_status、nx_list_bodies、nx_check_body、nx_release | 需要已授权且与安装匹配的只读 Journal。检查按 mm³ 绝对误差。释放将结束 V2 只读监听，后续查询需要重新授权。 |
+| nx_create_part、nx_open_part | 仅测试目录 .prt 简名，新建只接受 mm。 |
+| nx_save_part、nx_close_part | 单独启动服务时指定 --part demo.prt。固定启动时文件状态，文件变化须重新绑定。关闭必须显式传 save=false，且工作件已保存、未修改。默认先保存再关闭的请求会被拒绝。 |
+| nx_export_step | 单独启动时指定 --snapshot，值取自 V2 geometry 服务对目标工作件的 nx_measure 结果。与 --part 互斥。仅导出新 .step 或 .stp 文件，确认时复查。 |
+| nx_create_sketch、nx_sketch_rectangle、nx_finish_sketch、nx_extrude | 同进程的未命名 XY 草稿，毫米制独立拉伸。拒绝其他平面、命名、减料及目标体。 |
+
+文件、导出与拉伸仅生成 pending_manual_review。请在 NX 按原流程确认，并通过独立 files 服务的 nx_task_status 核对 task_id。未确认前不能把草稿 ID 或任务号当成 NX 实体 ID。不要自动重试写操作。--part 只绑定保存与关闭，限制可见工具请使用 --only。

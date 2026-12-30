@@ -2,6 +2,10 @@
 
 import argparse
 from pathlib import Path
+import sys
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from mcp.server.fastmcp import FastMCP
 
@@ -11,10 +15,56 @@ from engineering import installation_id
 from task_journal import bound_installation
 
 
+ROLES = (
+    "api",
+    "compat",
+    "guide",
+    "session",
+    "motion",
+    "scripts",
+    "gui",
+    "adapt",
+    "direct",
+    "assembly",
+    "background",
+    "rotary",
+    "batch",
+    "drawings",
+    "reports",
+    "analysis",
+    "runtime",
+    "inspect",
+    "plan",
+    "model",
+    "files",
+    "sketch",
+    "geometry",
+    "machining",
+    "surface",
+    "parameters",
+    "display",
+    "exchange",
+    "drafting",
+    "primitive",
+    "copy",
+    "edit",
+)
+
+
 class BoundMenu(FastMCP):
     expected = None
+    selected = None
+
+    def add_tool(self, fn, name=None, *args, **kwargs):
+        # FastMCP normally logs duplicate registrations and keeps the first.
+        key = name or fn.__name__
+        if self._tool_manager.get_tool(key) is not None:
+            raise ValueError(f"Duplicate tool registration: {key}")
+        super().add_tool(fn, name, *args, **kwargs)
 
     async def call_tool(self, name, arguments):
+        if self.selected is not None and name not in self.selected:
+            raise ValueError("tool outside selection")
         token = bound_installation.set(self.expected)
         try:
             return await super().call_tool(name, arguments)
@@ -34,7 +84,25 @@ class StrictMenu(BoundMenu):
         return await super().call_tool(name, arguments)
 
 
+def restrict(server, only):
+    """Limit one newly constructed role before its stdio transport is started."""
+    if only is None:
+        return server
+    selected = frozenset(only)
+    registered = {tool.name for tool in server._tool_manager.list_tools()}
+    if not selected or len(selected) != len(only) or not selected <= registered:
+        raise ValueError("expected distinct names registered in this role")
+    for name in sorted(registered - selected):
+        server.remove_tool(name)
+    if {tool.name for tool in server._tool_manager.list_tools()} != selected:
+        raise ValueError("tool selection mismatch")
+    server.selected = selected
+    return server
+
+
 def create(role, root, db):
+    if role not in ROLES:
+        raise ValueError("unknown server")
     menu = (
         StrictMenu
         if role
@@ -262,49 +330,22 @@ def create(role, root, db):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
+    parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument(
         "role",
-        choices=[
-            "api",
-            "compat",
-            "guide",
-            "session",
-            "motion",
-            "scripts",
-            "gui",
-            "adapt",
-            "direct",
-            "assembly",
-            "background",
-            "rotary",
-            "batch",
-            "drawings",
-            "reports",
-            "analysis",
-            "runtime",
-            "inspect",
-            "plan",
-            "model",
-            "files",
-            "sketch",
-            "geometry",
-            "machining",
-            "surface",
-            "parameters",
-            "display",
-            "exchange",
-            "drafting",
-            "primitive",
-            "copy",
-            "edit",
-        ],
+        choices=ROLES,
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument(
         "--db", type=Path, default=Path.home() / ".nxak-v2" / "docs.sqlite"
     )
+    parser.add_argument("--only", action="append", help="expose one named tool, repeat for more")
     args = parser.parse_args()
     if args.role == "api" and not args.root:
         parser.error("api requires an explicit --root")
-    create(args.role, args.root, args.db).run(transport="stdio")
+    app = create(args.role, args.root, args.db)
+    try:
+        restrict(app, args.only)
+    except ValueError as exc:
+        parser.error(str(exc))
+    app.run(transport="stdio")

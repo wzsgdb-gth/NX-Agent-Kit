@@ -386,6 +386,7 @@ class Core(unittest.TestCase):
                         )
                 await call("nx_finish_sketch", key)
                 data = await call("nx_extrude", {**key, "distance": 20})
+                self.assertAlmostEqual(data["expected_mm3"], 115978.7614034, places=6)
                 self.assertFalse(data["model_modified"])
                 task = json.loads(
                     (self.home / ".nxak-v2/pending-task.json").read_text(
@@ -398,6 +399,11 @@ class Core(unittest.TestCase):
                 )
                 new = await call("nx_create_sketch", {})
                 key = {"sketch_id": new["sketch_id"]}
+                short = await client.call_tool(
+                    "nx_sketch_line",
+                    {**key, "start": {"x": 0, "y": 0}, "end": {"x": 0.001, "y": 0}},
+                )
+                self.assertTrue(short.isError)
                 await call(
                     "nx_sketch_line",
                     {**key, "start": {"x": 0, "y": 0}, "end": {"x": 1, "y": 0}},
@@ -721,12 +727,46 @@ class Core(unittest.TestCase):
                 self.assertFalse(
                     (await client.call_tool("nx_sketch_add_dimension", args)).isError
                 )
+                for bad in (dict(args, ref1=False), dict(args, value=True)):
+                    reply = await client.call_tool("nx_sketch_add_dimension", bad)
+                    self.assertTrue(reply.isError)
                 args.update(ref1=2, value=40)
                 self.assertTrue(
                     (await client.call_tool("nx_sketch_add_dimension", args)).isError
                 )
                 result = await client.call_tool("nx_sketch_solve", {"sketch": key})
                 self.assertEqual(result.structuredContent["vertices"][2]["x"], 80)
+
+        asyncio.run(run())
+
+    def test_u_sketch_retry(self):
+        async def run():
+            async with self.client("sketch") as client:
+                draft = await client.call_tool("nx_create_sketch", {})
+                key = draft.structuredContent["sketch_id"]
+
+                async def line(a, b):
+                    return await client.call_tool("nx_sketch_line", {
+                        "sketch_id": key, "start": dict(x=a[0], y=a[1]),
+                        "end": dict(x=b[0], y=b[1]),
+                    })
+
+                points = [(0, 0), (20, 0), (20, 15), (14, 15), (14, 5),
+                          (6, 5), (6, 15), (0, 15), (0, 0)]
+                for a, b in itertools.pairwise(points):
+                    if a == (14, 15):
+                        self.assertTrue((await line(a, (12, -1))).isError)
+                    self.assertFalse((await line(a, b)).isError)
+                hole = {"sketch_id": key, "diameter": 2, "center": dict(x=10, y=10)}
+                self.assertTrue((await client.call_tool("nx_sketch_circle", hole)).isError)
+                hole["center"] = dict(x=3, y=5)
+                self.assertFalse((await client.call_tool("nx_sketch_circle", hole)).isError)
+                self.assertFalse((await client.call_tool(
+                    "nx_finish_sketch", {"sketch_id": key}
+                )).isError)
+                result = await client.call_tool("nx_extrude", {"sketch_id": key, "distance": 5})
+                self.assertAlmostEqual(result.structuredContent["expected_mm3"], 1084.292036732)
+                self.assertFalse(result.structuredContent["model_modified"])
 
         asyncio.run(run())
 

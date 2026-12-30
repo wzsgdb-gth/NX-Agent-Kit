@@ -1,0 +1,30 @@
+{
+  "name": "nx_measure",
+  "description": "测量实体：体积 mm³、表面积 mm²、质量 kg（按钢密度）、面数/边数。多个实体时额外给合计。",
+  "inputSchema": {
+    "properties": {
+      "tags": {
+        "anyOf": [
+          {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Tags"
+      }
+    },
+    "title": "nx_measureArguments",
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "title": "nx_measureDictOutput",
+    "type": "object"
+  }
+}

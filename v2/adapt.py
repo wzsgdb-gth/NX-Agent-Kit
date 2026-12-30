@@ -11,6 +11,7 @@ from pathlib import Path
 
 import api_diagnostics
 import doctor
+import nx_process
 import recovery
 from catalog import documents
 from channel import query, state_path
@@ -31,7 +32,7 @@ def installed(path):
     path = Path(path).resolve()
     return any(
         (path / s).is_file()
-        for s in ("NXBIN/ugraf.exe", "UGII/ugraf.exe", "NXBIN/run_journal.exe")
+        for s in ("NXBIN/ugraf.exe", "UGII/ugraf.exe", "NXBIN/run_journal.exe", "UGII/run_journal.exe")
     )
 
 
@@ -59,7 +60,7 @@ def describe(root):
     return {
         "installation_id": identifier(root),
         "directory_version_hint": hint.group(1) if hint else None,
-        "runner": (root / "NXBIN/run_journal.exe").is_file(),
+        "runner": nx_process.runner_available(root),
         "xml": ".xml" in docs,
         "hxx": ".hxx" in docs,
     }
@@ -154,7 +155,7 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     if background:
         if not root:
             raise ValueError("background requires an explicit trusted --root")
-        if not (path / "NXBIN/run_journal.exe").is_file():
+        if not nx_process.runner_available(path):
             raise ValueError("run_journal.exe unavailable")
         roles.append("background")
     servers = {}

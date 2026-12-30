@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, 'v2/independent-core']
+    branches: [main, 'v2/independent-core', 'v2/core-*']
   pull_request:
     branches: [main]
 
@@ -55,6 +55,24 @@ jobs:
           & $python background_batch.py examples/profile-parts.json
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           & $python -c "import manager; assert len(manager.run('sample').rows) >= 4"
+      - name: Gate the packaged core in a separate environment and check activation
+        shell: pwsh
+        run: |
+          $lab = Join-Path $env:RUNNER_TEMP 'core-gate'
+          $zip = Join-Path $env:RUNNER_TEMP 'preview/NX-Agent-Kit-V2.zip'
+          python -I -m venv "$lab/runtime"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = "$lab/runtime/Scripts/python.exe"
+          & $p -I -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_gate.py $zip --report "$lab/check.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_versions.py --store "$lab/store" install $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $id = (Get-Content "$lab/check.json" -Raw | ConvertFrom-Json).package_sha256
+          & $p -I -B core_versions.py --store "$lab/store" activate $id --report "$lab/check.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_versions.py --store "$lab/store" status
       - name: Attach V2 preview to this CI run
         if: github.event_name == 'push' && github.ref == 'refs/heads/v2/independent-core'
         uses: actions/upload-artifact@v4

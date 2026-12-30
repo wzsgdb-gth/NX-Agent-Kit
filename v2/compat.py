@@ -117,7 +117,7 @@ def register(server, read):
     def nx_legacy_extrude(
         points: list[XY], distance: float, reverse: bool = False
     ) -> dict[str, object]:
-        """Stage a separate solid from a convex XY polygon, along Z. Distance in mm."""
+        """Stage a separate solid from a simple XY polygon, along Z. Distance in mm."""
         return stage(
             {
                 "op": "extrude",

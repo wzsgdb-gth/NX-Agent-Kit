@@ -77,9 +77,7 @@ def outlines(points, holes):
     # Reject nearly collinear neighboring edges before sending them to NX.
     if any(journal.gap(a, edges[i - 1][0], b) < 0.01 for i, (a, b) in enumerate(edges)):
         raise ValueError("profile corner below minimum clearance")
-    base = edges[0][0]
-    area = math.fsum(abs(journal.cross(base, a, b)) / 2 for a, b in edges[1:-1])
-    area -= math.pi * math.fsum(r * r for _, r in rings)
+    area = journal.profile_area(edges, rings)
     return lines, circles, area
 
 

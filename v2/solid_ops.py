@@ -28,7 +28,8 @@ def scalar(value, low=-100000):
 def vector(values):
     if not isinstance(values, list) or len(values) != 3:
         raise ValueError("expected a three-component vector")
-    return [scalar(x) for x in values]
+    # NX 1872 UF bindings require doubles even for integral coordinates.
+    return [float(scalar(x)) for x in values]
 
 
 def axis(values):
@@ -247,7 +248,7 @@ def length(v):
 
 
 def create(nx, part, k, p):
-    pt = nx.Point3d(*p["center" if k == "sphere" else "origin"])
+    pt = nx.Point3d(*vector(p["center" if k == "sphere" else "origin"]))
     with builder(
         part,
         nx,
@@ -307,18 +308,20 @@ def combine(nx, part, a, b, operation):
 
 def finish(nx, part, body, k, p):
     edges = list(body.GetEdges())
+    finish_edges(nx, part, [edges[i] for i in p["indices"]], k, p["size"])
+
+
+def finish_edges(nx, part, selected_edges, k, size):
     collector = part.ScCollectors.CreateCollector()
-    rule = part.ScRuleFactory.CreateRuleEdgeDumb([edges[i] for i in p["indices"]])
+    rule = part.ScRuleFactory.CreateRuleEdgeDumb(selected_edges)
     collector.ReplaceRules([rule], False)
     with builder(part, nx, "Chamfer" if k == "chamfer" else "EdgeBlend") as b:
         if k == "chamfer":
             b.SmartCollector = collector
-            b.OffsetMethod = (
-                nx.Features.ChamferBuilder.OffsetMethodType.SymmetricOffsets
-            )
-            b.FirstOffset = length(p["size"])
+            b.Option = nx.Features.ChamferBuilder.ChamferOption.SymmetricOffsets
+            b.FirstOffsetExp.RightHandSide = length(size)
         else:
-            b.AddChainset(collector, length(p["size"]))
+            b.AddChainset(collector, length(size))
         b.CommitFeature()
 
 
@@ -435,7 +438,7 @@ def duplicate(nx, part, uf, source, kind, p):
     vector = [float(c == p["axis"]) for c in "XYZ"]
     if kind == "circular":
         rotation = part.Axes.CreateAxis(
-            nx.Point3d(*p["center"]), nx.Vector3d(*vector), update
+            nx.Point3d(*map(float, p["center"])), nx.Vector3d(*vector), update
         )
     for distance in offsets(p):
         copy = part.BaseFeatures.CreateMoveObjectBuilder(nx.Features.MoveObject.Null)

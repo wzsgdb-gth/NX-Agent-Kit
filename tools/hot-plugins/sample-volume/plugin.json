@@ -1,0 +1,11 @@
+{
+  "name": "volume",
+  "version": "1.0.0",
+  "source": "NX Agent Kit V2 / tools/hot-plugins/sample-volume",
+  "holder": "点寒",
+  "license": "MIT",
+  "changes": "首版圆柱体积计算示例",
+  "capabilities": ["stdio_tool"],
+  "dependencies": [],
+  "tool": "cylinder_volume"
+}

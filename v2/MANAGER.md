@@ -6,6 +6,8 @@
 .\.venv\Scripts\python.exe manager.py
 ~~~
 
+[07.4 Agent 本机检查](LOCAL_CHECK.md)支持自动诊断、服务握手、配置另存和变更复查。
+
 ## 第一次体验
 
 即使尚未安装 NX，也可以直接点击「一键预览四件套」。此按钮固定读取随附的 [profile-parts.json](examples/profile-parts.json)，无需选文件或指定安装。右侧列出四孔板、轮廓拉伸、旋转体和圆弧拉伸的输入参数、每件理论体积和整批指纹。这里仅做离线预览，不创建后台作业。

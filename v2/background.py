@@ -1,5 +1,6 @@
 """Optional isolated solid task, launched only from an explicitly configured root."""
 
+import hashlib
 import json
 import os
 import re
@@ -11,6 +12,7 @@ from pathlib import Path
 from typing import Literal
 
 import background_shapes as shapes
+import nx_process
 
 
 def folder(key):
@@ -27,21 +29,40 @@ def runner(root):
     if not root:
         raise ValueError("configure a trusted --root first")
     root = Path(root).resolve()
-    exe = root / "NXBIN" / "run_journal.exe"
-    if not exe.is_file() or exe.resolve() != exe:
-        raise ValueError("missing journal runner")
-    return exe
+    return nx_process.runner(root)
+
+
+def runner_binding(exe):
+    # The same executable bytes in the other layout are a different target.
+    before = exe.stat()
+    with exe.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = exe.stat()
+    if (not os.path.samestat(before, after) or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns or runner(exe.parent.parent) != exe):
+        raise ValueError("journal runner changed")
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(exe))) + digest.encode()).hexdigest()
 
 
 def artifact(path, filename):
     out = path / filename
+    if out.is_symlink() or not out.is_file():
+        raise ValueError("missing or unsafe artifact")
+    before = out.stat()
+    if not before.st_size or before.st_nlink != 1:
+        raise ValueError("missing or unsafe artifact")
+    with out.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = out.stat()
     if (
         out.is_symlink()
-        or not out.is_file()
-        or not out.stat().st_size
-        or out.stat().st_nlink != 1
+        or not os.path.samestat(before, after)
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or after.st_nlink != 1
     ):
-        raise ValueError("missing or unsafe artifact")
+        raise ValueError("artifact changed during verification")
+    return digest
 
 
 def status(key, details=False):
@@ -69,7 +90,18 @@ def status(key, details=False):
         request = params if shape == "box" else {"shape": shape, "params": params}
         job, _, expected = shapes.recipe(request)
         filename = "model.prt" if job else "block.prt"
-        artifact(path, filename)
+        digest = artifact(path, filename)
+        if "artifact_sha256" in record:
+            if digest != record["artifact_sha256"]:
+                raise ValueError("artifact changed since completion")
+            receipt = shapes.read_json(path / "saved.json")
+            if shapes.digest(receipt["request"]) != shapes.digest(request) or (
+                job and receipt["volume_mm3"] != record["volume_mm3"]
+            ):
+                raise ValueError("saved receipt changed since completion")
+            result.update(artifact_integrity="matched", artifact_sha256=digest)
+        else:
+            result["artifact_integrity"] = "legacy_unverified"
         if job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
@@ -88,7 +120,7 @@ def write(path, state, **kwargs):
     tmp.replace(path / "status.json")
 
 
-def worker(root, key, expected_digest=None):
+def worker(root, key, expected_digest=None, expected_runner=None):
     path = folder(key)
     with (path / "started").open("x"):
         pass
@@ -110,6 +142,8 @@ def worker(root, key, expected_digest=None):
             "UGII_ROOT_DIR": str(exe.parent.parent / "UGII") + os.sep,
         }
         stage = "runner"
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
         subprocess.run(
             [str(exe), str(job)],
             cwd=path,
@@ -120,6 +154,8 @@ def worker(root, key, expected_digest=None):
             timeout=600,
             check=True,
         )
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
         stage = "receipt"
         data = shapes.read_json(path / "request.json")
         if expected_digest is not None and shapes.digest(data) != expected_digest:
@@ -128,7 +164,7 @@ def worker(root, key, expected_digest=None):
         receipt = shapes.read_json(path / "saved.json")
         if shapes.digest(receipt["request"]) != shapes.digest(data):
             raise ValueError("receipt mismatch")
-        artifact(path, "model.prt" if plan else "block.prt")
+        digest = artifact(path, "model.prt" if plan else "block.prt")
         if plan:
             shapes.verify_volume(receipt["volume_mm3"], volume)
             details = {
@@ -151,11 +187,11 @@ def worker(root, key, expected_digest=None):
     ):
         write(path, "failed", stage=stage)
     else:
-        write(path, "completed", **details)
+        write(path, "completed", artifact_sha256=digest, **details)
 
 
-def register(server, root):
-    from pydantic import StrictFloat
+def register(server, root, *, expected_runner=None):
+    from pydantic import StrictFloat, StrictInt
 
     @server.tool()
     def nx_background_submit(
@@ -193,7 +229,9 @@ def register(server, root):
             request = {"shape": shape, "params": params}
         shapes.recipe(request)
         digest = shapes.digest(request)
-        runner(root)
+        runner_pin = runner_binding(runner(root))
+        if expected_runner is not None and runner_pin != expected_runner:
+            raise ValueError("journal runner changed")
         if sys.platform != "win32":
             raise RuntimeError("Windows runner required")
         key = secrets.token_hex(16)
@@ -207,8 +245,10 @@ def register(server, root):
                 [
                     sys.executable,
                     "-E",
+                    "-B",
                     str(Path(__file__).resolve()),
                     str(Path(root).resolve()),
+                    runner_pin,
                     key,
                     digest,
                 ],
@@ -229,9 +269,72 @@ def register(server, root):
 
     @server.tool()
     def nx_background_result(task_id: str) -> dict[str, object]:
-        """Return the completed local model artifact relative to .nxak-v2."""
+        """Return relative PRT path after file checks. Legacy artifacts lack a completion digest."""
         return status(task_id, True)
+
+    @server.tool()
+    def nx_background_inspect(
+        task_id: str,
+        diameter_mm: StrictFloat | None = None,
+        expected_count: StrictInt | None = None,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen a verified job copy in a separate licensed NX process. Return counts,
+        bounds, volume and a change fingerprint. Supply both diameter_mm and expected_count
+        to resolve straight Z through-hole rims. IDs apply only to this report, never to edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        return inspect_job(root, task_id, diameter_mm, expected_count, side)
+
+    @server.tool()
+    def nx_background_compare_holes(
+        before_id: str,
+        after_id: str,
+        diameter_mm: StrictFloat,
+        expected_count: StrictInt,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen two verified job copies serially and compare Z through-hole positions.
+        Both must use the same coordinate frame and have the requested count and diameter.
+        Removed and added coordinates do not establish feature identity.
+        """
+        from p9.inspect_job import compare_holes
+
+        return compare_holes(root, before_id, after_id, diameter_mm, expected_count, side)
+
+    @server.tool()
+    def nx_background_select(
+        task_id: str, expected_fingerprint: str, intent: dict[str, object]
+    ) -> dict[str, object]:
+        """Reopen a verified job copy, check the inspection fingerprint and resolve
+        a read-only selection. Intent must be {"kind":"end_plane","side":"top"}
+        or {"kind":"hole_rims","side":"bottom","diameter_mm":8,"expected_count":4}.
+        Either side is allowed. No NX tags or edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, intent=intent, expected_fingerprint=expected_fingerprint)
+
+    @server.tool()
+    def nx_background_preview_chamfer(
+        task_id: str, expected_fingerprint: str, diameter_mm: StrictFloat,
+        expected_count: StrictInt, setback_mm: StrictFloat,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Preview symmetric 45 degree chamfers on all matching Z through-hole rims.
+        Uses a verified job copy in a separate licensed NX process. Checks measured geometry
+        and removal volume, then undoes. No save, no edits to the open part.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, diameter_mm, expected_count, side,
+                           expected_fingerprint=expected_fingerprint, setback_mm=setback_mm)
 
 
 if __name__ == "__main__":
-    worker(sys.argv[1], sys.argv[2], sys.argv[3])
+    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2])

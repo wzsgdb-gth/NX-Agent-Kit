@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 import re
 import secrets
 import time
@@ -59,6 +60,40 @@ def part_path(name):
     return path
 
 
+FILE_OPS = ("new", "open", "save", "close")
+
+
+def file_binding(job):
+    """Record the exact target, including a still absent new or first-save path."""
+    path = part_path(job["path"])
+    result = {"operation": job["op"], "path": str(path), "exists": False}
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        if job["op"] in ("open", "close"):
+            raise ValueError("missing test part") from None
+        return result
+    if job["op"] == "new":
+        raise ValueError("destination exists")
+
+    stamp, digest = load_component(workshop=True)._read_file(path)
+    if part_path(job["path"]) != path:
+        raise ValueError("part replaced while reading")
+    # Normalize Windows volume serial width across Python versions.
+    device = stamp[0] & 0xffffffff if os.name == "nt" else stamp[0]
+    result.update(exists=True, stamp=[device, *stamp[1:]], sha256=digest)
+    return result
+
+
+def verify_file_binding(data):
+    job = data["job"]
+    if job["op"] in FILE_OPS:
+        if "file_binding" not in data or data["file_binding"] != file_binding(job):
+            raise ValueError("file target changed or not bound, prepare a new task")
+    elif "file_binding" in data:
+        raise ValueError("unexpected file binding")
+
+
 def number(v, low=-100000):
     if type(v) not in (float, int) or not low <= v <= 100000:
         raise ValueError("invalid length or coordinate")
@@ -81,43 +116,80 @@ def gap(p, a, b):
     return math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t)
 
 
-def profile(lines, circles):
-    """Accept one convex polygon or one circle, plus disjoint inner circles."""
-    if (
-        not isinstance(lines, list)
-        or not isinstance(circles, list)
-        or len(lines) > 64
-        or len(circles) > 33
-    ):
-        raise ValueError("profile too large")
+def segment(start, end):
+    a, b = point(start), point(end)
+    if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01 - 1e-10:
+        raise ValueError("short segment")
+    return a, b
+
+
+def chain(lines, require_closed=True):
+    """Check only real segments, including the closing edge when supplied."""
+    if not isinstance(lines, list) or len(lines) > 64:
+        raise ValueError("invalid line count")
     edges = []
     for pair in lines:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("bad segment")
-        a, b = map(point, pair)
-        if math.hypot(a[0] - b[0], a[1] - b[1]) < 0.01:
-            raise ValueError("short segment")
+        a, b = segment(*pair)
+        if edges and edges[-1][1] != a:
+            raise ValueError("disconnected segments")
         edges.append((a, b))
+    if not edges:
+        return edges
+    closed = edges[-1][1] == edges[0][0]
+    if closed and len(edges) < 3 or not closed and (require_closed or len(edges) == 64):
+        raise ValueError("close the profile within 64 segments")
+    vertices = [a for a, _ in edges]
+    if not closed:
+        vertices.append(edges[-1][1])
+    if len(set(vertices)) != len(vertices):
+        raise ValueError("repeated vertex")
+    for i, (a, b) in enumerate(edges):
+        if i or closed:
+            prev = edges[i - 1][0]
+            if min(gap(a, prev, b), gap(prev, a, b), gap(b, prev, a)) < 0.001:
+                raise ValueError("corner below section tolerance")
+        for j in range(i - 1):
+            if closed and j == 0 and i == len(edges) - 1:
+                continue
+            c, d = edges[j]
+            if (cross(a, b, c) * cross(a, b, d) < 0
+                    and cross(c, d, a) * cross(c, d, b) < 0):
+                raise ValueError("self-intersecting profile")
+            if min(gap(c, a, b), gap(d, a, b), gap(a, c, d), gap(b, c, d)) < 0.001:
+                raise ValueError("touching or too close edges")
+    return edges
+
+
+def inside(edges, center):
+    # Half-open ray crossing counts a shared vertex once. Boundary checked separately.
+    x, y = center
+    odd = False
+    for a, b in edges:
+        if (a[1] > y) != (b[1] > y):
+            if (cross(a, b, center) > 0) == (b[1] > a[1]):
+                odd = not odd
+    return odd
+
+
+def profile(lines, circles):
+    """Accept one simple polygon or one circle, plus disjoint inner circles."""
+    if not isinstance(circles, list) or len(circles) > 33:
+        raise ValueError("profile too large")
+    edges = chain(lines)
     rings = []
     for pair in circles:
         if not isinstance(pair, list) or len(pair) != 2:
             raise ValueError("bad circle")
-        rings.append((point(pair[0]), number(pair[1], 0.02) / 2))
+        center, radius = point(pair[0]), number(pair[1], 0.02) / 2
+        if max(map(abs, center)) + radius > 100000:
+            raise ValueError("circle exceeds coordinate limits")
+        rings.append((center, radius))
     if edges:
-        if len(edges) < 3 or any(
-            a != edges[i - 1][1] for i, (a, b) in enumerate(edges)
-        ):
-            raise ValueError("connect segments in order and close the profile")
-        sign = 1 if cross(*edges[0], edges[1][1]) > 0 else -1
-        vertices = [a for a, b in edges]
-        if len(set(vertices)) != len(vertices):
-            raise ValueError("repeated vertex")
-        for a, b in edges:
-            if any(sign * cross(a, b, v) <= 0 for v in vertices if v not in (a, b)):
-                raise ValueError("expected a strictly convex outer polygon")
-            for c, r in rings:
-                if sign * cross(a, b, c) <= 0 or gap(c, a, b) <= r + 0.01:
-                    raise ValueError("circle outside or touching profile")
+        for c, r in rings:
+            if not inside(edges, c) or any(gap(c, a, b) <= r + 0.01 for a, b in edges):
+                raise ValueError("circle outside or touching profile")
         holes = rings
     else:
         if not rings:
@@ -134,9 +206,30 @@ def profile(lines, circles):
     return edges, rings
 
 
+def signed_area(edges):
+    # Use a local origin to retain precision for small translated profiles.
+    origin = edges[0][0]
+    return math.fsum(cross(origin, a, b) for a, b in edges) / 2
+
+
+def profile_area(edges, rings):
+    """Validated polygon or circle minus circular voids, in mm²."""
+    if edges:
+        outer = abs(signed_area(edges))
+        holes = rings
+    else:
+        outer = math.pi * rings[0][1] ** 2
+        holes = rings[1:]
+    area = outer - math.fsum(math.pi * r ** 2 for _, r in holes)
+    if not math.isfinite(area) or area <= 0:
+        raise ValueError("invalid profile area")
+    return area
+
+
 def revolution(job):
     edges, rings = profile(job["lines"], job["circles"])
-    if rings or not edges:
+    turns = [cross(edges[i - 1][0], a, b) for i, (a, b) in enumerate(edges)]
+    if rings or not edges or min(turns) < 0 < max(turns):
         raise ValueError("revolve requires one convex polygon without circles")
     a, b = point(job["axis_start"]), point(job["axis_end"])
     span = math.hypot(b[0] - a[0], b[1] - a[1])
@@ -250,12 +343,16 @@ def verify_installation(data):
         load_component(engineering=True).require_installation(data["installation_id"])
 
 
-def stage(job, *, approval=None):
+def stage(job, *, approval=None, expected_file=None):
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     key = secrets.token_hex(16)
     payload = {"created": time.time(), "job": job, "id": key}
+    if job["op"] in FILE_OPS:
+        payload["file_binding"] = file_binding(job)
+    if expected_file is not None and payload.get("file_binding") != expected_file:
+        raise ValueError("bound test part changed, recheck and restart")
     if bound_installation.get() is not None:
         payload["installation_id"] = bound_installation.get()
     evidence = None
@@ -307,6 +404,7 @@ def solid(nx, part, job):
         rings = []
     else:
         edges, rings = profile(job["lines"], job["circles"])
+        area = profile_area(edges, rings)
 
     def xyz(p):
         return nx.Point3d(p[0], p[1], 0.0)
@@ -341,9 +439,13 @@ def solid(nx, part, job):
                 2 * math.pi,
             )
         )
-    for curve in curves:
-        sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
-    sketch.Update()
+    sketch.Activate(nx.Sketch.ViewReorient.FalseValue)
+    try:
+        for curve in curves:
+            sketch.AddGeometry(curve, nx.Sketch.InferConstraintsOption.InferNoConstraints)
+        sketch.Update()
+    finally:
+        sketch.Deactivate(nx.Sketch.ViewReorient.FalseValue, nx.Sketch.UpdateLevel.Model)
     if job["op"] == "revolve":
         origin, vector, expected = revolution(job)
         uf = nx.UF.UFSession.GetUFSession()
@@ -400,14 +502,17 @@ def solid(nx, part, job):
     bodies = list(part.Bodies)
     if len(bodies) != 1 or not bodies[0].IsSolidBody:
         raise RuntimeError("expected one solid")
-    if "arc" in job:
-        actual = load_component().measure(nx.UF.UFSession.GetUFSession(), bodies[0])[
-            "volume_mm3"
-        ]
-        if not math.isclose(
-            actual, area * job["distance"], rel_tol=0.001, abs_tol=1e-8
-        ):
-            raise RuntimeError("arc extrusion volume mismatch")
+    measured = load_component().measure(nx.UF.UFSession.GetUFSession(), bodies[0])
+    if not math.isclose(
+        measured["volume_mm3"], area * job["distance"], rel_tol=0.001, abs_tol=1e-8
+    ):
+        raise RuntimeError("extrusion volume mismatch")
+    low, high = job["offset"], job["offset"] + job["distance"]
+    if job["reverse"]:
+        low, high = -high, -low
+    bounds = measured["bounds_mm"]
+    if not (abs(bounds[2] - low) <= 0.001 and abs(bounds[5] - high) <= 0.001):
+        raise RuntimeError("extrusion Z limits mismatch")
 
 
 def check_part(nx, session, job):
@@ -433,6 +538,7 @@ def check_part(nx, session, job):
         if (
             part is None
             or not part.FullPath
+            or Path(part.FullPath) != part_path(job["path"])
             or Path(part.FullPath).resolve() != part_path(job["path"])
         ):
             raise ValueError("active part does not match requested test filename")
@@ -449,7 +555,7 @@ def check_part(nx, session, job):
         path = part_path(job["path"])
         if (
             not path.is_file()
-            or part.IsModified
+            or load_component(workshop=True).is_modified(nx, part)
             or part.ComponentAssembly.RootComponent is not None
         ):
             raise ValueError("close requires an unmodified standalone test part")
@@ -559,6 +665,7 @@ def execute(nx, session, approve, data, preview=None):
         raise ValueError(
             "preview supports only standalone modeling and engineering jobs"
         )
+    verify_file_binding(data)
     tag = check_part(nx, session, job)
     if not approve(job):
         return False
@@ -567,6 +674,7 @@ def execute(nx, session, approve, data, preview=None):
     verify_installation(data)
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
+    verify_file_binding(data)
     op = job["op"]
     if op in ("extrude", "revolve", "solid", "workshop", "production", "engineering"):
         preview_part = session.Parts.Work.Tag if preview is not None else None
@@ -725,13 +833,12 @@ def main(preview=None):
             if "arc" in job:
                 _, _, _, _, edges, area = arc_profile(job["arc"])
                 rings = []
-                details = [
-                    str(job["arc"]),
-                    "Expected volume %.5f mm3" % (area * job["distance"]),
-                ]
+                details = [str(job["arc"])]
             else:
                 edges, rings = profile(job["lines"], job["circles"])
+                area = profile_area(edges, rings)
                 details = []
+            details.append("Expected volume %.5f mm3" % (area * job["distance"]))
             details += [f"Line {a} to {b}" for a, b in edges]
             details += [f"Circle {c} diameter {r * 2}" for c, r in rings]
             heading = "{}: XY profile (mm), offset {}, distance {} along {}Z".format(

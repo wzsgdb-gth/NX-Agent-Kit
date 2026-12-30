@@ -1,0 +1,45 @@
+{
+  "name": "nx_roller_conveyor_plan",
+  "description": "Compute roller/motor RPM and an ideal no-slip package trajectory.\n\n        Uses mm and seconds. Positive rotation about +Y moves the top surface\n        along +X. Ratio is absolute motor RPM / roller RPM. Transmission is\n        direct, chain, open_belt, external_gear_pair or crossed_belt (net sign).\n        Does not animate or solve an NX model, contact, friction or drive torque.\n        ",
+  "inputSchema": {
+    "properties": {
+      "roller_diameter_mm": {
+        "default": 50.0,
+        "title": "Roller Diameter Mm",
+        "type": "number"
+      },
+      "surface_speed_mm_s": {
+        "default": 500.0,
+        "title": "Surface Speed Mm S",
+        "type": "number"
+      },
+      "duration_s": {
+        "default": 2.0,
+        "title": "Duration S",
+        "type": "number"
+      },
+      "reduction_ratio": {
+        "default": 10.0,
+        "title": "Reduction Ratio",
+        "type": "number"
+      },
+      "transmission": {
+        "default": "chain",
+        "title": "Transmission",
+        "type": "string"
+      },
+      "sample_count": {
+        "default": 5,
+        "title": "Sample Count",
+        "type": "integer"
+      }
+    },
+    "title": "nx_roller_conveyor_planArguments",
+    "type": "object"
+  },
+  "outputSchema": {
+    "additionalProperties": true,
+    "title": "nx_roller_conveyor_planDictOutput",
+    "type": "object"
+  }
+}

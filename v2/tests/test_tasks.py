@@ -1,4 +1,7 @@
 import ast
+import json
+import math
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -32,8 +35,11 @@ class Tasks(TestCase):
         self.part.PartUnits = self.nx.BasePart.Units.Millimeters
         self.part.Bodies = []
         self.ex = self.part.Features.CreateExtrudeBuilder.return_value
+        uf = self.nx.UF.UFSession.GetUFSession.return_value
+        uf.ModlGeneral.AskBoundingBox.return_value = [0, 0, 0, 100, 60, 20]
+        uf.Modeling.AskMassProps3d.return_value = [[200, (6000 - 64 * math.pi) / 50]]
         self.ex.CommitFeature.side_effect = lambda: self.part.Bodies.append(
-            SimpleNamespace(IsSolidBody=True)
+            Mock(IsSolidBody=True, Tag=2, GetEdges=lambda: [], GetFaces=lambda: [])
         )
         self.job = {
             "op": "extrude",
@@ -73,16 +79,74 @@ class Tasks(TestCase):
                 offset=3.0,
             )
         )
-        self.execute()
+        with patch.object(tj, "load_component") as ops:
+            ops.return_value.measure.return_value = {
+                "volume_mm3": 336 * math.pi * 20,
+                "bounds_mm": [-20, -20, -23, 20, 20, -3],
+            }
+            self.execute()
         self.nx.Vector3d.assert_any_call(0.0, 0.0, -1.0)
         self.assertEqual(self.ex.Limits.EndExtend.Value.RightHandSide, "23.0")
+
+    def test_wrong_direction_undo(self):
+        tj.stage(dict(self.job, reverse=True))
+        with self.assertRaisesRegex(RuntimeError, "Z limits"):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_circle_limits(self):
+        with self.assertRaises(ValueError):
+            tj.profile([], [[xy(100000, 0), 200]])
+
+    def test_missing_holes_undo(self):
+        tj.stage(self.job)
+        with patch.object(tj, "load_component") as ops:
+            ops.return_value.measure.return_value = {"volume_mm3": 120000}
+            with self.assertRaisesRegex(RuntimeError, "volume mismatch"):
+                self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_translated_clockwise_profile(self):
+        points = [(99000, 99000), (99000, 99000.02), (99000.03, 99000)]
+        for vertices in (points, points[::-1]):
+            area = tj.profile_area(*tj.profile(loop(vertices), []))
+            self.assertAlmostEqual(area, 0.0003, places=11)
+
+    def test_open_chain(self):
+        for path in (
+            [(0, 0), (2, 0), (4, 0)],
+            [(0, 0), (4, 4), (4, 0), (0, 4)],
+            [(0, 0), (4, 0), (4, 4), (4, 0)],
+        ):
+            with self.assertRaises(ValueError):
+                tj.chain(loop(path)[:-1], require_closed=False)
+        path = [(10 * math.cos(i / 11), 10 * math.sin(i / 11)) for i in range(65)]
+        with self.assertRaises(ValueError):
+            tj.chain(loop(path)[:-1], require_closed=False)
+        self.assertEqual(len(tj.chain(loop(path[:64]))), 64)
+
+    def test_minimum_translated_edge(self):
+        for x in (0, 10, 99000):
+            tj.segment(xy(x, 0), xy(x + 0.01, 0))
+            with self.assertRaises(ValueError):
+                tj.segment(xy(x, 0), xy(x + 0.00999, 0))
+
+    def test_concave_profile(self):
+        path = [(0, 0), (4, 0), (2, 1), (4, 4), (0, 4)]
+        for vertices in (path, path[::-1]):
+            edges, rings = tj.profile(loop(vertices), [[xy(1, 1), 1]])
+            self.assertAlmostEqual(tj.profile_area(edges, rings), 12 - math.pi / 4)
+            with self.assertRaises(ValueError):
+                tj.profile(loop(vertices), [[xy(3, 1), 0.1]])
 
     def test_contours(self):
         edges = self.job["lines"]
         for lines in (
             edges[:-1],
             loop([(0, 0), (1, 1), (0, 1), (1, 0)]),
-            loop([(0, 0), (4, 0), (2, 1), (4, 4), (0, 4)]),
+            loop([(0, 0), (4, 0), (2, 0), (4, 4), (0, 4)]),
+            loop([(0, 0), (1, 0), (2, 1e-8)]),
+            loop([(0, 0), (4, 0), (2, 0.0005), (4, 4), (0, 4)]),
         ):
             with self.assertRaises(ValueError):
                 tj.profile(lines, [])
@@ -245,7 +309,9 @@ class Tasks(TestCase):
             self.part.Sections.reset_mock()
             tj.stage(job)
             with patch.object(tj, "load_component") as ops:
-                ops.return_value.measure.return_value = {"volume_mm3": area * 5}
+                ops.return_value.measure.return_value = {
+                    "volume_mm3": area * 5, "bounds_mm": [0, 0, 0, 10, 10, 5]
+                }
                 self.assertTrue(self.execute())
             self.assertEqual(self.part.Curves.CreateLine.call_count, count)
             self.part.Curves.CreateArc.assert_called_once()
@@ -311,7 +377,7 @@ class Tasks(TestCase):
 
         tj.workspace().mkdir(exist_ok=True, parents=True)
         path = tj.part_path("saved.prt")
-        path.touch()
+        path.write_bytes(b"part")
         self.part.FullPath = str(path)
         self.part.IsModified = False
         self.part.ComponentAssembly.RootComponent = None
@@ -347,3 +413,95 @@ class Tasks(TestCase):
         with self.assertRaises(ValueError):
             self.execute()
         self.part.Close.assert_not_called()
+
+    def rejected_file(self, key, approve):
+        with self.assertRaises(ValueError):
+            self.execute(approve)
+        self.assertEqual(tj.task_status(key)["state"], "failed")
+        self.assertFalse(tj.ticket().exists())
+        self.part.Save.assert_not_called()
+        self.part.Close.assert_not_called()
+        self.session.Parts.NewDisplay.assert_not_called()
+        self.session.Parts.OpenBaseDisplay.assert_not_called()
+
+    def test_file_binding_replaced_before_open_review(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("input.prt")
+        path.write_bytes(b"same bytes")
+        stamp = path.stat()
+        key = tj.stage({"op": "open", "path": path.name})["task_id"]
+        replacement = path.with_name("replacement.prt")
+        replacement.write_bytes(path.read_bytes())
+        os.utime(replacement, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        replacement.replace(path)
+        self.assertEqual(path.stat().st_mtime_ns, stamp.st_mtime_ns)
+        self.assertNotEqual(path.stat().st_ino, stamp.st_ino)
+        approve = Mock(return_value=True)
+        self.rejected_file(key, approve)
+        approve.assert_not_called()
+
+    def test_file_binding_close_content_changed_during_review(self):
+        key = self.close_task()
+        path = Path(self.part.FullPath)
+        stamp = path.stat()
+
+        def change(_):
+            path.write_bytes(b"edit")
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+            self.assertEqual(path.stat().st_size, stamp.st_size)
+            self.assertEqual(path.stat().st_mtime_ns, stamp.st_mtime_ns)
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertEqual(path.read_bytes(), b"edit")
+
+    def test_file_binding_save_target_disappeared(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("save.prt")
+        path.write_bytes(b"part")
+        self.part.FullPath = str(path)
+        key = tj.stage({"op": "save", "path": path.name})["task_id"]
+
+        def change(_):
+            path.rename(path.with_name("moved.prt"))
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertFalse(path.exists())
+
+    def test_file_binding_new_destination_appears(self):
+        tj.workspace().mkdir(parents=True)
+        path = tj.part_path("new.prt")
+        self.assertFalse(path.exists())
+        key = tj.stage({"op": "new", "path": path.name})["task_id"]
+
+        def change(_):
+            path.write_bytes(b"other")
+            return True
+
+        approve = Mock(side_effect=change)
+        self.rejected_file(key, approve)
+        approve.assert_called_once()
+        self.assertEqual(path.read_bytes(), b"other")
+
+    def test_file_binding_missing_in_old_ticket(self):
+        key = self.close_task()
+        ticket = json.loads(tj.ticket().read_bytes())
+        del ticket["file_binding"]
+        tj.ticket().write_text(json.dumps(ticket), encoding="utf8")
+        approve = Mock(return_value=True)
+        self.rejected_file(key, approve)
+        approve.assert_not_called()
+
+    def test_file_binding_cancel_does_not_execute(self):
+        key = self.close_task()
+        self.assertIn("file_binding", json.loads(tj.ticket().read_bytes()))
+        self.assertFalse(self.execute(lambda _: False))
+        self.assertEqual(tj.task_status(key)["state"], "cancelled")
+        self.assertFalse(tj.ticket().exists())
+        self.part.Close.assert_not_called()
+        self.part.Save.assert_not_called()

@@ -97,6 +97,15 @@ class Solids(TestCase):
                 self.stage(kind, p)
         self.assertFalse(tj.ticket().exists())
 
+    def test_nx1872_integer_positions_use_doubles(self):
+        for kind, params in (("box", BOX), ("sphere", SPHERE), ("cone", CONE), ("cylinder", CYL)):
+            with self.subTest(kind=kind):
+                ops.create(self.nx, self.part, kind, params)
+                args = self.nx.Point3d.call_args.args
+                self.assertEqual(list(args), params.get("origin", params.get("center")))
+                self.assertTrue(all(type(c) is float for c in args))
+        self.assertTrue(all(type(c) is float for c in ops.vector([0, 0, 0])))
+
     def test_primitives(self):
         for i, (k, p, builder, expected) in enumerate(
             [
@@ -239,6 +248,7 @@ class Solids(TestCase):
         self.stage("circular", p)
         self.run_task()
         self.assertEqual(b.TransformMotion.Angle.RightHandSide, "270")
+        self.assertTrue(all(type(c) is float for c in self.nx.Point3d.call_args.args))
 
     def test_mirror(self):
         self.stage("mirror", {"target": "1", "plane": "YZ", "shift": -10.0})

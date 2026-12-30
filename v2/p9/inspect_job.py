@@ -1,0 +1,185 @@
+"""Read-only, isolated topology inspection of a verified local background result."""
+from collections import Counter
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import shutil
+import subprocess
+
+import background_shapes as shapes
+from p9.fingerprint import geometry_fingerprint
+from p9.bore import classify_bores
+from p9.intent import resolve_selection
+from p9.topology_schema import validate_snapshot
+
+
+def _read_snapshot(root, source, digest, preview=None):
+    import background as bg
+
+    exe = bg.runner(root)
+    token = secrets.token_hex(16)
+    folder = Path.home() / ".nxak-v2" / ("inspect-" + token)
+    if folder.resolve() != folder.absolute():
+        raise ValueError("Unexpected inspection path")
+    folder.mkdir(mode=0o700)
+    copy = folder / "input.prt"
+    output = folder / "inspection.json"
+    try:
+        with source.open("rb") as src, copy.open("xb") as dst:
+            shutil.copyfileobj(src, dst)
+        if bg.artifact(folder, copy.name) != digest:
+            raise ValueError("Source changed before inspection")
+        env = dict(os.environ, NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest,
+                   UGII_BASE_DIR=str(exe.parent.parent),
+                   UGII_ROOT_DIR=str(exe.parent.parent / "UGII") + os.sep)
+        journal = "topology_journal.py"
+        if preview is not None:
+            journal = "chamfer_journal.py"
+            env["NXAK_CHAMFER_PREVIEW"] = json.dumps(preview, allow_nan=False)
+        try:
+            subprocess.run(
+                [str(exe), str(Path(__file__).resolve().with_name(journal))],
+                env=env, cwd=folder, check=True, timeout=120,
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise RuntimeError("NX inspection did not complete") from exc
+        if output.is_symlink() or not output.is_file() or output.stat().st_nlink != 1:
+            raise ValueError("Missing inspection result")
+        with output.open("rb") as stream:
+            raw = stream.read(4194305)
+        if len(raw) > 4194304:
+            raise ValueError("Inspection result too large")
+        return json.loads(raw.decode("utf8"), object_pairs_hook=shapes._unique)
+    finally:
+        # Only remove the two files created by this invocation.
+        for path in (copy, output):
+            path.unlink(missing_ok=True)
+        try:
+            folder.rmdir()
+        except OSError:
+            pass
+
+
+def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top",
+                *, intent=None, expected_fingerprint=None, setback_mm=None):
+    """Return compact evidence only. Never return NX tags or reuse a prior selection."""
+    import background as bg
+
+    if side not in ("top", "bottom"):
+        raise ValueError("Expected top or bottom")
+    if diameter_mm is not None or expected_count is not None:
+        if (type(diameter_mm) not in (float, int) or not 0 < diameter_mm <= 1e6
+                or type(expected_count) is not int or not 1 <= expected_count <= 32):
+            raise ValueError("Provide a positive diameter in mm and 1..32 expected holes")
+    if intent is not None and diameter_mm is not None:
+        raise ValueError("Use one selection method")
+    result = bg.status(task_id, True)
+    if result.get("artifact_integrity") != "matched":
+        raise ValueError("Only completed jobs with verified artifacts can be inspected")
+    source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
+    preview = None
+    if setback_mm is not None:
+        if (diameter_mm is None or type(setback_mm) not in (float, int)
+                or not .01 <= setback_mm <= 10 or not expected_fingerprint):
+            raise ValueError("Preview requires a fingerprint, hole selection and 0.01..10 mm setback")
+        preview = dict(intent=dict(kind="hole_rims", diameter_mm=diameter_mm,
+                                   expected_count=expected_count, side=side),
+                       fingerprint=expected_fingerprint, setback_mm=setback_mm)
+    data = _read_snapshot(root, source, result["artifact_sha256"], preview)
+    if bg.status(task_id, True) != result:
+        raise ValueError("Job changed during inspection")
+    if preview and isinstance(data, dict) and data.get("denied") in (
+        "selection_or_clearance", "stale_fingerprint"
+    ):
+        raise ValueError("Preview declined: " + data["denied"])
+    fields = {"snapshot", "volume_mm3"}
+    if preview:
+        fields.add("preview")
+    if not isinstance(data, dict) or set(data) != fields:
+        raise ValueError("Invalid inspection response")
+    snapshot = validate_snapshot(data["snapshot"])
+    expected = (math.prod(result["dimensions_mm"].values()) if result["shape"] == "box"
+                else result["expected_mm3"])
+    shapes.verify_volume(data["volume_mm3"], expected)
+    if diameter_mm is not None:
+        intent = dict(kind="hole_rims", diameter_mm=diameter_mm,
+                      expected_count=expected_count, side=side)
+    selection = None
+    if intent is not None:
+        selection = resolve_selection(snapshot, intent, expected_fingerprint)
+    elif expected_fingerprint is not None:
+        raise ValueError("Selection required for a fingerprint check")
+    bores = classify_bores(snapshot)
+    cones = [row for row in bores if row["kind"] == "conical_entry"]
+    report = {
+        "task_id": task_id, "scope": "reopened_copy", "units": "mm",
+        "schema": snapshot["schema"],
+        "fingerprint": selection["fingerprint"] if selection else geometry_fingerprint(snapshot),
+        "bore_counts": dict(Counter(row["kind"] for row in bores)),
+        "bounds_mm": snapshot["bounds_mm"], "volume_mm3": data["volume_mm3"],
+        "faces": len(snapshot["faces"]), "edges": len(snapshot["edges"]),
+        "cylinders": sum(f["kind"] == "cylinder" for f in snapshot["faces"]),
+    }
+    if cones:
+        report["conical_entries"] = cones[:32]
+        report["entries_truncated"] = len(cones) > 32
+    if selection and intent["kind"] == "end_plane":
+        report["end_plane"] = selection["items"][0]
+    elif selection:
+        report["side"] = intent["side"]
+        report["rims"] = selection["items"]
+        for rim in report["rims"]:
+            rim["center_mm"] = [round(value, 9) or 0.0 for value in rim["center_mm"]]
+    if preview:
+        receipt = data["preview"]
+        if (receipt["state"] != "rolled_back_preview" or receipt["count"] != expected_count
+                or receipt["side"] != side or receipt["setback_mm"] != setback_mm):
+            raise ValueError("Preview receipt mismatch")
+        removed = math.pi * setback_mm**2 * sum(
+            rim["diameter_mm"]/2 + setback_mm/3 for rim in report["rims"])
+        shapes.verify_volume(receipt["removed_mm3"], removed)
+        report["preview"] = receipt
+    return report
+
+
+def _changes(left, right):
+    """Report coordinate set differences, without inferring feature identity."""
+    def same(a, b):
+        return all(abs(x - y) <= .001 for x, y in zip(a, b))
+
+    old = [row["center_mm"] for row in left["rims"]]
+    new = [row["center_mm"] for row in right["rims"]]
+    pairs = [(i, j) for i, a in enumerate(old) for j, b in enumerate(new) if same(a, b)]
+    before, after = {i for i, _ in pairs}, {j for _, j in pairs}
+    if len(before) != len(pairs) or len(after) != len(pairs):
+        raise ValueError("Ambiguous correspondence within the position tolerance")
+    return {
+        "units": "mm", "axis_tolerance_mm": .001,
+        "fingerprint_changed": left["fingerprint"] != right["fingerprint"],
+        "bounds_changed": not same(left["bounds_mm"], right["bounds_mm"]),
+        "volume_delta_mm3": right["volume_mm3"] - left["volume_mm3"],
+        "removed_centers_mm": [point for i, point in enumerate(old) if i not in before],
+        "added_centers_mm": [point for i, point in enumerate(new) if i not in after],
+        "unchanged_centers": len(pairs),
+    }
+
+
+def compare_holes(root, before_id, after_id, diameter_mm, expected_count, side="top"):
+    import background as bg
+
+    if diameter_mm is None or expected_count is None:
+        raise ValueError("Hole comparison requires diameter and count")
+    if before_id == after_id:
+        raise ValueError("Choose two distinct jobs")
+    inputs = [bg.status(key, True) for key in (before_id, after_id)]
+    if any(x.get("artifact_integrity") != "matched" for x in inputs):
+        raise ValueError("Both jobs must have verified artifacts")
+    left = inspect_job(root, before_id, diameter_mm, expected_count, side)
+    right = inspect_job(root, after_id, diameter_mm, expected_count, side)
+    if inputs != [bg.status(key, True) for key in (before_id, after_id)]:
+        raise ValueError("Input changed during comparison")
+    return dict(before_id=before_id, after_id=after_id, diameter_mm=diameter_mm,
+                side=side, **_changes(left, right))

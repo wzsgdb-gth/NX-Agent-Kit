@@ -110,7 +110,7 @@
 | `nx_edges` | 批处理与扩展建模 | body, limit | compat · 限量只读 |
 | `nx_exec` | 批处理与扩展建模 | code, timeout_seconds | scripts · 受限指令别名 |
 | `nx_export` | 批处理与扩展建模 | filename, format | reports · 二进制 STL 或 STEP，后者要求 snapshot |
-| `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | compat · 凸多边形新实体 |
+| `nx_legacy_extrude` | 批处理与扩展建模 | points, distance, dir, symmetric, operation, target | compat · 简单多边形新实体 |
 | `nx_fillet` | 批处理与扩展建模 | edges, r | compat · 边索引与快照 |
 | `nx_legacy_hole` | 批处理与扩展建模 | d, depth, origin, dir, type, cb_d, cb_depth, cs_d, cs_angle, through_length, target | compat · 平板负 Z 直孔 |
 | `nx_import` | 批处理与扩展建模 | path, save_to, overwrite, fit | exchange · 可信 STEP，导入无几何体的测试件 |

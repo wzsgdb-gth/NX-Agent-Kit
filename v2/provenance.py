@@ -165,9 +165,20 @@ def inventory(paths):
 
 
 def scan(target, references):
-    files = dict(inputs(target, False))
-    if not files or not references:
+    if not references:
         raise ValueError("need V2 sources and references")
+    return _inspect(target, references)
+
+
+def audit_sources(target):
+    """Review source imports and dynamic call sites without a comparison corpus."""
+    return _inspect(target, ())
+
+
+def _inspect(target, references):
+    files = dict(inputs(target, False))
+    if not files:
+        raise ValueError("need V2 sources")
     local = {p.parts[0].split(".")[0] for p in files}
     markers = {}
     external = {}
