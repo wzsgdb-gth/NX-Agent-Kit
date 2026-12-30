@@ -133,6 +133,64 @@ class Lifecycle(TestCase):
         self.assertTrue(result["endpoint_removed"] and result["new_request_rejected"])
         self.assertEqual(self.calls, ["nx_status", "nx_part_info"] * 2 + ["nx_release"])
 
+    def test_expected_profile_must_match_before_connection(self):
+        profile = self.path.stem[5:]
+        with patch.object(life.session, "Session") as client:
+            for value in ("res" + "b" * 24, profile.upper(), "", False, 0, [profile]):
+                with self.assertRaisesRegex(ValueError, "^resident_lifecycle_unverified$"):
+                    life.check(self.root, self.pid, "release", expected_profile=value)
+            client.assert_not_called()
+        self.assertEqual(self.calls, [])
+        self.assertTrue(self.path.exists())
+
+    def test_expected_profile_and_build_release_once(self):
+        build = "d" * 32
+        self.status.update(bridge_build=build)
+        profile = self.path.stem[5:]
+        result = life.check(self.root, self.pid, "release", expected_profile=profile, build_id=build)
+        self.assertTrue(result["endpoint_removed"] and result["new_request_rejected"])
+        self.assertEqual(self.calls, ["nx_status", "nx_part_info"] * 2 + ["nx_release"])
+        self.assertNotIn(profile, str(result))
+        self.assertNotIn(build, str(result))
+
+    def test_changed_endpoint_stops_before_release_request(self):
+        profile = self.path.stem[5:]
+        original = life.session.Session.ask
+        attempts = []
+
+        def record(client, method):
+            attempts.append(method)
+            result = original(client, method)
+            if len(attempts) == 4:
+                descriptor = json.loads(self.path.read_bytes())
+                descriptor["port"] += 1
+                self.path.write_text(json.dumps(descriptor))
+            return result
+
+        with patch.object(life.session.Session, "ask", record), self.assertRaises(ValueError):
+            life.check(self.root, self.pid, "release", expected_profile=profile)
+        self.assertEqual(attempts, ["nx_status", "nx_part_info"] * 2)
+        self.assertEqual(self.calls, attempts)
+        self.assertTrue(self.path.exists())
+
+    def test_mixed_replies_never_confirm_release_or_trigger_retry(self):
+        for method in ("nx_status", "nx_part_info", "nx_release"):
+            for marker in ("error", "preview_key"):
+                self.calls.clear()
+                self.publish("a", self.pid)
+
+                def mixed(data, request):
+                    reply = self.exchange(data, request)
+                    if request == method:
+                        reply[marker] = None
+                    return reply
+
+                with self.subTest(method=method, marker=marker), patch.object(
+                        life.session, "exchange", side_effect=mixed), self.assertRaises(ValueError):
+                    life.check(self.root, self.pid, "release")
+                self.assertEqual(self.calls.count("nx_release"), int(method == "nx_release"))
+                self.assertEqual(self.calls[-1], method)
+
     def test_boundary(self):
         result = life.check(self.root, self.pid, "expiry")
         self.assertEqual(result["available_at_s"], 875)

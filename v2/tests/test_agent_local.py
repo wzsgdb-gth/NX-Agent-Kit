@@ -123,6 +123,92 @@ class LocalAgent(unittest.TestCase):
         self.repair.assert_not_called()
         self.adapt.assert_not_called()
 
+    def release_fixture(self):
+        self.reg.side_effect = [(self.profile,), ()]
+        check = self.enterContext(patch.object(agent_local.lifecycle, "check", autospec=True))
+        check.return_value = dict(ok=True, action="release", pid_matched=True, consistent_reads=2,
+                                  work_part=True, units="mm", body_count=0, feature_count=0,
+                                  endpoint_removed=True, new_request_rejected=True)
+        inspect = self.enterContext(patch.object(agent_local.bridge_cache, "inspect",
+                                                 return_value=dict(build_id="a"*32)))
+        return check, inspect
+
+    def release(self):
+        return self.foreground("readonly", verify_release=True, binding=self.binding, sha256=self.sha)
+
+    def test_verify_release_pins_one_readonly_grant(self):
+        check, _ = self.release_fixture()
+        report = self.release()
+        self.assertEqual(report["status"], "readonly_released")
+        self.assertIs(report["execution_authorized"], False)
+        self.assertIs(report["retry_allowed"], False)
+        self.assertNotIn(self.profile, json.dumps(report))
+        self.assertNotIn('"dll"', json.dumps(report))
+        self.cache.assert_called_with(self.store, [self.row], create=False)
+        self.assertEqual(self.doctor.call_args.kwargs["expected_profiles"], (self.profile,))
+        self.assertIs(self.doctor.call_args.kwargs["heartbeat"], True)
+        check.assert_called_once_with(self.root, 42, "release", build_id="a"*32,
+                                      expected_profile=self.profile)
+        self.assertEqual(self.reg.call_count, 2)
+        self.repair.assert_not_called()
+        self.adapt.assert_not_called()
+
+    def test_verify_release_rejects_mixed_requests_or_missing_pins(self):
+        check, _ = self.release_fixture()
+        full = dict(binding=self.binding, sha256=self.sha)
+        for channel, options in (("preview", full), ("background", full),
+                                 ("readonly", dict(full, heartbeat=True)), ("readonly", {}),
+                                 ("readonly", dict(binding=self.binding)), ("readonly", dict(sha256=self.sha))):
+            with self.subTest(channel=channel, options=options), self.assertRaises(ValueError):
+                self.foreground(channel, verify_release=True, **options)
+        check.assert_not_called()
+        self.doctor.assert_not_called()
+        self.repair.assert_not_called()
+
+    def test_verify_release_requires_exact_build_id(self):
+        check, inspect = self.release_fixture()
+        self.reg.side_effect = None
+        self.reg.return_value = (self.profile,)
+        for value in (None, "", "A"*32, "a"*31, False):
+            inspect.return_value = dict(build_id=value)
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.release()
+        check.assert_not_called()
+        self.repair.assert_not_called()
+
+    def test_verify_release_refuses_failed_heartbeat(self):
+        check, _ = self.release_fixture()
+        self.doctor.side_effect = None
+        self.doctor.return_value = dict(status="unverified", build_verified=False)
+        with self.assertRaises(ValueError):
+            self.release()
+        check.assert_not_called()
+        self.repair.assert_not_called()
+
+    def test_verify_release_failure_never_replays(self):
+        check, _ = self.release_fixture()
+        check.side_effect = ValueError("release unverified")
+        with self.assertRaises(ValueError):
+            self.release()
+        check.assert_called_once()
+        self.repair.assert_not_called()
+
+    def test_verify_release_remaining_registration_never_replays(self):
+        check, _ = self.release_fixture()
+        self.reg.side_effect = [(self.profile,), (self.profile,)]
+        with self.assertRaises(ValueError):
+            self.release()
+        check.assert_called_once()
+        self.repair.assert_not_called()
+
+    def test_verify_release_incomplete_receipt_never_replays(self):
+        check, _ = self.release_fixture()
+        check.return_value["new_request_rejected"] = False
+        with self.assertRaises(ValueError):
+            self.release()
+        check.assert_called_once()
+        self.repair.assert_not_called()
+
     def test_heartbeat_missing_pins(self):
         self.reg.return_value = (self.profile,)
         for options in ({}, dict(binding=self.binding), dict(sha256=self.sha)):

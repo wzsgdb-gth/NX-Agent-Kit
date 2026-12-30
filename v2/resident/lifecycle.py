@@ -29,8 +29,15 @@ def _valid_build(value):
     return type(value) is str and re.fullmatch("[0-9a-f]{32}", value) is not None
 
 
+def _result(client, method):
+    reply = client.ask(method)
+    _require(type(reply) is dict and "error" not in reply and "preview_key" not in reply
+             and type(reply.get("result")) is dict)
+    return reply["result"]
+
+
 def _read(client, pid, *, build_id=None):
-    status = client.ask("nx_status")["result"]
+    status = _result(client, "nx_status")
     # P9 writers also publish protocol 2 endpoints. Never release a writer.
     fields = {"connected", "work_part", "work_part_tag", "units", "session_pid"}
     actual = status.get("bridge_build")
@@ -46,7 +53,7 @@ def _read(client, pid, *, build_id=None):
         return None, None, None, None, actual
     _require(isinstance(tag, str) and re.fullmatch("[1-9][0-9]*", tag))
     _require(status["units"] in ("mm", "in", None))
-    part = client.ask("nx_part_info")["result"]
+    part = _result(client, "nx_part_info")
     _require(part["connected"] is True and part["work_part"] is True and part["work_part_tag"] == tag)
     counts = part["body_count"], part["feature_count"]
     _require(all(type(n) is int and 0 <= n <= 10000 for n in counts))
@@ -71,14 +78,16 @@ def _age(path):
     return time.time() - created
 
 
-def check(root: Path, pid: int, action: str = "check", *, build_id: str | None = None) -> dict:
-    """Require one consistent read-only bridge, optionally pinned to an exact build."""
+def check(root: Path, pid: int, action: str = "check", *,
+          build_id: str | None = None, expected_profile: str | None = None) -> dict:
+    """Require one consistent read-only bridge, optionally pinned to a profile and build."""
     try:
         _require(build_id is None or _valid_build(build_id))
         _require(action in ("check", "release", "expiry") and type(pid) is int and pid > 0)
         _require(root.is_absolute() and not root.drive.startswith("\\")
                  and root.resolve(strict=True) == root and root.is_dir())
         profile = _select(root, pid)
+        _require(expected_profile is None or (type(expected_profile) is str and profile == expected_profile))
         client = session.Session(root, profile)
         path = session.channel.state_path(profile)
         client.pinned = session.endpoint(profile, client.expected)
@@ -91,7 +100,8 @@ def check(root: Path, pid: int, action: str = "check", *, build_id: str | None =
         if action == "check":
             return result
         if action == "release":
-            reply = client.ask("nx_release")["result"]
+            _require(session.endpoint(profile, client.expected) == client.pinned)
+            reply = _result(client, "nx_release")
             _require(reply["release_requested"] is True and reply["model_modified"] is False)
             deadline = time.monotonic() + 5
             while path.exists() and time.monotonic() < deadline:

@@ -1,4 +1,4 @@
-"""Prepare one local NX channel. Never load a bridge, approve a request or start NX."""
+"""Prepare a local NX channel or explicitly verify and end a read-only grant. Never load a bridge, approve a request or start NX."""
 import argparse
 import json
 import os
@@ -15,7 +15,7 @@ import bridge_doctor
 import bridge_registrations
 import bridge_repair
 import bridge_slots
-from resident import candidates
+from resident import candidates, lifecycle
 
 FLAGS = dict(protocol="nxak.agent-local/1", automatic_load=False, execution_authorized=False,
              nx_started=False, license_checked=False, retry_allowed=False)
@@ -71,10 +71,39 @@ def _locate(route, base, sha256):
     return base
 
 
+def _release(route, rows, roots, opts, path, sha256, profile):
+    """No retry after entering lifecycle, even if the final scan fails."""
+    pid = route["process"]["pid"]
+    root = Path(route["installation"]["root"])
+    candidate = bridge_cache.inspect(route, path, sha256)
+    build = candidate["build_id"]
+    if type(build) is not str or not re.fullmatch("[0-9a-f]{32}", build):
+        raise Stop("check_readonly_build_do_not_reload")
+    try:
+        result = lifecycle.check(root, pid, "release", build_id=build, expected_profile=profile)
+        if (result["ok"] is not True or result["action"] != "release"
+                or result["pid_matched"] is not True or result["consistent_reads"] != 2
+                or result["endpoint_removed"] is not True or result["new_request_rejected"] is not True
+                or adapt_local.resolve("readonly", roots, **opts) != (route, rows)
+                or bridge_cache.inspect(route, path, sha256) != candidate
+                or bridge_registrations.snapshot(root, pid) != ()):
+            raise ValueError()
+        summary = {k: result[k] for k in ("work_part", "units", "body_count", "feature_count",
+                                          "consistent_reads", "endpoint_removed", "new_request_rejected")}
+        return dict(FLAGS, status="readonly_released", channel="readonly", binding=route["binding"],
+                    build_verified=True, heartbeat_attempted=True, dll_sha256=sha256,
+                    observation=summary, next_action="none")
+    except bridge_doctor.ERRORS:
+        raise Stop("inspect_release_outcome_do_not_replay") from None
+
+
 def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, output=None,
-        heartbeat=False, binding=None, sha256=None, started=None):
+        heartbeat=False, binding=None, sha256=None, started=None, verify_release=False):
     if channel not in adapt_local.CHANNELS or type(heartbeat) is not bool:
         raise Stop("check_channel")
+    if type(verify_release) is not bool or (verify_release and (channel != "readonly" or heartbeat)):
+        raise Stop("verify_release_requires_readonly_only")
+    check = heartbeat or verify_release
     if started is not None and (channel == "background" or pid is None or fingerprint is None
                                 or type(started) is not str or not re.fullmatch("[1-9][0-9]{0,18}", started)):
         raise Stop("supply_session_pid_start_and_fingerprint")
@@ -92,7 +121,7 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
         return dict(job, **FLAGS, next_action="review_background_plan_before_approval")
     if source is not None or output is not None:
         raise Stop("foreground_does_not_accept_jobs")
-    if heartbeat:
+    if check:
         if not all(type(v) is str and re.fullmatch("[0-9a-f]{64}", v) for v in (binding, sha256)):
             raise Stop("supply_prior_binding_and_dll_digest")
     elif binding is not None or sha256 is not None:
@@ -101,7 +130,7 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
     route, rows = adapt_local.resolve(channel, roots, **opts)
     if started is not None and route["process"] != dict(pid=pid, started=started):
         raise Stop("rescan_changed_target")
-    if heartbeat and binding != route["binding"]:
+    if check and binding != route["binding"]:
         raise Stop("rescan_changed_target")
     root = Path(route["installation"]["root"])
     selected = route["process"]["pid"]
@@ -109,7 +138,7 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
     if len(profiles) > 1:
         raise Stop("inspect_existing_grants_do_not_reload")
     common = dict(route, **FLAGS)
-    if heartbeat:
+    if check:
         if not profiles:
             raise Stop("check_missing_grant_do_not_reload")
         base = agent_store.resolve(store, rows, create=False)
@@ -118,6 +147,8 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
                                         heartbeat=True, expected_profiles=profiles)
         if report["status"] != channel + "_verified" or report["build_verified"] is not True:
             raise Stop("check_grant_and_build_do_not_reload")
+        if verify_release:
+            return _release(route, rows, roots, opts, path, sha256, profiles[0])
         return dict(common, status=report["status"], build_verified=True, heartbeat_attempted=True,
                     dll_sha256=sha256, next_action="review_request_separately")
     if profiles:
@@ -157,7 +188,11 @@ def main():
             sub.add_argument("--store", type=Path)
             sub.add_argument("--pid", type=int)
             sub.add_argument("--started", help="UTC start ticks from sessions, with PID and fingerprint")
-            sub.add_argument("--heartbeat", action="store_true")
+            mode = sub.add_mutually_exclusive_group()
+            mode.add_argument("--heartbeat", action="store_true")
+            if name == "readonly":
+                mode.add_argument("--verify-and-release", dest="verify_release", action="store_true",
+                                  help="verify this exact read-only grant, read twice and end it")
             sub.add_argument("--binding")
             sub.add_argument("--sha256")
     args = vars(cli.parse_args())

@@ -1,4 +1,4 @@
-# 07.25 本机 Agent 适配前台预览与后台建模
+# 07.26 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
 
@@ -56,6 +56,21 @@ python -I -S -B agent_local.py $channel @targetArgs --store $ready.original_stor
 ~~~
 
 心跳模式不创建缓存或编译。仅在登记唯一、两次状态一致且构建匹配时返回 readonly_verified 或 preview_verified。这个过程不授予写入权限，也不释放桥。其他细节见下方实时桥诊断。
+
+### 只读核验并释放
+
+如果只想核验一次并结束本次只读授权，在 NX 同意后使用下面的命令。它可替代上述单独的心跳命令。保留 prepared 阶段的 $ready 和 $targetArgs，不能用其他进程或其他构建的报告。不要对仍需继续使用的授权执行此命令。
+
+~~~powershell
+if ($ready.channel -ne 'readonly' -or $ready.status -ne 'prepared') { throw 'Check original preparation' }
+$receipt = python -I -S -B agent_local.py readonly @targetArgs --store $ready.original_store --verify-and-release --binding $ready.binding --sha256 $ready.artifact.dll_sha256 | ConvertFrom-Json
+if ($LASTEXITCODE -or $receipt.status -ne 'readonly_released') { throw 'Inspect grant manually. Do not replay.' }
+$receipt.observation
+~~~
+
+只接受唯一匹配的只读登记。先复核会话、候选摘要和两次心跳，再核对两次读取的工作件标识、单位、实体和特征数。没有工作件时计数为 null，不记作零实体。登记和构建仍匹配时只发一次释放请求。成功要求端点移除、原登记不再可用、同一进程未出现其他登记，且会话和缓存复核一致。回执不含工作件标识或登记凭据。释放不会退出 NX 或卸载 DLL。
+
+--heartbeat 仍保留授权。--verify-and-release 只适用于 readonly，不能与 --heartbeat 合用。失败时检查 next_action，尤其是 inspect_release_outcome_do_not_replay 表示最终状态需人工核实，禁止自动重试或重复加载。
 
 ### 后台
 

@@ -48,7 +48,7 @@ FILES = tuple(sorted([
       ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py")),
     *("v2/tests/test_" + name + ".py" for name in """
         history_sources history_binding history_review
-        agent_local agent_background agent_store
+        agent_local agent_background agent_store lifecycle
         bridge_repair bridge_lock bridge_slots
         bridge_doctor bridge_cache bridge_registrations bridge_heartbeat
         adapt_local background_route session_route readonly_ready
