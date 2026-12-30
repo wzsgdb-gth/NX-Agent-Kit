@@ -1,3 +1,23 @@
+# NXAK 02.2 · 为本机 Agent 选择只读诊断目标
+
+解压到可信的本地目录。在包根目录运行以下命令，使用 Windows、外部 Python 3.12 和系统 PowerShell。无需安装 pip 依赖。先检查输出里的安装目录和版本，再选择目标。若自动发现有歧义，给 prepare 增加 --root 指定绝对安装根目录。
+
+~~~powershell
+$candidate = py -3.12 -I -S -B local_profile.py prepare | ConvertFrom-Json
+$candidate.diagnostic
+if ($LASTEXITCODE -eq 0 -and $candidate.revision) {
+    py -3.12 -I -S -B local_profile.py activate $candidate.revision
+}
+py -3.12 -I -S -B local_profile.py current
+~~~
+
+- prepare 只生成候选。activate 复核后原子切换本工具的默认诊断目标。current 按该目标重新检查，切换或升级后不会沿用旧读数。
+- 选错版本时，用 py -3.12 -I -S -B local_profile.py rollback 复核并恢复上一个匹配的目标。首次启用没有上一版。无效目标会被拒绝，现有选择不变。
+- selected 表示选中诊断配置。live_part_read_verified 只在本次真实读取单位、实体数与工作件标识一致时为真。没有授权仍可检查安装。操作本身成功返回 0，失败返回 2。此工具不启动后台 NX，不加载 DLL，不写客户端配置，不授予写权限。
+- 默认目录 ~/.nxak-v2/diagnostic-profiles，仅保存本机安装路径、文件摘要、协议版本及当前和前一选择。不保存工作件、授权、进程编号或许可信息。每条命令均可在子命令前加 --store 指定独立的可信本地目录。文件摘要用于变更检测，不证明发行者身份。
+- installation_changed 时重新 prepare 并核对版本。store_busy 时先核查其他写入进程，不自动移除锁。不要传递本机目录与报告给其他用户。
+- 用 py -3.12 -I -S -B test_local_profile.py 运行本机配置离线测试。跨版本回退目前为模拟验证。另在 NX 1872.1500 的独立进程用新版 DLL 分别验证空会话、毫米和英寸空件的重复只读请求以及退出清理。交互式加载仍需另验。
+
 # NXAK 02.1 · 前后台综合诊断
 
 在 Windows 解压包根目录使用外部 Python 3.12。无需安装 pip 依赖。运行下面第一行查看中文摘要，第二行供本机 Agent 读取。默认只读，不加载 DLL、不启动后台 NX、不改动配置。
