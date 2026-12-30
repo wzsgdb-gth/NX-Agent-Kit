@@ -39,6 +39,11 @@ V2_FILES = [
     "NX1872_ACCEPTANCE.md",
     "PACKAGING.md",
     "PLUGIN_SDK.md",
+    "PLUGINS.md",
+    "plugins.py",
+    "tests/test_plugin_suite.py",
+    "tests/test_plugins.py",
+    "tests/test_plugins_live.py",
     "PROVENANCE.md",
     "README.md",
     "ROADMAP.md",
@@ -200,6 +205,10 @@ V2_FILES = [
     "workshop.py",
     "workshop_tools.py",
 ]
+PLUGIN_TESTS = (
+    "skill_format", "skill_store", "skill_host", "skill_live",
+    "mcp_format", "mcp_store", "mcp_worker", "mcp_live",
+)
 DISPATCH_TESTS = (
     "shaft_spec", "shaft_build", "shaft_front",
     "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
@@ -212,6 +221,14 @@ FILES = tuple(
             "LICENSE",
             "LICENSE-GPL-3.0",
             "THIRD_PARTY_NOTICES.md",
+            *("tools/hot-plugins/" + name for name in (
+                "registry_admin.py", "snapshot_store.py", "suite_host.py",
+                "skill_store.py", "skill_format.py", "skill_admin.py", "skill_host.py",
+                "mcp_store.py", "mcp_format.py", "mcp_admin.py", "mcp_host.py", "mcp_worker.py",
+                "SKILLS.md", "MCP.md", "sample-flange/skill.json", "sample-flange/SKILL.md",
+                "sample-volume/plugin.json", "sample-volume/server.py",
+            )),
+            *("tools/hot-plugins/test_" + name + ".py" for name in PLUGIN_TESTS),
             "tools/preview1_1/Discover-NX.ps1",
             *("tools/preview7/" + name + ".py" for name in (
                 "shape_checks", "shape_probe", "solid_probe", "front_readback", "front_sequence",

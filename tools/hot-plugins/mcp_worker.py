@@ -112,7 +112,11 @@ def _run(folder, tool, call, deadline):
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     future = Future()
-    proc = subprocess.Popen([sys.executable, "-I", "-S", "-B", "server.py"],
+    # Windows venv python.exe redirects to a second process. Killing only the
+    # redirector leaves that interpreter holding the pipes and working directory.
+    # Target the actual interpreter so the one child we wait for owns both.
+    executable = sys._base_executable if os.name == "nt" else sys.executable
+    proc = subprocess.Popen([executable, "-I", "-S", "-B", "server.py"],
                             cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, shell=False,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

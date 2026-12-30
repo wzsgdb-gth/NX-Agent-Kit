@@ -4,9 +4,12 @@ import json
 from pathlib import Path
 import sys
 
-def main(store):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--store", type=Path, required=True)
+def main(store, argv=None, *, directory=None):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    if directory is None:
+        parser.add_argument("--store", type=Path, required=True)
+    else:
+        parser.set_defaults(store=directory)
     commands = parser.add_subparsers(dest="op", required=True)
     commands.add_parser("stage").add_argument("folder", type=Path)
     for op in ("inspect", "enable", "disable", "rollback", "remove"):
@@ -16,7 +19,7 @@ def main(store):
             sub.add_argument("digest")
     commands.add_parser("history")
     commands.add_parser("list")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         if args.op == "stage":
             result = {"digest": store.stage(args.store, args.folder), "approved_by_stage": False}

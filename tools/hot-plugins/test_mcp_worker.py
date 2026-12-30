@@ -107,6 +107,14 @@ class Worker(unittest.TestCase):
                        "import sys;sys.stdout.buffer.write(b'\\xff\\n')"):
             self.reject(source)
 
+    def test_worker_is_the_actual_interpreter(self):
+        # Check the process boundary even with -S, which hides the venv prefix.
+        source = SERVER.replace('"text":text', '"text":str(os.getpid())')
+        pid = worker.invoke(source.encode(), "echo", {})
+        (proc, folder), = self.procs
+        self.assertEqual(pid, str(proc.pid))
+        self.assertFalse(folder.exists())
+
     def test_timeout_and_cleanup(self):
         start = time.monotonic()
         self.reject("import time;time.sleep(20)", timeout=.25)

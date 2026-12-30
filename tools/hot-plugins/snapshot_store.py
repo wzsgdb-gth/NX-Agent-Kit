@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+import stat
 import sys
 
 SCHEMA = (
@@ -50,8 +51,14 @@ class SnapshotStore:
         path = store / self.database
         for suffix in ("", "-journal", "-wal", "-shm"):
             f = path.with_name(path.name + suffix)
-            if f.is_symlink() or (f.exists() and (f.resolve() != f or not f.is_file()
-                                                  or f.stat().st_nlink != 1)):
+            # SQLite may unlink its journal between a reader's filesystem checks.
+            # Validate each directory entry with one non-following metadata read.
+            try:
+                info = f.lstat()
+            except FileNotFoundError:
+                continue
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
                 raise ValueError("invalid store")
         return path
 

@@ -1,0 +1,69 @@
+"""Exercise operator commands without any installed third party packages."""
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+
+
+CLI = Path(__file__).resolve().parents[1] / "plugins.py"
+SAMPLES = CLI.parents[1] / "tools" / "hot-plugins"
+
+
+class PluginCommands(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve() / "插件 store"
+
+    def cmd(self, *args, ok=True):
+        child = subprocess.run([sys.executable, "-I", "-S", "-B", str(CLI),
+                                "--root", str(self.root), *map(str, args)],
+                               capture_output=True, timeout=25)
+        self.assertEqual(child.returncode, 0 if ok else 2, child.stderr)
+        if ok:
+            return json.loads(child.stdout)
+
+    def test_init_is_explicit_and_admin_is_bound(self):
+        self.cmd("status", ok=False)
+        self.assertFalse(self.root.exists())
+        self.assertEqual(self.cmd("init")["skills"], [])
+        self.cmd("skill", "list", "--store", self.root.parent, ok=False)
+        self.cmd("skill", "stage", SAMPLES / "sample-volume", ok=False)
+        self.cmd("serve", ok=False)  # no MCP SDK under -S
+        self.assertEqual(self.cmd("status")["mcp"], [])
+
+    def test_skill_upgrade_and_rollback(self):
+        self.cmd("init")
+        sample = SAMPLES / "sample-flange"
+        first = self.cmd("skill", "stage", sample)
+        self.assertFalse(first["approved_by_stage"])
+        name = "flange-review"
+        self.assertTrue(self.cmd("skill", "inspect", name, first["digest"])["untrusted"])
+        self.cmd("skill", "enable", name, first["digest"])
+        revised = self.root.parent / "revision"
+        shutil.copytree(sample, revised)
+        (revised / "SKILL.md").write_text("Revision two", encoding="utf8")
+        second = self.cmd("skill", "stage", revised)["digest"]
+        self.assertNotEqual(first["digest"], second)
+        self.assertEqual(self.cmd("init")["skills"][0]["digest"], first["digest"])
+        self.cmd("skill", "enable", name, second)
+        self.assertEqual(self.cmd("status")["skills"][0]["digest"], second)
+        self.cmd("skill", "rollback", name)
+        self.assertEqual(self.cmd("status")["skills"][0]["digest"], first["digest"])
+        self.cmd("skill", "remove", name, ok=False)
+        self.cmd("skill", "disable", name)
+        self.cmd("skill", "remove", name)
+        self.assertEqual(self.cmd("skill", "history")["events"][0]["action"], "remove")
+
+    def test_mcp_review_and_revoke(self):
+        self.cmd("init")
+        digest = self.cmd("mcp", "stage", SAMPLES / "sample-volume")["digest"]
+        self.assertEqual(self.cmd("status")["mcp"], [])
+        self.cmd("mcp", "enable", "volume", "0" * 64, ok=False)
+        self.cmd("mcp", "enable", "volume", digest)
+        self.assertEqual(self.cmd("status")["mcp"][0]["tool"], "cylinder_volume")
+        self.cmd("mcp", "disable", "volume")
+        self.assertEqual(self.cmd("status")["mcp"], [])

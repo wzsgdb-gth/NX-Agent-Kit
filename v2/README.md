@@ -2,7 +2,7 @@
 
 本目录可以单独运行。V1 继续使用原有入口。V2 提供按需启用的文档、会话、检查、计算和建模准备服务，已接入 Windows 离线 CI，尚未完成 NX 1872 实机验收。请用测试零件副本，勿用于生产。
 
-[第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
+[07.10 可选插件](PLUGINS.md) · [第一次使用](FIRST_RUN.md) · [试用包与校验](PACKAGING.md) · [验收记录](VALIDATION_REPORT.md)
 
 ## 核心框架升级
 

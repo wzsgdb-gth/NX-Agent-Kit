@@ -60,6 +60,11 @@ class Store(unittest.TestCase):
                 store.enable(self.root, self.name, self.v2)
         self.assertEqual(store.catalog(self.root)[0]["digest"], self.v1)
 
+    def test_nonfile_sidecar_rejected(self):
+        self.path.with_name(self.path.name + "-journal").mkdir()
+        with self.assertRaises(ValueError):
+            store.catalog(self.root)
+
     def test_concurrent_switch(self):
         def switch():
             for _ in range(10):
