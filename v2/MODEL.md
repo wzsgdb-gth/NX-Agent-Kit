@@ -1,0 +1,50 @@
+# 07.8 · 法兰前台预览与后台建模
+
+在解压包 v2 目录运行，外部 Python 3.12。以下入口可在禁用第三方包的环境下工作。执行时仍需本机 NX、对应许可和写入授权。只使用自己的可信安装、计划和新输出目录。示例是几何验收件，不能作为标准件选型依据。
+
+## 先离线看模型
+
+~~~powershell
+$plan = '..\tools\preview2\flange.json'
+$nx = 'D:\Program Files\Siemens\NX1872'
+python -I -S -B model.py plan $plan --intent preview
+python -I -S -B model.py plan $plan --intent create
+~~~
+
+plan 不连接 NX。按[计划格式](../tools/preview2/PLAN.md)校验，输出毫米参数、请求编号和理论体积。原计划字段 preview 和 scope 用于校验，执行通道由命令显式指定。preview 只支持固定 80 mm 四孔测试件。create 支持单件或 flanges.json 这样的 1 至 12 件顺序批次，可混用英寸和毫米。
+
+## 后台创建
+
+~~~powershell
+$out = Join-Path $HOME 'nxak-078-flange'
+python -I -S -B model.py create $plan --root $nx --output $out
+~~~
+
+不带 --approve 只核对目标。先核对返回的 engine、root、output、request_ids 和 params_mm，确认可以创建新件后再使用该次返回的顶层 approval。
+
+~~~powershell
+$key = '替换为已核对的64位批准指纹'
+python -I -S -B model.py create $plan --root $nx --output $out --approve $key
+python -I -S -B model.py status $key
+python -I -S -B model.py audit $plan --output $out
+~~~
+
+创建时独立运行 NX，保存 model.prt，重开副本核对孔位、尺寸与体积。批次在 01、02 等子目录依次生成零件。仅在批次已启动后，新建输出目录下的 STOP 空文件可请求在下一件开始前停止。检查实际回执确认停止结果。audit 不运行 NX，只核对完整成功记录、计划原始字节、保存和重开测量、标记及当前文件摘要。不能鉴定本地记录来源。
+
+## 前台预览
+
+需要单独的 [P9 预览桥](p9/README.md)。在 v2 目录使用 PowerShell 执行 `./p9/build.ps1 -Root $nx -OutDir $newFolder -PreviewOnly`，其中 $newFolder 指向新的本机编译目录。核对输出后在 NX 按 Ctrl+U 加载 NxakPreview037.dll。在空闲测试会话中使用本机编译的 PreviewOnly 版，经 NX 操作者同意后仅对授权的新建未保存毫米测试件预览。07.6 只读桥不能授予写入权限。多会话可加 --profile 明确指定已确认的预览会话。准备和执行必须使用同一目标。
+
+~~~powershell
+python -I -S -B model.py preview $plan --root $nx
+$key = '替换为前台预览独立的批准指纹'
+python -I -S -B model.py preview $plan --root $nx --approve $key
+~~~
+
+预览成功返回 rolled_back，核对回执和工作件状态，不保存、不保留实体。没有可用预览桥时停止，绝不自动转到后台。
+
+## 异常处理
+
+批准指纹绑定计划原始字节、通道、安装及关键代码摘要、输出目标或预览会话状态。指纹只绑定操作内容，不能证明授权人的身份。确认后执行前先在用户目录 .nxak-v2/dispatch 下独占创建记录。同一指纹再次调用时返回 already_claimed。此约束只覆盖本入口与同一本地记录库，不能替代人工检查或防止换目录创建新任务。
+
+status 只读本地记录，recorded 需继续看 outcome.status。无记录、结果未知、进程中断或回执不符时先核对现场，不删除记录或换新目录重试。后台核对实际进程、输出与 audit，前台另查 [P9 恢复](CORE_RECOVERY.md)。退出码 0 表示当前查询成功或达到对应阶段，2 表示拒绝或没有记录，3 表示需核查，4 表示停止。

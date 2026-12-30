@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import sys
 
 HERE = Path(__file__).resolve().parent
@@ -12,6 +13,7 @@ import batch
 import batch_audit
 import bridge_probe
 import build
+import compat_inventory
 import front
 import plan
 import route_plan
@@ -32,7 +34,20 @@ def installation(root, engine):
         root = chosen["root"]
     root = Path(root)
     _local(root)
-    files = ["NXBIN/ugraf.exe"]
+    if engine not in ("foreground", "background"):
+        raise ValueError("unknown_engine")
+    # Re-scan even an explicitly selected path. NX updates can replace Python
+    # bindings, embedded libraries or managed assemblies without moving the root.
+    inventory, = compat_inventory.scan([root])
+    fingerprint = inventory["fingerprint"]
+    if (Path(inventory["root"]) != root or type(fingerprint) is not str
+            or not re.fullmatch("[0-9a-f]{64}", fingerprint)
+            or (engine == "background" and inventory["runner_present"] is not True)):
+        raise ValueError("check_installation")
+    files = [name + "/ugraf.exe" for name in ("NXBIN", "UGII")
+             if (root / name / "ugraf.exe").exists()]
+    if not files:
+        raise ValueError("check_installation")
     if engine == "background":
         files.append("NXBIN/run_journal.exe")
     for folder in ("NXBIN", "UGII"):
@@ -42,15 +57,20 @@ def installation(root, engine):
                 files.append(relative)
     # Bind the implementation as well as the NX runtime across the two CLI calls.
     runtime = {name: _snapshot(root / name)[-1] for name in files}
+    runtime["inventory_fingerprint"] = fingerprint
+    runtime["discovery"] = _snapshot(compat_inventory.SCRIPT)[-1]
     names = ["dispatch", "route_plan", "prepare", "plan", "plan_receipt", "flange_spec",
-             "flange_steps", "hole_check", "engine_views", "measure_background"]
+             "flange_steps", "hole_check", "engine_views", "measure_background",
+             "compat_inventory", "bridge_probe", "batch_plan"]
     if engine == "background":
-        names.extend(["build", "batch", "batch_audit", "batch_plan", "build_journal",
+        names.extend(["build", "batch", "batch_audit", "build_journal",
                       "measure_journal"])
         runtime["v2/solid_ops.py"] = _snapshot(front.BASE / "v2/solid_ops.py")[-1]
     else:
         names.extend(["front", "front_checks", "route_target"])
-        for name in ("p9/client.py", "resident/session.py"):
+        for name in ("p9/client.py", "p9/build.ps1", "p9/Writer.cs", "p9/NxModel.cs",
+                     "p9/Plugin.cs", "p9/TestHost.cs", "resident/Bridge.cs", "resident/session.py",
+                     "channel.py", "doctor.py", "engineering.py", "recovery.py", "core_recovery.py"):
             runtime[name] = _snapshot(front.BASE / "v2" / name)[-1]
     for name in names:
         runtime[name] = _snapshot(HERE / (name + ".py"))[-1]

@@ -22,6 +22,9 @@ class Dispatch(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         self.root = self.install("NX 1872")
+        self.version = "1872.1500"
+        self.discovery = self.enterContext(patch.object(dispatch.compat_inventory, "_discover",
+                                                        side_effect=self.discover))
         self.output = self.base / "输出 01"
         self.raw = (HERE / "flange.json").read_bytes()
         item = json.loads(self.raw)
@@ -49,6 +52,12 @@ class Dispatch(unittest.TestCase):
         for binary in ("ugraf.exe", "run_journal.exe"):
             (root / "NXBIN" / binary).write_bytes(b"fixture only")
         return root
+
+    def discover(self, roots):
+        root, = roots
+        return [dict(root=str(root), product_version=self.version,
+                     executable=str(root / "NXBIN/ugraf.exe"),
+                     runner_present=(root / "NXBIN/run_journal.exe").is_file())]
 
     def routes(self):
         yield self.raw, "preview", dict(profile=self.writer.profile), self.front
@@ -125,6 +134,56 @@ class Dispatch(unittest.TestCase):
         (self.root / "NXBIN/run_journal.exe").write_bytes(b"changed file")
         self.reject(self.raw, "create", output=self.output, approval=token)
         self.select.assert_not_called()
+
+    def test_same_path_python_update_invalidates_all_routes(self):
+        binding = self.root / "NXBIN/python/NXOpen.pyd"
+        binding.parent.mkdir()
+        for raw, intent, kwargs, _ in self.routes():
+            binding.write_bytes(b"version1")
+            token = self.prepare(raw, intent, **kwargs)
+            self.discovery.assert_called_with([self.root])
+            binding.write_bytes(b"version2")
+            self.assertNotEqual(token, self.prepare(raw, intent, **kwargs))
+            self.reject(raw, intent, approval=token, **kwargs)
+
+    def test_selected_root_rescanned_on_approval(self):
+        with patch.object(dispatch.bridge_probe, "detect", return_value=(
+                {"root": str(self.root)}, None, None)):
+            draft = dispatch.dispatch(self.raw, "create", output=self.output)
+            self.assertEqual(draft["status"], "prepared")
+            self.version = "1872.1600"
+            reply = dispatch.dispatch(self.raw, "create", output=self.output,
+                                      approval=draft["fingerprint"])
+            self.assertEqual(reply["error"], "approval_mismatch")
+        self.assertEqual(self.discovery.call_count, 2)
+        self.discovery.assert_called_with([self.root])
+        self.no_execution()
+
+    def test_invalid_inventory_rejected_before_session(self):
+        row = dict(root=str(self.root), fingerprint="b"*64, runner_present=True)
+        for rows in ([], [row, row], [dict(row, root=str(self.base))],
+                     [dict(row, fingerprint="unknown")], [dict(row, fingerprint="B"*64)]):
+            with patch.object(dispatch.compat_inventory, "scan", return_value=rows):
+                self.reject(self.raw, "preview")
+                self.reject(self.raw, "create", output=self.output)
+        self.select.assert_not_called()
+
+    def test_bound_implementation_dependencies(self):
+        snapshot = dispatch._snapshot
+        for raw, intent, kwargs, _ in self.routes():
+            token = self.prepare(raw, intent, **kwargs)
+            shared = ["compat_inventory.py", "bridge_probe.py", "Discover-NX.ps1", "batch_plan.py"]
+            specific = (["Writer.cs", "NxModel.cs", "Plugin.cs", "Bridge.cs", "channel.py",
+                         "session.py", "front_checks.py", "client.py"] if intent == "preview"
+                        else ["build_journal.py", "measure_journal.py", "solid_ops.py", "batch_audit.py"])
+            for filename in shared + specific:
+                def changed(path, target=filename):
+                    return ("a"*64,) if path.name == target else snapshot(path)
+                with self.subTest(intent=intent, name=filename), patch.object(
+                        dispatch, "_snapshot", side_effect=changed):
+                    result = dispatch.dispatch(raw, intent, self.root, approval=token, **kwargs)
+                    self.assertEqual(result.get("error"), "approval_mismatch")
+                    self.no_execution()
 
     def test_session_identity_and_seq_bound(self):
         token = self.prepare(self.raw, "preview", profile=self.writer.profile)

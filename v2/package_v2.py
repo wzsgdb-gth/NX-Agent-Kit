@@ -121,6 +121,12 @@ V2_FILES = [
     "resident/lifecycle.py",
     "tests/test_lifecycle.py",
     "tests/test_front_suite.py",
+    "model.py",
+    "MODEL.md",
+    "dispatch_receipt.py",
+    "tests/test_model.py",
+    "tests/test_dispatch_receipt.py",
+    "tests/test_dispatch_suite.py",
     "bridge_inventory.py",
     "resident/build_key.py",
     "resident/candidates.py",
@@ -193,6 +199,11 @@ V2_FILES = [
     "workshop.py",
     "workshop_tools.py",
 ]
+DISPATCH_TESTS = (
+    "dispatch", "route_plan", "route_target", "front", "front_checks", "build",
+    "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
+    "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
+)
 FILES = tuple(
     sorted(
         [
@@ -205,6 +216,15 @@ FILES = tuple(
                 "audit_front", "audit_sessions", "test_shape_checks", "test_shape_probe",
                 "test_solid_probe", "test_front_readback", "test_audit_front", "test_audit_sessions",
             )),
+            *("tools/preview2/" + name for name in (
+                "PLAN.md", "flange.json", "flanges.json", "flange_inch.json",
+                "dispatch.py", "route_plan.py", "route_target.py", "front.py", "front_checks.py",
+                "batch.py", "batch_audit.py", "batch_plan.py", "build.py", "build_journal.py",
+                "measure_background.py", "measure_journal.py", "engine_views.py", "flange_spec.py",
+                "flange_steps.py", "hole_check.py", "plan.py", "plan_receipt.py", "prepare.py",
+                "cylinder_fixture.py",
+            )),
+            *("tools/preview2/test_" + name + ".py" for name in DISPATCH_TESTS),
             "tools/preview2/bridge_probe.py",
             "tools/preview2/test_stamped.py",
             "tools/preview2/compat_inventory.py",

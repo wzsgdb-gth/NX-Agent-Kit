@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 V2 = (HERE if (HERE / "v2").is_dir() else HERE.parents[1]) / "v2"
+HARNESS = HERE
 EXPECTED = {
     "restricted": "invalid",
     "normal": "rolled_back_preview",
@@ -83,13 +84,18 @@ def exercise(host, root, folder, mode, dispatch, compare_part):
                 env=dict(os.environ, USERPROFILE=str(folder)), stdout=subprocess.PIPE,
                 timeout=90, creationflags=subprocess.CREATE_NO_WINDOW)
         if dispatch:
-            args = [HERE / "dispatch.py", "preview", HERE / "flange.json", "--root", root]
+            model = dispatch == "model"
+            script = V2 / "model.py" if model else HERE / "dispatch.py"
+            args = [script, "preview", HERE / "flange.json", "--root", root]
             ready = json.loads(call(args).stdout)
-            if ready["status"] != "prepared" or ready["pid"] != host.pid:
+            if ready["status"] != "prepared" or (ready["plan"] if model else ready)["pid"] != host.pid:
                 raise RuntimeError("did not select the isolated grant")
-            result = call([*args, "--approve", ready["fingerprint"]])
+            result = call([*args, "--approve", ready["approval" if model else "fingerprint"]])
+            response = json.loads(result.stdout)
+            if model and response.get("status") == "rolled_back":
+                response = response["dispatch"]
             if mode == "normal" and result.returncode == 0:
-                print("measured", json.loads(result.stdout)["receipt"]["measured"])
+                print("measured", response["receipt"]["measured"])
         else:
             result = call([HERE / "front.py", "preview", HERE / "flange.json",
                            "--root", root, "--profile", profile, "--allow-preview"])
@@ -105,9 +111,10 @@ def exercise(host, root, folder, mode, dispatch, compare_part):
         raise RuntimeError("unexpected preview result: %r" % (actual,))
     if compare_part is not None:
         sys.path.insert(0, str(HERE))
+        sys.path.insert(1, str(HARNESS))
         import check_part
         report = check_part.check((HERE / "flange.json").read_bytes(), root, compare_part,
-                                  front=json.loads(result.stdout)["receipt"]["measured"])
+                                  front=response["receipt"]["measured"])
         if report["status"] != "verified" or not report["compared_front"]:
             raise RuntimeError("cross-engine comparison failed")
         print("verified holes", report["holes"])
@@ -152,14 +159,24 @@ def verify(root, mode, folder, dispatch=False, compare_part=None):
 
 
 def main():
+    global HERE, V2
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--mode", choices=EXPECTED, default="normal")
-    parser.add_argument("--dispatch", action="store_true", help="use the two-phase dispatcher")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--model-package", type=Path, help="trusted extracted V2 model package root")
+    group.add_argument("--dispatch", action="store_true", help="use the two-phase dispatcher")
     parser.add_argument("--compare-part", type=Path)
     args = parser.parse_args()
+    if args.model_package is not None:
+        root = args.model_package
+        if (not root.is_absolute() or root.drive.startswith(chr(92)) or root.resolve(strict=True) != root
+                or not (root / "v2/model.py").is_file() or args.mode == "restricted"):
+            parser.error("select a trusted local model package and a model dispatch mode")
+        HERE, V2 = root / "tools/preview2", root / "v2"
+        args.dispatch = "model"
     if args.compare_part and (not args.dispatch or args.mode != "normal" or not args.compare_part.is_absolute()):
-        parser.error("comparison requires --dispatch --mode normal and an absolute PRT path")
+        parser.error("comparison requires --dispatch or --model-package with --mode normal and an absolute PRT path")
     if os.name != "nt" or not args.root.is_absolute() or args.root.drive.startswith("\\\\"):
         parser.error("select an absolute local NX installation on Windows")
     root = args.root.resolve(strict=True)
