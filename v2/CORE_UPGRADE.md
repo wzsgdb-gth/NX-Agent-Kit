@@ -51,12 +51,15 @@ if ($LASTEXITCODE) { throw 'rollback' }
 
 ## V1 迁移前检查
 
-- 运行 core_contract.py 查看迁移表和 V2 的差异。使用下列命令比较实际的工具目录。支持顶层 JSON 数组，每项为 name/inputSchema 或 tool_id/input_schema。缺少输入定义时不能推断兼容。
-- 仅比较名称、顶层参数和必填字段，忽略描述和默认值，不能替代参数类型、单位、错误语义、授权和输出对照。禁止直接给相似名称的写入工具设置别名。
+- 完整包使用已安装 MCP SDK 的 Python 对照原生角色注册。核心包加 --adapters-only 仅检查两个规划入口和 nx_measure。两种模式均不连接 NX，不执行旧工具。
+- 输入 1 至 8 个 UTF-8 JSON 数组文件，每个最多 4 MiB、4096 项。支持纯名称数组或带 name/inputSchema、tool_id/input_schema 的记录。按输入顺序和文件 SHA-256 识别来源。多文件报告用 schema_conflicts 标出已知定义间的差异，missing_schema_in_any 指至少一处缺定义。优先确认实际使用的来源，禁止跨文件补全。
+- same_fields_only 仅表示顶层名称与必填集合一致。另看 structure.equal、changed_fields、default_changes 和 root_changed。比较嵌套结构，忽略描述等注释，不解析外部引用，无法证明语义等价。
+- next_step 给出每份清单的独立建议。缺定义先采集，缺同名入口保留旧工具，输入有变化先复核。结构相同仍需对照单位、结果、错误和授权。adapter 是独立入口，试算走 planners.py，测量只试已保存毫米件快照。所有报告均禁止自动切换。
 - 为实际在用的旧操作建立逐项样件。先验证只读工具，再在副本中验证写入、撤销和异常恢复。发现不一致时沿用原入口。不要复制许可值、客户端密钥或用户模型。
 - 现有桥和旧客户端未切换。发生结果不明的任务时按 [恢复说明](CORE_RECOVERY.md) 查询，禁止自动重写。完整上线条件见 [框架方案](CORE_PLAN.md)。
 
 ~~~powershell
 & $p -I -B core_contract.py
-& $p -I -B core_migration.py $catalog
+& $p -I -B core_migration.py $catalog $devCatalog $namesOnly
+& $p -I -S -B core_migration.py --adapters-only $catalog
 ~~~

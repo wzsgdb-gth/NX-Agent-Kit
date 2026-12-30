@@ -32,3 +32,64 @@ class CatalogDiff(TestCase):
                 migrate.compare(rows, self.contract)
         with self.assertRaises(ValueError):
             migrate.unique([("a",1),("a",2)])
+
+    def test_deep_differences(self):
+        old = {"properties": {"x": {"default": "secret"}, "y": {"items": {"type": "number"}}},
+               "required": ["x"]}
+        item = migrate.compare([dict(name="tool1", inputSchema=old)], self.contract)["tools"]["tool1"]
+        self.assertEqual(item["structure"]["changed_fields"], ["x", "y"])
+        self.assertEqual(item["structure"]["default_changes"], ["x"])
+        self.assertEqual(item["next_step"], "review_input_changes")
+        self.assertNotIn("secret", str(item))
+
+    def test_catalogs_remain_independent(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        import json
+        def catalog(rows):
+            path = Mock()
+            path.open.return_value = BytesIO(json.dumps(rows).encode())
+            return path
+        sources = [catalog([dict(name="tool1", inputSchema=spec)]) for spec in
+                   (self.schema, dict(self.schema, additionalProperties=False))]
+        result = migrate.audit(sources + [catalog(["tool1"])], self.contract)
+        self.assertEqual(result["unique_names"], 1)
+        self.assertEqual(result["schema_conflicts"], ["tool1"])
+        self.assertEqual(result["missing_schema_in_any"], ["tool1"])
+        self.assertEqual([r["tools"]["tool1"]["next_step"] for r in result["catalogs"]],
+                         ["verify_behavior", "review_input_changes", "capture_input_schema"])
+        self.assertEqual(len({r["sha256"] for r in result["catalogs"]}), 3)
+
+    def test_separate_adapters(self):
+        specs = migrate.adapters()
+        self.assertEqual(len(specs), 3)
+        for contract in (None, self.contract):
+            result = migrate.report(specs, contract, specs)
+            self.assertEqual(result["next_steps"], {"trial_compatible_planner": 2,
+                                                     "trial_saved_metric_snapshot": 1})
+            self.assertFalse(result["cutover_allowed"])
+            self.assertFalse(result["behavior_verified"])
+        unknown = migrate.report(migrate.parse(list(specs)), None, specs)
+        self.assertEqual(unknown["next_steps"], {"capture_input_schema": 3})
+
+    def test_reject_ambiguous_and_nonfinite(self):
+        for rows in (["tool1", {"name": "a"}], ["x", "x"], [{"name":"x", "input_schema":{}}]):
+            with self.assertRaises(ValueError):
+                migrate.compare(rows, self.contract)
+        self.contract["roles"]["second"] = self.contract["roles"]["role"]
+        with self.assertRaises(ValueError):
+            migrate.compare(["tool1"], self.contract)
+        for number in ("1e999", "NaN", "Infinity"):
+            with self.assertRaises(ValueError):
+                migrate.finite(number)
+
+    def test_boundaries(self):
+        from io import BytesIO
+        from unittest.mock import Mock
+        for data in (b" " * 4194305, b'[{"name":"x","name":"y"}]', b'[{"name":"x","v":NaN}]'):
+            path = Mock()
+            path.open.return_value = BytesIO(data)
+            with self.assertRaises(ValueError):
+                migrate.audit([path], None)
+        with self.assertRaises(ValueError):
+            migrate.audit([None] * 9, None)

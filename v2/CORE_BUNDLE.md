@@ -1,6 +1,14 @@
-# 07.30 标准库核心包
+# 07.31 标准库核心包
 
-核心包保留控制流程、版本管理、只读桥与预览桥的编译输入、NX 后台适配和实体测量。插件宿主、MCP 服务入口、V1 目录及客户端配置不随包分发。可选插件宿主由独立的 plugins.zip 分发，使用同级 nxak-plugins 安装库。使用 Windows 外部 Python 3.12，无需 pip 安装。实际建模仍需本机 NX 和对应许可，实时桥编译还需 .NET Framework 编译器。
+核心包保留控制流程、版本管理、只读桥与预览桥的编译输入、NX 后台适配和实体测量。插件宿主、原生 MCP 角色服务、V1 目录及客户端配置不随包分发。可选插件宿主由独立的 plugins.zip 分发，使用同级 nxak-plugins 安装库。使用 Windows 外部 Python 3.12，无需 pip 安装。实际建模仍需本机 NX 和对应许可，实时桥编译还需 .NET Framework 编译器。
+
+07.31 可在安装目录 v2 下用标准库核对三个独立适配入口。将 $catalog 换成旧工具 JSON 清单路径。仅有名称时需先采集参数定义。其他工具请用完整包检查。两项[规划计算](PLANNERS.md)可离线运行，[实体测量](MEASURE.md)另需 NX。
+
+~~~powershell
+python -I -S -B core_migration.py --adapters-only $catalog
+python -I -S -B planners.py call nx_roller_conveyor_plan
+python -I -S -B planners.py call nx_sorting_cycle_plan
+~~~
 
 07.30 支持[后台执行器选择](MACHINE_PLAN.md#后台执行器选择)，覆盖 NXBIN 和 UGII 两种布局。
 

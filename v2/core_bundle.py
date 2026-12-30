@@ -15,13 +15,14 @@ import package_v2 as pack
 import core_versions as versions
 
 # No inferred dependencies or directory scans. Keep SDK services, hot plugins,
-# migration probes, old checkout and client settings out of this edition.
+# legacy probes, old checkout and client settings out of this edition.
 FILES = tuple(sorted([
     "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "tools/preview1_1/Discover-NX.ps1",
     *("v2/" + name for name in """
         bundle_cli.py core_bundle.py core_check.py core_versions.py core_recovery.py package_v2.py
         CORE_BUNDLE.md CORE_RECOVERY.md MODEL.md MACHINE_PLAN.md BACKGROUND_READY.md
-        BRIDGE_CHECK.md FRONT_CHECK.md MEASURE.md
+        BRIDGE_CHECK.md FRONT_CHECK.md MEASURE.md PLANNERS.md
+        core_migration.py migration_schema.py planning.py planners.py
         agent_local.py agent_background.py agent_store.py preview_release.py preview_history.py model_review.py
         bridge_repair.py bridge_lock.py bridge_slots.py
         bridge_doctor.py bridge_cache.py bridge_registrations.py bridge_heartbeat.py
@@ -45,9 +46,10 @@ FILES = tuple(sorted([
         bridge_probe.py compat_inventory.py cylinder_fixture.py
     """.split()),
     *("tools/preview7/" + name for name in
-      ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py")),
+      ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py",
+       "roller.json", "sorting.json", "roller_adapter.py", "sorting_adapter.py")),
     *("v2/tests/test_" + name + ".py" for name in """
-        history_sources history_binding history_review
+        history_sources history_binding history_review core_migration migration_schema
         agent_local agent_background agent_store lifecycle preview_release preview_history model_review
         bridge_repair bridge_lock bridge_slots
         bridge_doctor bridge_cache bridge_registrations bridge_heartbeat
