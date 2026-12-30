@@ -1,5 +1,4 @@
 """Build, test and install the fixed standard-library edition of NXAK."""
-import argparse
 import io
 import json
 import os
@@ -11,6 +10,7 @@ import zipfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import bundle_cli
 import package_v2 as pack
 import core_versions as versions
 
@@ -19,7 +19,7 @@ import core_versions as versions
 FILES = tuple(sorted([
     "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "tools/preview1_1/Discover-NX.ps1",
     *("v2/" + name for name in """
-        core_bundle.py core_check.py core_versions.py core_recovery.py package_v2.py
+        bundle_cli.py core_bundle.py core_check.py core_versions.py core_recovery.py package_v2.py
         CORE_BUNDLE.md CORE_RECOVERY.md MODEL.md MACHINE_PLAN.md BACKGROUND_READY.md
         BRIDGE_CHECK.md FRONT_CHECK.md MEASURE.md
         agent_local.py agent_background.py agent_store.py
@@ -127,48 +127,7 @@ def activate(store, key, report):
 
 
 def main():
-    cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    commands = cli.add_subparsers(dest="action", required=True)
-    for action in ("build", "verify", "check", "install", "activate", "status", "rollback", "path"):
-        sub = commands.add_parser(action, allow_abbrev=False)
-        if action in ("build", "verify", "check", "install"):
-            sub.add_argument("zip", type=Path)
-        if action in ("check", "activate"):
-            sub.add_argument("--report", type=Path, required=True)
-        if action == "activate":
-            sub.add_argument("key")
-        if action in ("install", "activate", "status", "rollback", "path"):
-            sub.add_argument("--store", type=Path, required=True)
-    args = cli.parse_args()
-    try:
-        if hasattr(args, "store"):
-            if not args.store.is_absolute():
-                raise ValueError("expected an absolute local store")
-            args.store = args.store / "nxak-core"
-        if args.action == "build":
-            result = pack._build(args.zip.absolute(), pack.ROOT, FILES)
-        elif args.action == "verify":
-            result = pack._verify(args.zip.absolute(), FILES)
-        elif args.action == "check":
-            if os.path.lexists(args.report):
-                raise FileExistsError()
-            result = _run(checked(args.zip.absolute()))
-            with args.report.open("x", encoding="utf8") as stream:
-                json.dump(result, stream, indent=2)
-        elif args.action == "install":
-            result = install(args.store, args.zip.absolute())
-        elif args.action == "activate":
-            result = activate(args.store, args.key, args.report.absolute())
-        elif args.action == "path":
-            result = dict(directory=str(versions.active_root(args.store)))
-        elif args.action == "status":
-            result = versions.status(args.store)
-        else:
-            result = versions.rollback(args.store)
-    except (ValueError, KeyError, OSError, TypeError, AttributeError, RuntimeError,
-            zipfile.BadZipFile, subprocess.SubprocessError) as exc:
-        cli.exit(2, "Core operation refused: " + str(exc)[:850] + "\n")
-    print(json.dumps(result, sort_keys=True))
+    return bundle_cli.main(sys.modules[__name__], "nxak-core", __doc__)
 
 
 if __name__ == "__main__":

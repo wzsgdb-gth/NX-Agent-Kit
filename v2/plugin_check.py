@@ -1,0 +1,60 @@
+"""Isolated optional plugin acceptance. Run with the SDK interpreter and -I -B."""
+from contextlib import redirect_stderr, redirect_stdout
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import unittest
+
+
+HERE = Path(__file__).resolve().parent
+MODULES = ("test_plugin_suite", "test_plugins", "test_plugins_live")
+DEFAULT = "test_plugins_live.PluginsLive.test_default_denies_enabled_plugins"
+SWITCH = "test_plugins_live.PluginsLive.test_shared_connection_hot_switch"
+
+
+class Result(unittest.TestResult):
+    def __init__(self):
+        super().__init__()
+        self.passed = set()
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.passed.add(test.id())
+
+
+def check():
+    sys.path.insert(0, str(HERE))
+    loader = unittest.TestLoader()
+    suite = unittest.TestSuite()
+    for name in MODULES:
+        spec = importlib.util.spec_from_file_location(name, HERE / "tests" / (name + ".py"))
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        tests = loader.loadTestsFromModule(module)
+        if loader.errors or not tests.countTestCases():
+            raise ValueError()
+        suite.addTests(tests)
+    count = suite.countTestCases()
+    result = suite.run(Result())
+    if (not result.wasSuccessful() or result.skipped or result.expectedFailures
+            or result.testsRun != count or len(result.passed) != count
+            or not {DEFAULT, SWITCH} <= result.passed):
+        raise ValueError()
+    return dict(status="passed", total=count, skipped=0, default_denied=True, hot_switch=True)
+
+
+def main():
+    try:
+        with open(os.devnull, "w", encoding="utf8") as sink, redirect_stdout(sink), redirect_stderr(sink):
+            report = check()
+    except (Exception, SystemExit):
+        report = dict(status="failed")
+    print(json.dumps(report, separators=(",", ":")))
+    return 0 if report["status"] == "passed" else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

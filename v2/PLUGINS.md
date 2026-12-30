@@ -1,4 +1,50 @@
-# 07.10 在一个 V2 包中管理 Skill 与 MCP
+# 07.21 独立插件宿主
+
+可单独安装和撤下插件宿主。基础建模、前台桥和后台执行器均不随插件包分发。插件宿主使用与核心分开的版本选择和插件数据目录。无需 NX、V1 或完整包。管理命令可禁用第三方库。宿主服务和完整验收使用已按 requirements.txt 准备好的 Python 3.12 环境。
+
+## 安装与验收
+
+核对可信来源的独立插件包及同名 .zip.sha256 后解压到新的工具目录。在解压后的 v2 目录运行以下命令，替换本机路径。仅用可信发行物执行 check，它会启动临时测试宿主并执行随包样例。检查采用临时用户目录，核对默认拒绝、热切换、旧摘要失效和回退，报告须为新文件。
+
+~~~powershell
+$py = (Get-Command python).Source
+$zip = 'D:\Downloads\NXAK-07.21-plugins.zip'
+$report = Join-Path $HOME 'nxak-0721-plugins.json'
+$store = Join-Path $env:LOCALAPPDATA 'NXAK-Versions'
+$hostCli = (Resolve-Path .\plugin_bundle.py).Path
+& $py -I -B $hostCli check $zip --report $report
+if ($LASTEXITCODE) { throw 'Check optional MCP SDK and package' }
+$installed = & $py -I -S -B $hostCli install $zip --store $store | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Check installation directory' }
+$key = $installed.package_sha256
+& $py -I -S -B $hostCli activate $key --store $store --report $report
+if ($LASTEXITCODE) { throw 'Review the host and report' }
+$active = & $py -I -S -B $hostCli path --store $store | ConvertFrom-Json
+if ($LASTEXITCODE) { throw 'Check active version' }
+Set-Location -LiteralPath $active.directory
+~~~
+
+安装文件位于 $store 下的 nxak-plugins。核心包使用同级 nxak-core。第二次安装同一版本会拒绝覆盖。单独构建可用 plugin_bundle.py build 加新 ZIP 路径。完整包的 core_gate.py 会另外验收相同插件子集并记录 standalone_plugins。
+
+## 固定服务入口与撤下
+
+按下文首次试用初始化单独的数据目录 $root。让客户端用固定可信工具路径 $hostCli 启动服务，传入实际的绝对路径。插件数据目录和安装库互不包含。以下参数只开放两个已审核的样例，省略 --skill 和 --allow 默认不开放任何插件。
+
+~~~powershell
+& $py -I -B $hostCli serve --store $store --root $root --skill flange-review --allow volume/cylinder_volume
+~~~
+
+每次新连接都核对当前已验收版本及文件。宿主本身升级或回退后需重新连接，插件内容可以在同一连接内更新。先关闭旧连接再切换。回退仅在有上一版时使用。撤下需提供当前插件宿主包的完整摘要，归档选择记录，保留版本文件和插件数据。已启动进程、直接指向 plugins.py 的命令和客户端配置不受此次撤下影响。恢复时重新执行 activate 并重新连接。下列命令按需单独运行。
+
+~~~powershell
+& $py -I -S -B $hostCli status --store $store
+# & $py -I -S -B $hostCli rollback --store $store
+# & $py -I -S -B $hostCli detach $key --store $store
+~~~
+
+安装库和报告应由本机用户独占。摘要只核对文件一致性，不能认证来源。独立进程仍具有当前用户权限，不提供操作系统级沙箱。未审核的 MCP 程序不要启用。
+
+## 管理 Skill 与 MCP
 
 本地试用。管理命令仅需 Python 3.12 标准库。只有 serve 需要安装 v2/requirements.txt 的环境。插件默认关闭，建模命令 model.py 不读取插件库。插件升级不会切换 NX 版本、加载实时桥或授予建模权限。
 

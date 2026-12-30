@@ -47,6 +47,10 @@ V2_FILES = [
     "PLUGIN_SDK.md",
     "PLUGINS.md",
     "plugins.py",
+    "bundle_cli.py",
+    "plugin_bundle.py",
+    "plugin_check.py",
+    "tests/test_plugin_bundle.py",
     "tests/test_plugin_suite.py",
     "tests/test_plugins.py",
     "tests/test_plugins_live.py",
@@ -282,20 +286,23 @@ DISPATCH_TESTS = (
     "batch", "batch_audit", "batch_control", "batch_plan", "measure_background", "reopen",
     "engine_views", "flange_steps", "hole_check", "plan", "plan_cli", "prepare",
 )
+HOT_FILES = (
+    *("tools/hot-plugins/" + name for name in (
+        "registry_admin.py", "snapshot_store.py", "suite_host.py",
+        "skill_store.py", "skill_format.py", "skill_admin.py", "skill_host.py",
+        "mcp_store.py", "mcp_format.py", "mcp_admin.py", "mcp_host.py", "mcp_worker.py",
+        "SKILLS.md", "MCP.md", "sample-flange/skill.json", "sample-flange/SKILL.md",
+        "sample-volume/plugin.json", "sample-volume/server.py",
+    )),
+    *("tools/hot-plugins/test_" + name + ".py" for name in PLUGIN_TESTS),
+)
 FILES = tuple(
     sorted(
         [
             "LICENSE",
             "LICENSE-GPL-3.0",
             "THIRD_PARTY_NOTICES.md",
-            *("tools/hot-plugins/" + name for name in (
-                "registry_admin.py", "snapshot_store.py", "suite_host.py",
-                "skill_store.py", "skill_format.py", "skill_admin.py", "skill_host.py",
-                "mcp_store.py", "mcp_format.py", "mcp_admin.py", "mcp_host.py", "mcp_worker.py",
-                "SKILLS.md", "MCP.md", "sample-flange/skill.json", "sample-flange/SKILL.md",
-                "sample-volume/plugin.json", "sample-volume/server.py",
-            )),
-            *("tools/hot-plugins/test_" + name + ".py" for name in PLUGIN_TESTS),
+            *HOT_FILES,
             "tools/preview1_1/Discover-NX.ps1",
             "tools/preview7/measure.json",
             "tools/preview7/solid_values.py",

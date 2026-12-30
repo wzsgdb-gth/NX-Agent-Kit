@@ -14,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 import core_bundle
+import plugin_bundle
 import package_v2 as pack
 import provenance
 
@@ -91,6 +92,7 @@ def check(path):
                     stream.write(archive.read(name))
         # Run the smaller edition with no SDK or optional services physically present.
         core = core_bundle.check_sources(code.parent)
+        plugins = plugin_bundle.check_sources(code.parent)
         sources = provenance.audit_sources(code.parent)
         if sources["legacy_import_hints"]:
             raise ValueError("unexpected legacy imports")
@@ -115,6 +117,7 @@ def check(path):
         return {
             "schema": 1, "package_sha256": info["sha256"], "offline_passed": True,
             "production_ready": False, "v1_cutover": False, "nx_actions_executed": False,
+            "standalone_plugins": plugins,
             "suite": summary, "handshakes": probe["services"], "standalone_core": core,
             "legacy_import_hints": 0, "source_counts": sources["v2_files"],
             "dynamic_sites_for_review": len(sources["dynamic_and_process_calls"]),
