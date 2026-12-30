@@ -89,7 +89,7 @@ namespace Nxak.P9 {
                 return "{\"connected\":true,\"work_part\":true,\"body_count\":" + model.Count +
                     ",\"feature_count\":" + model.Features + "}";
             return "{\"connected\":true,\"work_part\":true,\"session_pid\":" + pid +
-                ",\"work_part_tag\":\"" + model.Tag + "\",\"writer\":\"p9-v1\",\"seq\":" + sequence +
+                ",\"work_part_tag\":\"" + model.Tag + "\",\"writer\":\"p9-v2\",\"seq\":" + sequence +
                 ",\"locked\":" + Flag(locked) + ",\"remaining\":" + (150-attempts) +
                 ",\"bodies\":" + model.Count + ",\"undo\":" + Flag(!locked && previous != null && model.CanUndo) + "}";
         }
@@ -100,21 +100,32 @@ namespace Nxak.P9 {
             if (!model.Selected) { locked=true; return; }
             CheckFolder();
             string name = Path.Combine(folder, sequence.ToString(CultureInfo.InvariantCulture));
-            string source = name + ".ready";
+            string source = name + ".reserved";
             if (!File.Exists(source)) return;
-            File.Move(source, name + ".claimed");
+            // The publication pointer stays in place. Claim exactly once before
+            // any model operation, including when a receipt cannot be written.
+            using (var claim = new FileStream(name + ".claimed",FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                claim.Flush(true);
             string id = "invalid", result = "{\"state\":\"invalid\"}";
             try {
-                var file = new FileInfo(name + ".claimed");
+                var pointer = new FileInfo(source);
+                if (pointer.Length != 32 || (pointer.Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw new FormatException();
+                string key = File.ReadAllText(source, Encoding.ASCII);
+                if (!Regex.IsMatch(key, @"\A[a-f0-9]{32}\z")) throw new FormatException();
+                var index = new FileInfo(Path.Combine(folder,key+".index"));
+                if (index.Length > 3 || (index.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                    File.ReadAllText(index.FullName, Encoding.ASCII) != sequence.ToString(CultureInfo.InvariantCulture))
+                    throw new FormatException();
+                var file = new FileInfo(Path.Combine(folder,key+".payload"));
                 if (file.Length > 2048 || (file.Attributes & FileAttributes.ReparsePoint) != 0) throw new FormatException();
                 string[] lines = File.ReadAllLines(file.FullName, Encoding.ASCII);
                 if (lines.Length < 1 || lines.Length > 13) throw new FormatException();
                 string[] h = lines[0].Split(' ');
-                if (h.Length != 7 || !Regex.IsMatch(h[0], @"\A[a-f0-9]{32}\z")) throw new FormatException();
+                if (h.Length != 7 || h[0] != key) throw new FormatException();
                 id = h[0];
                 if (h[1]!=Profile || h[2]!=pid.ToString() || h[3]!=model.Tag || h[4]!=sequence.ToString()
                     || !used.Add(id)) throw new FormatException();
-                if (File.ReadAllText(name+".reserved")!=id) throw new FormatException();
                 double age = (DateTime.UtcNow - new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds
                     - Int64.Parse(h[5], CultureInfo.InvariantCulture);
                 if (age < -1 || age > 15) result = "{\"state\":\"expired\"}";

@@ -1,6 +1,8 @@
 import asyncio
 import json
-import os
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -21,7 +23,7 @@ class WriterTests(TestCase):
         self.folder.mkdir(parents=True)
         self.w = Writer(self.home, self.profile)
         self.status = dict(connected=True, work_part=True, session_pid=101, seq=0,
-                           work_part_tag="99", writer="p9-v1", locked=False,
+                           work_part_tag="99", writer="p9-v2", locked=False,
                            remaining=150, bodies=0, undo=False)
         self.ask = self.enterContext(patch.object(self.w.live, "ask", return_value={"result": self.status}))
         self.key = "d" * 32
@@ -59,7 +61,7 @@ class WriterTests(TestCase):
 
     def test_no_wrong_session_or_sequence(self):
         for prop, value in (("seq", 1), ("locked", True), ("remaining", 0), ("bodies", 32),
-                            ("work_part", False), ("writer", None)):
+                            ("work_part", False), ("writer", None), ("writer", "p9-v1")):
             with patch.dict(self.status, {prop:value}), self.assertRaises(ValueError):
                 self.w.submit(self.key, 0, "keep", [BOX])
         with self.assertRaises(ValueError):
@@ -83,10 +85,65 @@ class WriterTests(TestCase):
     @skipUnless(sys.platform=="win32","Windows exclusive publication")
     def test_claim_race_and_id_reuse(self):
         self.w.submit(self.key, 0, "keep", [BOX])
-        (self.folder/"0.ready").rename(self.folder/"0.claimed")
+        (self.folder/"0.claimed").touch()
         with self.assertRaises(FileExistsError):
             self.w.submit("e"*32, 0, "keep", [BOX])
+        with self.assertRaises(ValueError):
+            self.w.receipt("e"*32, True)
+        self.assertFalse(list(self.folder.glob("*.stop")))
         self.status["seq"]=1
         with self.assertRaises(FileExistsError):
             self.w.submit(self.key, 1, "keep", [BOX])
-        self.assertFalse(list(self.folder.glob("*.ready")))
+        self.assertEqual(self.w.recover(0)["id"], self.key)
+
+    @skipUnless(sys.platform=="win32","Windows exclusive publication")
+    def test_concurrent_publishers(self):
+        gate = Barrier(4)
+
+        def publish(key):
+            gate.wait(timeout=10)
+            try:
+                return self.w.submit(key, 0, "keep", [BOX])["id"]
+            except FileExistsError:
+                return None
+
+        with ThreadPoolExecutor(4) as pool:
+            winners = list(filter(None, pool.map(publish, [c*32 for c in "abcd"])))
+        self.assertEqual(winners, [self.w.recover(0)["id"]])
+        self.assertTrue((self.folder/(winners[0]+".payload")).read_text().startswith(winners[0]+" "))
+
+    @skipUnless(sys.platform=="win32","Windows exclusive publication")
+    def test_client_exits_at_publication(self):
+        code = """
+import json, os, sys
+from pathlib import Path
+from unittest.mock import patch
+from p9.client import Writer
+home,profile,key,state,phase = sys.argv[1:]
+rename = Path.rename
+def interrupt(src,dst):
+    if phase == 'after':
+        rename(src,dst)
+    os._exit(73)
+with patch.object(Path,'home',return_value=Path(home)), patch.object(Path,'rename',interrupt):
+    writer = Writer(Path(home),profile)
+    writer.status = lambda:json.loads(state)
+    writer.submit(key,0,'preview',[dict(shape='shaft')])
+"""
+        for phase, key in [("before", self.key), ("after", "e"*32)]:
+            proc = subprocess.run(
+                [sys.executable, "-B", "-c", code, str(self.home), self.profile,
+                 key, json.dumps(self.status), phase],
+                cwd=Path(__file__).resolve().parents[1], timeout=15,
+            )
+            self.assertEqual(proc.returncode, 73)
+            if phase == "before":
+                self.assertFalse((self.folder/"0.reserved").exists())
+                with self.assertRaises(FileExistsError):
+                    self.w.submit(key, 0, "keep", [BOX])
+        self.assertEqual(self.w.recover(0)["id"], "e"*32)
+        self.assertEqual(self.w.recover(0)["state"], "unconfirmed")
+        with self.assertRaises(FileExistsError):
+            self.w.submit("a"*32, 0, "keep", [BOX])
+        with self.assertRaises(ValueError):
+            self.w.receipt(self.key)

@@ -53,8 +53,8 @@ class Writer:
 
     def status(self):
         r = self.live.ask("nx_status").get("result", {})
-        if not r.get("work_part") or r.get("writer") != "p9-v1":
-            raise ValueError("Select the approved P9 test part and writer")
+        if not r.get("work_part") or r.get("writer") != "p9-v2":
+            raise ValueError("Select the approved P9 test part and matching p9-v2 writer")
         return r
 
     def submit(self, key, seq, mode, steps):
@@ -75,17 +75,22 @@ class Writer:
         # Reserve this ID before publication. Ambiguous publication burns the ID.
         with (self.folder / (key + ".index")).open("x", encoding="ascii") as f:
             f.write(str(seq))
-        # Claimed requests are renamed away. Keep a permanent sequence reservation
-        # so a second producer cannot publish into that gap.
-        with (self.folder / f"{seq}.reserved").open("x", encoding="ascii") as f:
-            f.write(key)
-        tmp = self.folder / (key + ".tmp")
-        with tmp.open("xb") as f:
+            f.flush()
+            os.fsync(f.fileno())
+        # Only the final, non-overwriting Windows rename publishes a sequence.
+        # Private staging files may survive a crash but never occupy the queue.
+        with (self.folder / (key + ".payload")).open("xb") as f:
             f.write(payload)
             f.flush()
             os.fsync(f.fileno())
-        # On Windows rename cannot overwrite an existing request.
-        tmp.rename(self.folder / f"{seq}.ready")
+        tmp = self.folder / (key + ".tmp")
+        with tmp.open("xb") as f:
+            f.write(key.encode("ascii"))
+            f.flush()
+            os.fsync(f.fileno())
+        # Keep this pointer even after the reader claims the request. A delayed
+        # producer with a stale status must lose even if execution has finished.
+        tmp.rename(self.folder / f"{seq}.reserved")
         return {"id": key, "seq": seq, "state": "submitted"}
 
     def recover(self, seq):
@@ -105,6 +110,9 @@ class Writer:
         seq = (self.folder / (key + ".index")).read_text(encoding="ascii")
         if not re.fullmatch("[0-9]{1,3}", seq):
             raise ValueError("Invalid sequence")
+        reservation = self.folder / (seq + ".reserved")
+        if reservation.exists() and request_id(reservation.read_text(encoding="ascii")) != key:
+            raise ValueError("Another request owns this sequence. Check the winning receipt.")
         output = self.folder / (seq + ".json")
         if not output.is_file():
             if stop:
