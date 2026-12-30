@@ -1,0 +1,213 @@
+"""Offline coverage of local agent routing, repair, passive checks and explicit heartbeats."""
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import adapt_local
+import agent_local
+import agent_store
+import bridge_doctor
+import bridge_registrations
+import bridge_repair
+
+
+class LocalAgent(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("subprocess.Popen", side_effect=AssertionError("no processes")))
+        self.enterContext(patch("socket.create_connection", side_effect=AssertionError("no sockets")))
+        self.root = Path.cwd() / "NX"
+        self.roots = [self.root]
+        self.store = Path.cwd() / "cache"
+        self.slot = self.store / "slot"
+        self.dll = str(self.slot / "bridge.dll")
+        self.row = dict(root=str(self.root), version="1872", fingerprint="a"*64, runner_present=True)
+        self.process = dict(pid=42, started="638000000000000000")
+        self.binding = "b"*64
+        self.sha = "c"*64
+        self.key = "d"*64
+        self.profile = "res" + "e"*24
+        self.cache = self.enterContext(patch.object(agent_store, "resolve", return_value=self.store))
+        self.locate = self.enterContext(patch.object(agent_local, "_locate", return_value=self.slot))
+        self.resolve = self.enterContext(patch.object(adapt_local, "resolve", side_effect=self.select))
+        self.adapt = self.enterContext(patch.object(adapt_local, "run", autospec=True))
+        self.reg = self.enterContext(patch.object(bridge_registrations, "snapshot", return_value=()))
+        self.repair = self.enterContext(patch.object(bridge_repair, "repair", side_effect=self.rebuild))
+        self.doctor = self.enterContext(patch.object(bridge_doctor, "diagnose", autospec=True, side_effect=self.inspect))
+
+    def select(self, channel, roots, **options):
+        self.assertEqual(roots, self.roots)
+        background = channel == "background"
+        return dict(adapt_local.FLAGS, status="selected", binding=self.binding, channel=channel,
+                    process=None if background else self.process, installation=self.row,
+                    build_key=None if background else self.key), [self.row]
+
+    def rebuild(self, channel, roots, store, binding, sha256=None, **options):
+        self.assertEqual((roots, store, binding), (self.roots, self.store, self.binding))
+        artifact = dict(created=channel == "readonly", build_key=self.key, dll=self.dll,
+                        dll_sha256=self.sha, build_id="f"*32 if channel == "readonly" else None)
+        return dict(bridge_repair.FLAGS, status="prepared", channel=channel, binding=binding,
+                    process=self.process, original_store=str(store), store=str(self.slot),
+                    artifact=artifact, next_action="diagnose_before_loading")
+
+    def inspect(self, channel, roots, store, binding, sha256, *, heartbeat=False, **options):
+        self.assertEqual((roots, binding, sha256), (self.roots, self.binding, self.sha))
+        self.assertEqual(store, self.slot)
+        result = dict(bridge_doctor.FLAGS, channel=channel, binding=binding, process=self.process,
+                      heartbeat_attempted=heartbeat, build_verified=heartbeat, dll_sha256=sha256)
+        if heartbeat:
+            return dict(result, status=channel + "_verified", next_action="review_request_separately")
+        return dict(result, status="no_registration", dll=self.dll,
+                    next_action="confirm_idle_session_before_manual_load")
+
+    def foreground(self, channel, **options):
+        return agent_local.run(channel, self.roots, store=self.store, pid=42,
+                               fingerprint=self.row["fingerprint"], **options)
+
+    def test_prepare_then_passively_check_effective_slot(self):
+        for channel in ("readonly", "preview"):
+            with self.subTest(channel=channel):
+                report = self.foreground(channel)
+                self.assertEqual(report["status"], "prepared")
+                self.assertEqual(report["store"], str(self.slot))
+                self.assertEqual(report["artifact"]["dll"], self.dll)
+                self.assertIs(report["artifact"]["created"], channel == "readonly")
+                self.assertIs(self.doctor.call_args.kwargs.get("heartbeat", False), False)
+                self.assertEqual(self.doctor.call_args.kwargs["expected_profiles"], ())
+                self.cache.assert_called_with(self.store, [self.row], create=True)
+                self.reg.assert_called_with(self.root, 42)
+        self.assertEqual(self.repair.call_count, 2)
+        self.assertEqual(self.doctor.call_count, 2)
+        self.adapt.assert_not_called()
+
+    def test_existing_grant_never_returns_dll(self):
+        self.reg.return_value = (self.profile,)
+        for channel in ("readonly", "preview"):
+            report = self.foreground(channel)
+            self.assertEqual(report["status"], "registered")
+            self.assertNotIn('"dll"', json.dumps(report))
+            self.assertNotIn(self.profile, json.dumps(report))
+        self.repair.assert_not_called()
+        self.adapt.assert_not_called()
+        self.doctor.assert_not_called()
+
+    def test_pinned_heartbeat_only(self):
+        self.reg.return_value = (self.profile,)
+        for channel in ("readonly", "preview"):
+            report = self.foreground(channel, heartbeat=True, binding=self.binding, sha256=self.sha)
+            self.assertEqual(report["status"], channel + "_verified")
+            self.assertIs(self.doctor.call_args.kwargs["heartbeat"], True)
+            self.assertEqual(self.doctor.call_args.kwargs["expected_profiles"], (self.profile,))
+            self.cache.assert_called_with(self.store, [self.row], create=False)
+            self.assertEqual(self.locate.call_args.args[1:], (self.store, self.sha))
+            self.assertNotIn('"dll"', json.dumps(report))
+            self.assertNotIn(self.profile, json.dumps(report))
+        self.assertEqual(self.doctor.call_count, 2)
+        self.repair.assert_not_called()
+        self.adapt.assert_not_called()
+
+    def test_heartbeat_missing_pins(self):
+        self.reg.return_value = (self.profile,)
+        for options in ({}, dict(binding=self.binding), dict(sha256=self.sha)):
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                self.foreground("readonly", heartbeat=True, **options)
+        self.repair.assert_not_called()
+        self.doctor.assert_not_called()
+        self.adapt.assert_not_called()
+
+    def test_failed_passive_check_and_failed_heartbeat(self):
+        self.doctor.side_effect = None
+        self.doctor.return_value = dict(bridge_doctor.FLAGS, status="unverified",
+                                        build_verified=False, next_action="rescan")
+        with self.assertRaises(ValueError):
+            self.foreground("preview")
+        self.repair.assert_called_once()
+        self.reg.return_value = (self.profile,)
+        with self.assertRaises(ValueError):
+            self.foreground("preview", heartbeat=True, binding=self.binding, sha256=self.sha)
+        self.repair.assert_called_once()
+        self.adapt.assert_not_called()
+
+    def test_heartbeat_rejects_missing_or_ambiguous_grant_and_stale_target(self):
+        for profiles, binding in (((), self.binding), ((self.profile, "res" + "f"*24), self.binding),
+                                  ((self.profile,), "0"*64)):
+            self.reg.return_value = profiles
+            with self.subTest(profiles=profiles), self.assertRaises(ValueError):
+                self.foreground("readonly", heartbeat=True, binding=binding, sha256=self.sha)
+        self.cache.assert_not_called()
+        self.doctor.assert_not_called()
+        self.repair.assert_not_called()
+
+    def test_unrequested_heartbeat_pins(self):
+        for pins in (dict(binding=self.binding), dict(sha256=self.sha)):
+            with self.subTest(pins=pins), self.assertRaises(ValueError):
+                self.foreground("preview", **pins)
+        self.repair.assert_not_called()
+        self.doctor.assert_not_called()
+
+    def test_registration_drift(self):
+        self.reg.side_effect = [(self.profile,), ()]
+        with self.assertRaises(ValueError):
+            self.foreground("preview")
+        self.repair.assert_not_called()
+        self.doctor.assert_not_called()
+        self.adapt.assert_not_called()
+
+    def test_repair_failure_does_not_fall_back(self):
+        self.repair.side_effect = ValueError("broken cache")
+        with self.assertRaises(ValueError):
+            self.foreground("readonly")
+        self.repair.assert_called_once()
+        self.doctor.assert_not_called()
+        self.adapt.assert_not_called()
+
+    def test_mixed_options(self):
+        plan = dict(source=Path.cwd() / "plan.json", output=Path.cwd() / "result")
+        for channel, options in (("readonly", dict(store=self.store, **plan)),
+                                 ("preview", dict(store=self.store, source=plan["source"])),
+                                 ("background", dict(store=self.store, **plan)),
+                                 ("background", dict(heartbeat=True, binding=self.binding,
+                                                     sha256=self.sha, **plan))):
+            with self.subTest(channel=channel, options=options), self.assertRaises(ValueError):
+                agent_local.run(channel, self.roots, **options)
+        self.repair.assert_not_called()
+        self.doctor.assert_not_called()
+        self.adapt.assert_not_called()
+
+
+class PinnedLookup(unittest.TestCase):
+    def test_only_inspect_matching_slots(self):
+        from tempfile import TemporaryDirectory
+        from bridge_slots import locations, seal
+
+        base = Path(self.enterContext(TemporaryDirectory())).resolve()
+        route = dict(channel="readonly", build_key="a"*64, installation=dict(fingerprint="b"*64))
+        partial, wrong, valid, *_ = locations(base, route)
+        for folder in (partial, wrong, valid):
+            folder.mkdir()
+        seal(wrong, route, "c"*64)
+        seal(valid, route, "d"*64)
+        with patch.object(agent_local.bridge_cache, "inspect") as inspect:
+            self.assertEqual(agent_local._locate(route, base, "d"*64), valid)
+            inspect.assert_called_once_with(route, valid, "d"*64)
+            inspect.side_effect = ValueError()
+            with self.assertRaises(ValueError):
+                agent_local._locate(route, base, "d"*64)
+            inspect.assert_called_with(route, base, "d"*64)
+        self.assertFalse(list(partial.iterdir()))
+
+    def test_cli_no_approval_parameter(self):
+        import contextlib
+        import io
+        for args in (["background", "--source", "a", "--output", "b", "--approve", "c"],
+                     ["preview", "--source", "a"], ["readonly", "--load"]):
+            with patch.object(sys, "argv", ["agent_local.py", *args]), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(SystemExit) as failed:
+                    agent_local.main()
+                self.assertEqual(failed.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

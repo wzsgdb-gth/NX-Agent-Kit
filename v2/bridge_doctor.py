@@ -17,7 +17,8 @@ FLAGS = dict(protocol="nxak.bridge-doctor/1", execution_authorized=False, automa
              nx_started=False, license_checked=False, write_requested=False, release_requested=False)
 
 
-def diagnose(channel, roots, store, binding, sha256, *, pid=None, fingerprint=None, heartbeat=False):
+def diagnose(channel, roots, store, binding, sha256, *, pid=None, fingerprint=None, heartbeat=False,
+             expected_profiles=None):
     stage = "rescan_installation_and_session"
     attempted = False
     try:
@@ -35,7 +36,7 @@ def diagnose(channel, roots, store, binding, sha256, *, pid=None, fingerprint=No
         candidate = bridge_cache.inspect(route, store, sha256)
         stage = "inspect_registrations_do_not_reload"
         profiles = bridge_registrations.snapshot(root, selected)
-        if len(profiles) > 1:
+        if len(profiles) > 1 or (expected_profiles is not None and profiles != expected_profiles):
             raise ValueError()
         verified = False
         if not profiles:

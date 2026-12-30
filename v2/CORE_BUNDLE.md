@@ -1,4 +1,4 @@
-# 07.19 标准库核心包
+# 07.20 标准库核心包
 
 核心包保留控制流程、版本管理、只读桥与预览桥的编译输入、NX 后台适配和实体测量。插件宿主、MCP 服务入口、V1 目录及客户端配置不随包分发。使用 Windows 外部 Python 3.12，无需 pip 安装。实际建模仍需本机 NX 和对应许可，实时桥编译还需 .NET Framework 编译器。
 
@@ -14,6 +14,7 @@ python -I -S -B machine_plan.py
 
 第一条执行隔离自检，阻止外部进程和网络访问，NX 调用由测试替身代替。第二条仅校验计划。第三条使用 Windows PowerShell 检查本机安装。自检通过不能证明许可证、现场会话或实际建模可用。
 
+- [一条命令准备前台桥或后台任务](MACHINE_PLAN.md#一条命令准备任务)
 - [建模与任务查询](MODEL.md) 和 [后台验收](BACKGROUND_READY.md)
 - [按进程或安装指纹匹配只读桥、预览桥和后台执行器](MACHINE_PLAN.md) 和 [只读桥核对](BRIDGE_CHECK.md)
 - [已保存零件测量](MEASURE.md) 仅使用 read 命令，serve 需完整版与 MCP 依赖。

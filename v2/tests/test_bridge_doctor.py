@@ -35,6 +35,14 @@ class Doctor(TestCase):
             self.assertNotIn("dll", report)
         return report
 
+    def test_changed_grant_before_heartbeat(self):
+        self.reg.return_value = (self.profile,)
+        report = app.diagnose("readonly", [], self.store, "a"*64, "d"*64, heartbeat=True,
+                              expected_profiles=("res" + "b"*24,))
+        self.assertEqual(report["status"], "unverified")
+        self.assertFalse(report["heartbeat_attempted"])
+        self.check.assert_not_called()
+
     def test_passive(self):
         self.assertEqual(self.diagnose()["dll"], "test.dll")
         self.assertEqual(self.diagnose(live=True)["status"], "no_registration")

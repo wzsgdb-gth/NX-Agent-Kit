@@ -1,6 +1,51 @@
-# 07.19 本机 Agent 适配前台预览与后台建模
+# 07.20 本机 Agent 适配前台预览与后台建模
 
 在 Windows 解压包的 v2 目录运行，使用外部 Python 3.12。命令只需标准库。报告含本机路径，保留在本机。只信任已核对来源的发行物、本地 NX 安装、编译器和操作者独占的缓存。
+
+## 一条命令准备任务
+
+本机 Agent 只需选择通道。前台要求已有运行中的 NX，后台独立选择有执行器的安装。多会话加 --pid，多安装可用 --root 限定或用 --fingerprint 指定之前核对的安装指纹。任务含路径和参数，报告仅保存在本机。
+
+### 前台
+
+在可信包的 v2 目录运行。预览时把 readonly 改成 preview。
+
+~~~powershell
+$channel = 'readonly'
+$ready = python -I -S -B agent_local.py $channel | ConvertFrom-Json
+if ($LASTEXITCODE -or $ready.status -ne 'prepared') { throw $ready.next_action }
+$ready.installation
+$ready.process
+$ready.artifact
+~~~
+
+首次在 %LOCALAPPDATA% 下创建 NXAK-Local，也可用 --store 指定专用缓存根，父目录须已存在。自动核对安装、进程和登记，检查完成标记，复用或新建独立候选，再做被动诊断。编译中断或缓存损坏会保留原件，下次运行在其他位置恢复。使用独立候选时，store 是本次实际目录，original_store 是统一入口的缓存根。
+
+- prepared 表示本次没有目标登记，候选已通过文件核对。仅在确认空闲、干净的测试会话后用 Ctrl+U 加载 artifact.dll，并在 NX 中确认授权。保留本次 $ready，加载后不要覆盖它。
+- registered 表示发现已有登记，可能来自其他通道。本次未编译、未连桥，也不返回 DLL。不要再次加载，使用先前保留的准备结果检查目标。
+- rejected 或非零退出时检查 next_action。禁止自动切换通道、重载或重放任务。
+
+若确认已授权，用原始准备结果发起双心跳。使用自定义 --store 时沿用原缓存根。多会话等限定参数也须沿用。
+
+~~~powershell
+python -I -S -B agent_local.py $channel --store $ready.original_store --heartbeat --binding $ready.binding --sha256 $ready.artifact.dll_sha256
+~~~
+
+心跳模式不创建缓存或编译。仅在登记唯一、两次状态一致且构建匹配时返回 readonly_verified 或 preview_verified。这个过程不授予写入权限，也不释放桥。其他细节见下方实时桥诊断。
+
+### 后台
+
+~~~powershell
+$out = Join-Path $HOME ('nxak-' + [guid]::NewGuid().ToString('N'))
+$job = python -I -S -B agent_local.py background --source ..\tools\preview2\mixed.json --output $out | ConvertFrom-Json
+if ($LASTEXITCODE -or $job.status -ne 'prepared') { throw $job.next_action }
+$job.artifact.plan | ConvertTo-Json -Depth 10
+$job.estimates_mm3
+~~~
+
+输出目录必须尚不存在。入口复核源文件、目标安装、请求、输出和审批摘要，estimates_mm3 是按计划顺序排列的理论体积。不会启动 NX、创建零件或登记审批。核对后如需执行，按 [MODEL.md](MODEL.md) 另行提交同一源文件、安装、输出目录与 artifact.approval。该命令不接受 --approve。
+
+以下分步入口保留，便于逐项排查环境。
 
 ## 按任务自动匹配安装
 
