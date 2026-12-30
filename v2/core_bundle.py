@@ -29,7 +29,7 @@ FILES = tuple(sorted([
         adapt_local.py background_route.py session_route.py readonly_ready.py
         model.py dispatch_receipt.py machine_plan.py background_binding.py
         history_sources.py history_binding.py history_review.py
-        background_ready.py background_progress.py measure.py solid_capture.py solid_compare.py
+        background_ready.py background_progress.py measure.py part_inspect.py solid_capture.py solid_compare.py
         solid_journal.py nx_process.py solid_ops.py local_check.py binding_repair.py
         preview_build.py preview_ready.py bridge_check.py bridge_inventory.py
         recovery.py channel.py doctor.py engineering.py
@@ -56,7 +56,7 @@ FILES = tuple(sorted([
         adapt_local background_route session_route readonly_ready
         core_flow core_versions model model_shaft background_binding background_ready
         background_progress dispatch_receipt machine_plan machine_evidence preview_ready
-        preview_build part_measure nx_process solid_capture solid_compare
+        preview_build part_measure part_inspect nx_process solid_capture solid_compare
     """.split()),
 ]))
 

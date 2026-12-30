@@ -36,6 +36,23 @@ def _open(parts, source, policy, millimeters):
     return part
 
 
+def _inspect(part, uf, report):
+    """Attach V1-compatible unrounded UF values by session tag, never by order."""
+    pending = {row["tag"]: row for row in report["bodies"]}
+    if len(pending) != report["count"]:
+        raise ValueError("ambiguous solid tags")
+    for body in part.Bodies:
+        row = pending.pop(str(body.Tag), None)
+        if row is None or not body.IsSolidBody:
+            raise ValueError("unexpected body")
+        box = list(uf.ModlGeneral.AskBoundingBox(body.Tag))
+        values = uf.Modeling.AskMassProps3d([body.Tag], 1, 1, 3, 1.0, 1, [0.0] * 11)[0]
+        row.update(bbox_mm=box, uf_volume_mm3=float(values[1]) * 1000.0,
+                   uf_area_mm2=float(values[0]) * 100.0)
+    if pending:
+        raise ValueError("missing body")
+
+
 def main():
     import NXOpen
     import NXOpen.UF
@@ -50,7 +67,10 @@ def main():
     policy = measure_journal.no_components_value(
         NXOpen.LoadOptions.LoadComponents, os.environ["NXAK_LOAD_ENUM"])
     part = _open(NXOpen.Session.GetSession().Parts, source, policy, NXOpen.BasePart.Units.Millimeters)
-    report = solid_probe.probe(part, NXOpen.UF.UFSession.GetUFSession())
+    uf = NXOpen.UF.UFSession.GetUFSession()
+    report = solid_probe.probe(part, uf)
+    if os.environ.get("NXAK_INSPECTION") == "1":
+        _inspect(part, uf, report)
     with (folder / "result.json").open("x", encoding="utf8") as stream:
         json.dump(report, stream, allow_nan=False)
 

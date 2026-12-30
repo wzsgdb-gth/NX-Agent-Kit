@@ -171,7 +171,7 @@ V2_FILES = [
     "measure.py", "solid_compare.py", "tests/test_solid_compare.py",
     "MEASURE.md",
     "nx_process.py",
-    "solid_capture.py",
+    "solid_capture.py", "part_inspect.py", "tests/test_part_inspect.py",
     "solid_journal.py",
     "tests/test_part_measure.py",
     "tests/test_solid_capture.py",
