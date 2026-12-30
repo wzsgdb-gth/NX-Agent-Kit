@@ -34,3 +34,12 @@ def resolve_selection(snapshot, intent, expected_fingerprint=None):
     else:
         raise ValueError("Unsupported selection intent or unexpected fields")
     return {"fingerprint": fingerprint, "items": items}
+
+
+def resolve_live_selection(snapshot, intent, expected_fingerprint):
+    """Require an inspected fingerprint and a geometric hole-rim request."""
+    if expected_fingerprint is None:
+        raise ValueError("Live selection requires an expected fingerprint")
+    if type(intent) is not dict or intent.get("kind") != "hole_rims":
+        raise ValueError("Live selection supports hole_rims only")
+    return resolve_selection(snapshot, intent, expected_fingerprint)

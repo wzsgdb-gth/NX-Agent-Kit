@@ -28,6 +28,14 @@ class TopologySchemaTests(unittest.TestCase):
         self.assertIs(validate_snapshot(data), data)
         self.assertEqual(data, before)
 
+    def test_cone_has_only_common_face_fields(self):
+        data = sample()
+        data["faces"][1]["kind"] = "cone"
+        self.assertIs(validate_snapshot(data), data)
+        data["faces"][1]["axis"] = [0, 0, 1]
+        with self.assertRaises(ValueError):
+            validate_snapshot(data)
+
     def test_edgeless_face(self):
         data = sample()
         data["faces"] = [dict(id="f1", kind="other", bounds_mm=BOX, edge_ids=[])]

@@ -1,4 +1,4 @@
-"""Validate a single-solid topology snapshot before offline analysis."""
+"""Validate a single-solid topology snapshot before selection."""
 
 import math
 import re
@@ -25,6 +25,20 @@ def _number(value):
     raise ValueError("Expected a finite number")
 
 
+def axis_length(axis):
+    # Python 3.7 only has two-argument hypot. Keep the same evaluation order
+    # in both runtimes, scaling first to avoid overflow in the squared terms.
+    x, y, z = (float(_number(v)) for v in axis)
+    scale = max(abs(x), abs(y), abs(z))
+    if not scale:
+        raise ValueError("Invalid cylinder axis")
+    x, y, z = x / scale, y / scale, z / scale
+    length = scale * math.sqrt(x*x + y*y + z*z)
+    if not math.isfinite(length):
+        raise ValueError("Invalid cylinder axis")
+    return length
+
+
 def _bounds(values, *, solid=False):
     if type(values) is not list or len(values) != 6:
         raise ValueError("Expected six bounding coordinates")
@@ -45,7 +59,7 @@ def _entity(row, *, face):
     if type(row) is not dict:
         raise ValueError("Expected a topology record")
     kind = row.get("kind")
-    allowed = ("plane", "cylinder", "other") if face else ("line", "circle", "other")
+    allowed = ("plane", "cylinder", "cone", "other") if face else ("line", "circle", "other")
     if type(kind) is not str or kind not in allowed:
         raise ValueError("Unsupported geometry type")
     fields = _CYLINDER if kind == "cylinder" else (_FACE if face else _EDGE)
@@ -56,9 +70,7 @@ def _entity(row, *, face):
         axis = row["axis"]
         if type(axis) is not list or len(axis) != 3:
             raise ValueError("Expected a three-component axis")
-        length = math.hypot(*(_number(v) for v in axis))
-        if not length or not math.isfinite(length):
-            raise ValueError("Invalid cylinder axis")
+        axis_length(axis)
         if _number(row["radius_mm"]) <= 0 or type(row["internal"]) is not bool:
             raise ValueError("Invalid cylinder radius or orientation")
     return _identifier(row["id"], "f" if face else "e")

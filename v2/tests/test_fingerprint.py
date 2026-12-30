@@ -24,6 +24,23 @@ def plate():
 
 
 class FingerprintTests(TestCase):
+    def test_cone_is_distinct_from_plane_and_other(self):
+        data = plate()
+        labels = set()
+        for kind in ("cone", "other", "plane"):
+            data["faces"][2]["kind"] = kind
+            labels.add(geometry_fingerprint(data))
+        self.assertEqual(len(labels), 3)
+
+    def test_axis_length_with_extreme_scales(self):
+        data = plate()
+        axis = data["faces"][0]
+        axis["axis"] = [1, -2, 3]
+        expected = geometry_fingerprint(data)
+        for scale in (1e-200, 1e200):
+            axis["axis"] = [scale, -2*scale, 3*scale]
+            self.assertEqual(geometry_fingerprint(data), expected)
+
     def test_reopened_and_reordered(self):
         data = plate()
         before = deepcopy(data)

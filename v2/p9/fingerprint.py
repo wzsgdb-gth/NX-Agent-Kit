@@ -6,7 +6,8 @@ does not authorize reusing a previous NX tag or applying edits to another part.
 
 import hashlib
 import json
-import math
+
+from p9.topology_schema import axis_length
 
 
 def _digest(value):
@@ -28,9 +29,7 @@ def _face_label(face):
     fields = [face["kind"], _bounds(face)]
     if face["kind"] == "cylinder":
         axis = face["axis"]
-        length = math.hypot(*axis)
-        if not math.isfinite(length) or length == 0:
-            raise ValueError("Invalid cylinder axis")
+        length = axis_length(axis)
         # A line is unchanged by reversing its direction. Choose the sign after
         # quantization so small perturbations near zero do not flip the axis.
         unit = [_rounded(v / length) for v in axis]

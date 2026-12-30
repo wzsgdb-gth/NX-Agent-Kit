@@ -2,7 +2,7 @@ from copy import deepcopy
 from unittest import TestCase
 from unittest.mock import patch
 
-from p9.intent import resolve_selection
+from p9.intent import resolve_live_selection, resolve_selection
 
 
 RIM = dict(kind="hole_rims", diameter_mm=8, expected_count=1, side="top")
@@ -42,6 +42,43 @@ class IntentTests(TestCase):
         data["faces"][2]["edge_ids"] = ["e1", "e9"]
         updated = resolve_selection(data, RIM, result["fingerprint"])
         self.assertEqual(updated["items"][0]["edge_id"], "e9")
+
+    def test_live_selection_uses_current_geometry(self):
+        data = plate()
+        expected = "d29141d2ab1de4f3dee3f3348578e618fc6b1f977582e3f0d11f8558f1b21d26"
+        for side, key in (("top", "e2"), ("bottom", "e1")):
+            intent = dict(RIM, side=side)
+            result = resolve_live_selection(data, intent, expected)
+            self.assertEqual(result, resolve_selection(data, intent))
+            self.assertEqual(result["items"][0]["edge_id"], key)
+
+    def test_live_selection_rejects_missing_or_stale_reference(self):
+        data = plate()
+        for bad in (None, False, 12, "", "0"*64):
+            with self.assertRaisesRegex(ValueError, "fingerprint"):
+                resolve_live_selection(data, RIM, bad)
+        with self.assertRaises(TypeError):
+            resolve_live_selection(data, RIM)
+        expected = resolve_selection(data, RIM)["fingerprint"]
+        for intent in (None, 42, PLANE, {"tag": 1}, dict(RIM, tag=1),
+                       dict(RIM, edge_id="e2"), dict(RIM, side="middle"),
+                       dict(kind="hole_rims", diameter_mm=8, expected_count=1)):
+            with self.subTest(intent=intent), self.assertRaises(ValueError):
+                resolve_live_selection(data, intent, expected)
+
+    def test_python37_selection_dependencies(self):
+        import ast
+        import math
+        import sys
+        from pathlib import Path
+
+        if sys.version_info >= (3, 8):
+            for name in ("intent", "topology_schema", "fingerprint", "plane", "selection"):
+                path = Path(__file__).resolve().parents[1] / "p9" / (name + ".py")
+                ast.parse(path.read_text(encoding="utf8"), feature_version=7)
+        hypot = math.hypot
+        with patch("math.hypot", lambda x, y: hypot(x, y)):
+            resolve_selection(plate(), RIM)
 
     def test_end_plane(self):
         data = plate()
