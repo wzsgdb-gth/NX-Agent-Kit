@@ -13,6 +13,7 @@ from unittest.mock import patch
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import skill_store as store
+import snapshot_store
 
 
 class Store(unittest.TestCase):
@@ -54,7 +55,7 @@ class Store(unittest.TestCase):
         self.assertEqual(store.fetch(self.root, self.name, self.v1), self.first)
 
     def test_failed_commit_preserves_route(self):
-        with patch.object(store, "_event", side_effect=sqlite3.OperationalError()):
+        with patch.object(snapshot_store, "_event", side_effect=sqlite3.OperationalError()):
             with self.assertRaises(ValueError):
                 store.enable(self.root, self.name, self.v2)
         self.assertEqual(store.catalog(self.root)[0]["digest"], self.v1)

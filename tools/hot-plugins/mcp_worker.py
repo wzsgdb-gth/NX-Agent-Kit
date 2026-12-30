@@ -1,0 +1,166 @@
+"""Run one reviewed, self-contained Python MCP server. This is not an OS sandbox."""
+from concurrent.futures import Future
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+PROTOCOL = "2025-06-18"
+MAX_FRAME = 65536
+MAX_TEXT = 16384
+
+
+def _unique(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError()
+    return result
+
+
+def _check_json(value, depth=0):
+    if depth > 32:
+        raise ValueError()
+    if type(value) is dict:
+        for key, child in value.items():
+            if type(key) is not str:
+                raise ValueError()
+            key.encode("utf-8")
+            _check_json(child, depth + 1)
+    elif type(value) is list:
+        for child in value:
+            _check_json(child, depth + 1)
+    elif type(value) is str:
+        value.encode("utf-8")
+    elif type(value) is float:
+        if not math.isfinite(value):
+            raise ValueError()
+    elif type(value) not in (bool, int, type(None)):
+        raise ValueError()
+
+
+def _frame(method, request_id=None, params=None):
+    message = {"jsonrpc": "2.0", "method": method}
+    if request_id is not None:
+        message["id"] = request_id
+    if params is not None:
+        message["params"] = params
+    return json.dumps(message, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf8") + b"\n"
+
+
+def _request(proc, frame, request_id):
+    proc.stdin.write(frame)
+    proc.stdin.flush()
+    line = proc.stdout.readline(MAX_FRAME + 1)
+    if len(line) > MAX_FRAME or not line.endswith(b"\n"):
+        raise ValueError()
+    reply = json.loads(line.decode("utf8"), object_pairs_hook=_unique)
+    _check_json(reply)
+    if (type(reply) is not dict or set(reply) != {"jsonrpc", "id", "result"}
+            or reply["jsonrpc"] != "2.0" or type(reply["id"]) is not int
+            or reply["id"] != request_id or type(reply["result"]) is not dict):
+        raise ValueError()
+    return reply["result"]
+
+
+def _exchange(proc, tool, call):
+    init = _request(proc, _frame("initialize", 1, {
+        "protocolVersion": PROTOCOL, "capabilities": {},
+        "clientInfo": {"name": "nxak-worker", "version": "1.0.0"}}), 1)
+    if (init["protocolVersion"] != PROTOCOL or type(init["capabilities"]["tools"]) is not dict
+            or not all(type(init["serverInfo"][key]) is str and init["serverInfo"][key].strip()
+                       for key in ("name", "version"))):
+        raise ValueError()
+    listing = _request(proc, _frame("notifications/initialized") + _frame("tools/list", 2, {}), 2)
+    tools = listing["tools"]
+    if ("nextCursor" in listing or type(tools) is not list or len(tools) != 1
+            or tools[0]["name"] != tool or tools[0]["inputSchema"]["type"] != "object"):
+        raise ValueError()
+    if call is None:
+        return tools[0]["inputSchema"]
+    result = _request(proc, call, 3)
+    content = result["content"]
+    if (result.get("isError", False) is not False or type(content) is not list or len(content) != 1
+            or content[0]["type"] != "text" or "structuredContent" in result):
+        raise ValueError()
+    text = content[0]["text"]
+    if type(text) is not str or len(text.encode("utf8")) > MAX_TEXT:
+        raise ValueError()
+    return text
+
+
+def _communicate(proc, tool, call, future):
+    # Include pipe writes, response reads and graceful EOF shutdown in one deadline.
+    try:
+        with proc.stdout:
+            with proc.stdin:
+                text = _exchange(proc, tool, call)
+            if proc.stdout.read(1):
+                raise ValueError()
+        future.set_result(text)
+    except Exception:
+        future.set_exception(ValueError())
+
+
+def _run(folder, tool, call, deadline):
+    env = {key: str(folder) for key in ("TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE")}
+    if os.name == "nt":
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    future = Future()
+    proc = subprocess.Popen([sys.executable, "-I", "-S", "-B", "server.py"],
+                            cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, shell=False,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    io = threading.Thread(target=_communicate, args=(proc, tool, call, future), daemon=True)
+    try:
+        io.start()
+        text = future.result(timeout=deadline - time.monotonic())
+        if proc.wait(timeout=max(0, deadline - time.monotonic())):
+            raise ValueError()
+        return text
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=2)
+        if io.ident is not None:
+            io.join(timeout=1)
+        else:
+            proc.stdin.close()
+            proc.stdout.close()
+
+
+def _execute(body, tool, arguments, timeout, listing):
+    """Call exactly once. Failure may occur after dispatch and never permits automatic replay."""
+    try:
+        if (type(body) is not bytes or not 0 < len(body) <= 65536 or b"\x00" in body
+                or not body.decode("utf-8-sig").strip() or type(tool) is not str
+                or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool)
+                or type(arguments) is not dict or type(timeout) not in (int, float)
+                or not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError()
+        _check_json(arguments)
+        raw = json.dumps(arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        if len(raw.encode("utf8")) > 16384:
+            raise ValueError()
+        call = _frame("tools/call", 3, {"name": tool, "arguments": arguments})
+        deadline = time.monotonic() + timeout
+        with tempfile.TemporaryDirectory(prefix="nxak-mcp-") as tmp:
+            folder = Path(tmp).resolve()
+            with (folder / "server.py").open("xb") as stream:
+                stream.write(body)
+            return _run(folder, tool, None if listing else call, deadline)
+    except Exception:
+        raise ValueError("mcp_call_failed_no_retry") from None
+
+def invoke(body: bytes, tool: str, arguments: dict, *, timeout=8) -> str:
+    return _execute(body, tool, arguments, timeout, False)
+
+
+def probe(body: bytes, tool: str, *, timeout=8) -> dict:
+    """Launch reviewed code for a handshake and listing only."""
+    return _execute(body, tool, {}, timeout, True)

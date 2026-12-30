@@ -1,194 +1,22 @@
-"""Local read-only skill snapshots. Only the management process opens a writer."""
-from contextlib import contextmanager, closing
-import json
-from pathlib import Path
-import re
-import sqlite3
-import sys
-
+"""Reviewed local skill snapshots."""
 if __package__:
-    from .skill_format import fingerprint, read_candidate
+    from . import skill_format
+    from .snapshot_store import SnapshotStore
 else:
-    from skill_format import fingerprint, read_candidate
+    import skill_format
+    from snapshot_store import SnapshotStore
 
 
-SCHEMA = (
-    "CREATE TABLE snapshots(digest TEXT PRIMARY KEY, name TEXT, meta TEXT, body BLOB, approved INTEGER)",
-    "CREATE TABLE routes(name TEXT PRIMARY KEY, active TEXT, previous TEXT, enabled INTEGER)",
-    "CREATE TABLE events(id INTEGER PRIMARY KEY, at_utc TEXT DEFAULT CURRENT_TIMESTAMP,"
-    " action TEXT, name TEXT, digest TEXT, meta TEXT)",
-    "PRAGMA user_version=4",
-)
-
-
-def _check(value, pattern):
-    if type(value) is not str or not re.fullmatch(pattern, value):
-        raise ValueError("invalid identifier")
-
-
-def _path(store):
-    store = Path(store)
-    if (not store.is_absolute() or store.drive.startswith(chr(92))
-            or ":" in str(store)[len(store.drive):] or not store.is_dir()
-            or store.resolve(strict=True) != store):
-        raise ValueError("use an existing local directory")
-    if sys.platform == "win32":
-        import ctypes
-        if ctypes.windll.kernel32.GetDriveTypeW(store.anchor) not in (2, 3, 6):
-            raise ValueError("local drive required")
-    path = store / "skills.sqlite3"
-    for suffix in ("", "-journal", "-wal", "-shm"):
-        f = path.with_name(path.name + suffix)
-        if f.is_symlink() or (f.exists() and (f.resolve() != f or not f.is_file()
-                                              or f.stat().st_nlink != 1)):
-            raise ValueError("invalid store")
-    return path
-
-
-@contextmanager
-def _open(store, mode="ro"):
-    try:
-        path = _path(store)
-        if mode == "ro" and not path.exists():
-            yield None
-            return
-        fresh = mode == "rwc" and not path.exists()
-        with closing(sqlite3.connect(path.as_uri() + "?mode=" + mode, uri=True,
-                                     timeout=3, isolation_level=None)) as db:
-            db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 262144)
-            db.execute("PRAGMA trusted_schema=OFF")
-            db.execute("BEGIN" if mode == "ro" else "BEGIN IMMEDIATE")
-            if fresh:
-                for sql in SCHEMA:
-                    db.execute(sql)
-            if db.execute("PRAGMA user_version").fetchone() != (4,):
-                raise ValueError("unknown store format")
-            yield db
-            db.commit()
-    except (sqlite3.Error, OSError, TypeError, OverflowError, RuntimeError, UnicodeError) as exc:
-        raise ValueError("unavailable skill store") from exc
-
-
-def _event(db, action, name, digest, meta=None):
-    db.execute("INSERT INTO events(action,name,digest,meta) VALUES(?,?,?,?)",
-               (action, name, digest, json.dumps(meta, ensure_ascii=False) if meta else None))
-
-
-def _unique(pairs):
-    result = dict(pairs)
-    if len(result) != len(pairs):
-        raise ValueError("duplicate metadata")
-    return result
-
-
-def _snapshot(db, name, digest, *, staged=False):
-    _check(name, r"[a-z][a-z0-9-]{0,47}")
-    _check(digest, r"[0-9a-f]{64}")
-    row = db.execute("SELECT meta,body,approved FROM snapshots WHERE name=? AND digest=?",
-                     (name, digest)).fetchone()
-    if not row or row[2] not in ((0, 1) if staged else (1,)):
-        raise ValueError("snapshot unavailable")
-    meta = json.loads(row[0], object_pairs_hook=_unique)
-    if fingerprint(meta, row[1]) != digest or meta["name"] != name:
-        raise ValueError("snapshot mismatch")
-    return meta, row[1].decode("utf-8-sig")
-
-
-def _route(db, name):
-    _check(name, r"[a-z][a-z0-9-]{0,47}")
-    row = db.execute("SELECT active,previous,enabled FROM routes WHERE name=?", (name,)).fetchone()
-    if not row or row[2] not in (0, 1):
-        raise ValueError("unknown route")
-    return row
-
-
-def stage(store, folder):
-    meta, body, digest = read_candidate(folder)
-    name = meta["name"]
-    with _open(store, "rwc") as db:
-        db.execute("INSERT OR IGNORE INTO routes VALUES(?,NULL,NULL,0)", (name,))
-        db.execute("INSERT OR IGNORE INTO snapshots VALUES(?,?,?,?,0)",
-                   (digest, name, json.dumps(meta, ensure_ascii=False), body))
-        _snapshot(db, name, digest, staged=True)
-        _event(db, "stage", name, digest, meta)
-    return digest
-
-
-def inspect(store, name, digest):
-    with _open(store) as db:
-        if db is None:
-            raise ValueError("empty store")
-        meta, text = _snapshot(db, name, digest, staged=True)
-        return {"meta": meta, "digest": digest, "text": text, "untrusted": True}
-
-
-def enable(store, name, digest):
-    with _open(store, "rw") as db:
-        active, previous, enabled = _route(db, name)
-        _snapshot(db, name, digest, staged=True)
-        if not enabled and db.execute("SELECT count(*) FROM routes WHERE enabled=1").fetchone()[0] >= 128:
-            raise ValueError("catalog limit")
-        if active != digest:
-            previous = active
-        db.execute("UPDATE snapshots SET approved=1 WHERE digest=?", (digest,))
-        db.execute("UPDATE routes SET active=?,previous=?,enabled=1 WHERE name=?",
-                   (digest, previous, name))
-        _event(db, "enable", name, digest)
-
-
-def rollback(store, name):
-    with _open(store, "rw") as db:
-        active, previous, enabled = _route(db, name)
-        if not enabled or not previous or previous == active:
-            raise ValueError("no prior active version")
-        _snapshot(db, name, previous)
-        db.execute("UPDATE routes SET active=?,previous=? WHERE name=?", (previous, active, name))
-        _event(db, "rollback", name, previous)
-
-
-def disable(store, name):
-    with _open(store, "rw") as db:
-        active, _, _ = _route(db, name)
-        db.execute("UPDATE routes SET enabled=0 WHERE name=?", (name,))
-        _event(db, "disable", name, active)
-
-
-def remove(store, name):
-    with _open(store, "rw") as db:
-        active, _, enabled = _route(db, name)
-        if enabled:
-            raise ValueError("disable before removing")
-        db.execute("DELETE FROM routes WHERE name=?", (name,))
-        db.execute("DELETE FROM snapshots WHERE name=?", (name,))
-        _event(db, "remove", name, active)
-
-
-def catalog(store):
-    with _open(store) as db:
-        if db is None:
-            return []
-        items = []
-        for name, active in db.execute("SELECT name,active FROM routes WHERE enabled=1 ORDER BY name LIMIT 129"):
-            if len(items) == 128:
-                raise ValueError("catalog limit")
-            meta, _ = _snapshot(db, name, active)
-            items.append(dict(name=name, version=meta["version"], digest=active))
-        return items
+_registry = SnapshotStore("skills.sqlite3", skill_format)
+stage = _registry.stage
+inspect = _registry.inspect
+enable = _registry.enable
+rollback = _registry.rollback
+disable = _registry.disable
+remove = _registry.remove
+catalog = _registry.catalog
+history = _registry.history
 
 
 def fetch(store, name, digest):
-    with _open(store) as db:
-        if db is None:
-            raise ValueError("empty store")
-        active, _, enabled = _route(db, name)
-        if not enabled or active != digest:
-            raise ValueError("inactive snapshot")
-        return _snapshot(db, name, digest)[1]
-
-
-def history(store):
-    with _open(store) as db:
-        if db is None:
-            return []
-        return [dict(id=i, at_utc=t, action=a, name=n, digest=d, meta=json.loads(m) if m else None)
-                for i,t,a,n,d,m in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 100")]
+    return _registry.fetch(store, name, digest)[1].decode("utf-8-sig")

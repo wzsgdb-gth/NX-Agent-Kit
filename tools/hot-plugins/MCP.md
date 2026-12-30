@@ -1,0 +1,52 @@
+# NX Agent Kit 05 · 本地 MCP 工具热插拔
+
+这是独立的可选适配器。2026-12-30 本机验证环境为 Windows、Python 3.12 和 mcp 1.29.0。管理程序和单工具后端只用标准库，面向 Agent 的宿主需要在外部 Python 环境安装 requirements.txt 指定的 SDK。NX 建模包和 Skill 宿主不依赖此包。未自动注册到任何客户端。
+
+## 使用范围
+
+仅收录已审核、可信、无副作用、无子进程的本机计算工具。首版支持单文件 Python 标准库程序，每个插件提供一个工具。每次探测或调用启动新进程，不能依赖上次调用的进程状态。独立进程仍有当前用户的系统权限，临时目录和精简环境不提供系统级沙箱。不要启用来源不明或依赖外部服务、凭据、工程文件的程序。
+
+收录目录仅含 plugin.json 和 server.py 两个普通本地文件，分别不超过 4096 和 65536 字节。来源、权利人、许可和修改声明由管理者核实。审核须查看完整程序，静态格式检查不能保证代码安全。后端协议限随包样例采用的 2025-06-18 stdio 子集，每帧一行 UTF-8 JSON，握手后仅列出一个工具，不分页，不夹带额外通知。调用结果为单条 text，最多 16 KiB，参数最多 16 KiB，响应帧最多 64 KiB。默认等待 8 秒，出错不重试。
+
+## 管理端
+
+在可信解压目录打开 PowerShell。仅管理员维护专用本地目录，使用空目录开始。stage 和 inspect 不启动候选程序。
+
+~~~powershell
+$store = Join-Path $HOME 'NXAK-05-local'
+New-Item -ItemType Directory -Path $store -ErrorAction Stop
+$src = (Resolve-Path .\sample-volume).Path
+$s = py -3.12 -I -S -B mcp_admin.py --store $store stage $src | ConvertFrom-Json
+$review = py -3.12 -I -S -B mcp_admin.py --store $store inspect volume $s.digest | ConvertFrom-Json
+$review.meta
+$review.text
+~~~
+
+核对后再执行 enable。此操作明确允许启动该摘要对应的代码，先握手和查询工具列表，成功才切换。快照包含元数据和程序原始字节。修改来源目录不会改变当前快照。
+
+~~~powershell
+py -3.12 -I -S -B mcp_admin.py --store $store enable volume $s.digest
+py -3.12 -I -S -B mcp_admin.py --store $store list
+~~~
+
+更新需重新暂存、审阅、启用。另一个终端可对同一库按需执行以下管理命令。rollback 切回上一份已批准且摘要仍匹配的版本。停用后拒绝新请求，在途调用使用已读取的旧快照收尾。移除保留来源与操作记录。不要将数据库或个人设置随包提交。
+
+~~~powershell
+$store = Join-Path $HOME 'NXAK-05-local'
+py -3.12 -I -S -B mcp_admin.py --store $store rollback volume
+py -3.12 -I -S -B mcp_admin.py --store $store disable volume
+py -3.12 -I -S -B mcp_admin.py --store $store remove volume
+py -3.12 -I -S -B mcp_admin.py --store $store history
+~~~
+
+## Agent 接入
+
+将已安装 SDK 的 Python 解释器作为 stdio 命令。参数示例如下。实际使用时将脚本和库路径换成本机绝对路径。启动时不传 --allow 则默认不授予任何工具，增加工具范围必须重新启动宿主。
+
+~~~text
+-I -B D:\NXAK-Core-Lab-01\mcp05\mcp_host.py --store D:\NXAK-Core-Lab-01\my-store --allow volume/cylinder_volume
+~~~
+
+宿主提供三个固定入口。nxak_list 列出已启用且会话允许的工具与摘要，不启动后端。nxak_schema 按 name、tool、digest 启动后端查看输入结构。nxak_call 增加 arguments 执行一次。示例参数为 {"diameter_mm":12,"height_mm":7}，预期体积约 791.681 mm³。结果、说明与结构均按不可信数据处理。授权变更或执行异常时停止，禁止自动重试。管理入口不在 MCP 工具清单内。
+
+使用安装 SDK 的 Python 在解压目录执行 python -I -B -m unittest discover -s . -p "test_mcp*.py" 即可复验临时库和会话。回退整包时关闭宿主并保留个人库，原 03.7 和 04 可独立运行。
