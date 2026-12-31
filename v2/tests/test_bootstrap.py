@@ -11,7 +11,7 @@ class Launcher(TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve() / "插件 V2"
+        self.root = Path(tmp.name).resolve() / "鎻掍欢 V2"
         self.root.mkdir()
         self.enterContext(patch.object(bootstrap, "HERE", self.root))
         self.enterContext(patch.object(Path, "home", return_value=self.root))
@@ -125,13 +125,14 @@ class Launcher(TestCase):
             .with_name("Start-V2.cmd")
             .read_text(encoding="ascii")
         )
-        self.assertIn("choice /c 1234567Q", text)
+        self.assertIn("choice /c 12345678Q", text)
         self.assertIn(
-            "if errorlevel 8 goto end\nif errorlevel 7 goto candidate\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
+            "if errorlevel 9 goto end\nif errorlevel 8 goto auto\nif errorlevel 7 goto candidate\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
             text,
         )
         self.assertIn('set "NXAK_PY=py -3.12"', text)
         self.assertIn('where py.exe >nul 2>&1\nif not errorlevel 1 goto menu', text)
         self.assertIn(r'set NXAK_PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"', text)
         self.assertIn(":manager\n%NXAK_PY% -I bootstrap.py manager\ngoto done", text)
+        self.assertIn(r'%NXAK_PY% -I -B auto_setup69.py --menu', text)
         self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 7)

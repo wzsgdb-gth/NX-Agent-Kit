@@ -34,7 +34,16 @@ def _folder(value, *, new=False):
     return p
 
 
-def _expected(report, directory):
+COMPACT = {
+    "nxak2_api": ("dev_environment", "dev_api_index", "dev_api_search"),
+    "nxak2_adapt": ("dev_discover_nx", "nx_live_capabilities"),
+    "nxak2_runtime": ("nx_status", "nx_part_info"),
+    "nxak2_background": ("nx_background_submit", "nx_background_status", "nx_background_result",
+                         "nx_background_inspect", "nx_background_compare_holes", "nx_background_select"),
+}
+
+
+def _expected(report, directory, compact=False):
     root = Path(report["selected_root"])
     row, = [r for r in report["candidates"] if r["root"] == str(root)]
     requirements = sorted(report["required"])
@@ -47,6 +56,11 @@ def _expected(report, directory):
         args[args.index("--db") + 1] = str(directory / "nxak-docs.sqlite")
     binding = dict(schema="nxak.profile/1", root=str(root), build=row["build"],
                    installation_id=row["installation_id"], requirements=requirements)
+    if compact:
+        binding["compact"] = True
+        for name, server in servers.items():
+            for tool in COMPACT[name]:
+                server["args"].extend(["--only", tool])
     if "official-mcp" in requirements:
         info = dc_mcp.describe(root)
         if not info["available"] or info["build"] != row["build"]:
@@ -78,7 +92,7 @@ def _audit(directory, files):
     return differences
 
 
-def candidate(required, *, version=None, root=None, out=None, check=None, repair=None):
+def candidate(required, *, version=None, root=None, out=None, check=None, repair=None, compact=False):
     if (check is None) == (out is None) or (repair is not None and out is None):
         raise ValueError("use --check alone or --out with optional --repair")
     request = dict(version=version, root=root)
@@ -91,12 +105,12 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
     source = _folder(repair) if repair is not None else directory
     if repair is not None and source in directory.parents:
         raise ValueError("use a separate output directory")
-    config, binding = _expected(report, directory)
+    config, binding = _expected(report, directory, compact)
     files = _files(config, binding)
     report["build"] = binding["build"]
     report["servers"] = sorted(config["mcpServers"])
     if check is not None or repair is not None:
-        original = files if check is not None else _files(*_expected(report, source))
+        original = files if check is not None else _files(*_expected(report, source, compact))
         report["differences"] = _audit(source, original)
         if check is not None and report["differences"]:
             return dict(report, status="drift", next_action="repair_to_new_directory")
@@ -107,7 +121,7 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
         return dict(report, status="handshake_failed", next_action="check_external_python_and_mcp")
     fresh = route.plan(required, **request)
     if (fresh["selected_root"] != report["selected_root"]
-            or files != _files(*_expected(fresh, directory))):
+            or files != _files(*_expected(fresh, directory, compact))):
         return dict(report, status="selection_changed", next_action="rescan_before_staging")
     if out is not None:
         _folder(directory, new=True).mkdir(mode=0o700)
@@ -123,6 +137,7 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    cli.add_argument("--compact", action="store_true", help="verify and stage reduced menus")
     cli.add_argument("--require", choices=route.CAPABILITIES, action="append", required=True)
     select = cli.add_mutually_exclusive_group()
     select.add_argument("--version")
@@ -136,7 +151,7 @@ def main():
         cli.error("--repair requires --out")
     try:
         result = candidate(args.require, version=args.version, root=args.root, out=args.out,
-                           check=args.check, repair=args.repair)
+                           check=args.check, repair=args.repair, compact=args.compact)
     except FileExistsError:
         result = dict(status="output_exists", next_action="choose_new_directory")
     except route.FAILURES:

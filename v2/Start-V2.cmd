@@ -9,6 +9,7 @@ echo 4. Run offline tests
 echo 5. Retire managed environment
 echo 6. Open the V2 desktop manager
 echo 7. Select NX and verify a separate background profile
+echo 8. Auto-detect UG and verify an isolated compact MCP profile
 echo Q. Exit
 set "NXAK_PY=py -3.12"
 where py.exe >nul 2>&1
@@ -21,8 +22,9 @@ if not exist "%LOCALAPPDATA%\Programs\Python\Python312\python.exe" (
 )
 set NXAK_PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"
 :menu
-choice /c 1234567Q /n /m "Select: "
-if errorlevel 8 goto end
+choice /c 12345678Q /n /m "Select: "
+if errorlevel 9 goto end
+if errorlevel 8 goto auto
 if errorlevel 7 goto candidate
 if errorlevel 6 goto manager
 if errorlevel 5 goto retire
@@ -42,6 +44,9 @@ goto done
 goto done
 :test
 %NXAK_PY% -I bootstrap.py test
+goto done
+:auto
+%NXAK_PY% -I -B auto_setup69.py --menu
 goto done
 :candidate
 %NXAK_PY% -I bootstrap.py candidate

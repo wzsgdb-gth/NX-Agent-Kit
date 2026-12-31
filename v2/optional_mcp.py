@@ -32,8 +32,13 @@ async def handshake(entry, role, MENUS):
             ClientSession(*streams) as client,
         ):
             await client.initialize()
-            tools = (await client.list_tools()).tools
+            page = await client.list_tools()
+            tools = page.tools
             names = {t.name for t in tools}
+            if "--only" in args:
+                wanted = [args[i + 1] for i, item in enumerate(args[:-1]) if item == "--only"]
+                if page.nextCursor is not None or names != set(wanted) or len(wanted) != len(names):
+                    raise ValueError("unexpected restricted menu")
             if not MENUS[role] <= names or len(names) != len(tools):
                 raise ValueError("unexpected tool list")
             return len(names)
