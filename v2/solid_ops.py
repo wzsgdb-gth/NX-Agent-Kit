@@ -149,17 +149,18 @@ def measure(uf, body):
     }
 
 
-def snapshot(part, uf, selection, readings=None):
+def snapshot(part, uf, selection, readings=None, captured=None):
     records = []
     for key, body in sorted(selection.items()):
         m = measure(uf, body) if readings is None else readings[key]
+        edges = captured[key] if captured and key in captured else body.GetEdges()
         records.append(
             (
                 key,
                 round(m["volume_mm3"], 6),
                 round(m["area_mm2"], 6),
                 [round(n, 6) for n in m["bounds_mm"]],
-                [str(e.Tag) for e in body.GetEdges()],
+                [str(e.Tag) for e in edges],
                 [str(f.Tag) for f in body.GetFaces()],
             )
         )
@@ -203,7 +204,7 @@ def inspect(nx, session, method):
         "body_id": key,
         "edges": rows,
         "partial": len(edges) > 80,
-        "snapshot": snapshot(part, uf, selected),
+        "snapshot": snapshot(part, uf, selected, captured={key: edges}),
     }
 
 
@@ -316,8 +317,11 @@ def combine(nx, part, a, b, operation):
         tool.Destroy()
 
 
-def finish(nx, part, body, k, p):
+def finish(nx, part, body, k, p, uf, selection, expected):
+    # Bind the exact ordered edge objects passed to NX to the reviewed snapshot.
     edges = list(body.GetEdges())
+    if snapshot(part, uf, selection, captured={p["target"]: edges}) != expected:
+        raise ValueError("edge selection changed, inspect again")
     finish_edges(nx, part, [edges[i] for i in p["indices"]], k, p["size"])
 
 
@@ -382,7 +386,8 @@ def apply(nx, session, job):
             raise RuntimeError("unexpected union volume")
         return
     if k in FINISH:
-        finish(nx, part, target, k, p)
+        untouched = snapshot(part, uf, {key: before[key] for key in other})
+        finish(nx, part, target, k, p, uf, before, job["snapshot"])
     else:
         if k == "hole":
             z = original["bounds_mm"][5] - p["offset"]
@@ -414,6 +419,10 @@ def apply(nx, session, job):
     result = after[next(iter(after.keys() - other))]
     new = measure(uf, result)["volume_mm3"]
     if k in FINISH:
+        if after.keys() != before.keys() or snapshot(
+            part, uf, {key: after[key] for key in other}
+        ) != untouched:
+            raise RuntimeError("edge finish replaced target or changed other solids")
         ok = not math.isclose(new, old, rel_tol=1e-10)
     elif mode == "subtract":
         ok = 0 < new < old and old - new <= tool_volume * 1.001

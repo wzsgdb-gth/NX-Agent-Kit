@@ -156,6 +156,42 @@ class Solids(TestCase):
             self.run_task(mutate)
         self.session.SetUndoMark.assert_not_called()
 
+    def test_edge_rows_and_snapshot_share_order(self):
+        body1 = self.part.Bodies[0]
+        edges = body1.GetEdges()
+        expected = ops.inspect(self.nx, self.session, "nx_measure")["snapshot"]
+        body1.GetEdges.side_effect = [edges, edges[::-1], edges[::-1]]
+        result = ops.inspect(self.nx, self.session, "nx_list_edges:1")
+        self.assertEqual(result["edges"][0]["tag"], "101")
+        self.assertEqual(result["snapshot"], expected)
+
+    def test_finish_reordered_edges(self):
+        target = self.part.Bodies[0]
+        stamp = ops.inspect(self.nx, self.session, "nx_measure")["snapshot"]
+        target.GetEdges().reverse()
+        with self.assertRaisesRegex(ValueError, "edge selection changed"):
+            ops.finish(
+                self.nx, self.part, target, "blend",
+                {"target": "1", "indices": [0], "size": 2},
+                self.uf, {"1": target}, stamp,
+            )
+        self.part.ScRuleFactory.CreateRuleEdgeDumb.assert_not_called()
+
+    def test_blend_other_solid_changed(self):
+        self.part.Bodies.append(body(2, 100))
+
+        def mutate():
+            self.part.Bodies[0].vol -= 10
+            self.part.Bodies[1].GetEdges().reverse()
+
+        builder = self.part.Features.CreateEdgeBlendBuilder.return_value
+        builder.CommitFeature.side_effect = mutate
+        self.stage("blend", {"target": "1", "indices": [0], "size": 2})
+        with self.assertRaisesRegex(RuntimeError, "changed other solids"):
+            self.run_task()
+        self.session.UndoToMark.assert_called_once()
+        builder.Destroy.assert_called_once()
+
     def test_edges(self):
         for kind, builder in (("chamfer", "Chamfer"), ("blend", "EdgeBlend")):
             b = getattr(self.part.Features, "Create" + builder + "Builder").return_value

@@ -559,6 +559,68 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
             await self.call(app, "nx_min_distance", tag1=old, tag2=new)
         self.assertFalse(any(m.startswith("query:") for m in self.methods))
 
+    async def test_fillet_requires_latest_visible_edge(self):
+        import task_journal as tasks
+
+        with self.assertRaises(ValueError):
+            rt.create(self.root, live=True, inspect=True, edit=True)
+        app = self.live_app(inspect=True, model=True, edit=True)
+        app.tracker.part = "fixture.prt"
+        app.tracker.binding = tasks.file_binding(dict(op="save", path="fixture.prt"))
+        app.tracker.work_id = [77, "43"]
+        snapshot, pid, edge = "a" * 64, 77, "9"
+
+        def current(path, method, expected, *, pinned):
+            if method.startswith("query:"):
+                match = dict(index=0, tag=edge, length_mm=5)
+                return dict(result=dict(matches=[match], snapshot=snapshot, partial=False))
+            if method == "nx_list_edges:77":
+                return dict(result=dict(body_id="77", edges=[dict(index=0, tag=edge, vertices_mm=[])],
+                                        snapshot=snapshot, partial=False))
+            data = self.read(path, method, expected, pinned=pinned)
+            if method == "nx_status":
+                data["result"]["work_pid"] = pid
+            elif method == "nx_measure":
+                data["result"]["snapshot"] = snapshot
+            return data
+        self.transport.side_effect = current
+        await app.list_tools()
+
+        async def select():
+            return (await self.call(app, rt.LIST))["objects"][0]["id"]
+
+        async def choose(ref):
+            return (await self.call(app, "nx_edges", body=ref))["edges"][0]["tag"]
+
+        async def fillet(key):
+            return await self.call(app, "nx_fillet", edges=[key], r=1)
+
+        ref = await select()
+        old = await choose(ref)
+        key = await choose(ref)
+        self.assertNotEqual(old, key)
+        self.assertNotEqual(key, edge)
+        for stale in (old, edge):
+            with self.assertRaises(Exception):
+                await fillet(stale)
+            self.assertFalse(tasks.ticket().exists())
+        ref = await select()
+        key = await choose(ref)
+        edge = "10"
+        with self.assertRaises(Exception):
+            await fillet(key)
+        self.assertFalse(tasks.ticket().exists())
+        ref = await select()
+        snapshot = "b" * 64
+        with self.assertRaisesRegex(Exception, "geometry changed"):
+            await choose(ref)
+        result = await fillet(await choose(await select()))
+        self.assertEqual(result["state"], "pending_manual_review")
+        data = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(data["job"]["kind"], "blend")
+        self.assertEqual(data["job"]["params"], dict(target="77", indices=[0], size=1))
+        self.assertFalse(app.fillet_refs)
+
     async def test_edit_binding_and_invalidation(self):
         import task_journal as tasks
 

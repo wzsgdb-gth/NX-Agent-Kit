@@ -246,6 +246,8 @@ V2_FILES = [
     "workbuddy_selection.py",
     "workbuddy_direct.py",
     "workbuddy_datum.py",
+    "workbuddy_fillet.py",
+    "tests/test_workbuddy_fillet.py",
     "workbuddy_parameters.py",
     "tests/test_workbuddy_parameters.py",
     "tests/test_dimensions.py",

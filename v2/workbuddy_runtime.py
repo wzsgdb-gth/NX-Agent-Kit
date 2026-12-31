@@ -76,6 +76,7 @@ class Runtime(serve.BoundMenu):
         self.edit_names = frozenset()
         self.multi = frozenset()
         self.edge_sets = {}
+        self.fillet_refs = {}
         self.face_refs = {}
         self.feature_refs = {}
         self.dimension_state = {}
@@ -102,6 +103,7 @@ class Runtime(serve.BoundMenu):
         self.references.clear()
         self.numeric_refs.clear()
         self.edge_sets.clear()
+        self.fillet_refs.clear()
         self.face_refs.clear()
         self.feature_refs.clear()
         self.dimension_state.clear()
@@ -200,6 +202,7 @@ class Runtime(serve.BoundMenu):
                             ("nx_list_faces", "nx_delete_face"),
                             ("nx_list_planes", "nx_trim"),
                             ("nx_params", "nx_set_param"),
+                            ("nx_edges", "nx_fillet"),
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:
                 blocked.setdefault(write, "requires " + read)

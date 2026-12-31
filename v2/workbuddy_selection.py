@@ -8,8 +8,10 @@ import workbuddy_attribute
 import workbuddy_parameters
 import workbuddy_datum
 import workbuddy_direct
+import workbuddy_fillet
 
-ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct, workbuddy_parameters)
+ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct,
+            workbuddy_parameters, workbuddy_fillet)
 
 
 def planes(app):
@@ -144,6 +146,7 @@ def register(app, service, select):
                 raise ValueError("datum plane changed; refresh nx_list_planes")
             yield target, snapshot, row
 
+    workbuddy_fillet.register(app, service, app.root, select)
     workbuddy_direct.register(service, app.root, faces, bodies)
     workbuddy_datum.register(service, app.root, work, trim)
     workbuddy_parameters.register(app, service, app.root, work)

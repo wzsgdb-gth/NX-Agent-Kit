@@ -146,6 +146,12 @@ def register(app):
     @app.tool()
     def nx_edges(body: StrictStr | None = None, limit: StrictInt = 60) -> dict[str, object]:
         """Rank measured edges by length in mm. Latest listed solids only, 80 per body, limit 1..80."""
+        issue_refs = ("nx_fillet" in getattr(app, "edit_names", ())
+                      and (app.selected is None or "nx_fillet" in app.selected))
+        if issue_refs:
+            app.fillet_refs.clear()
+            if not app.selection:
+                raise ValueError("refresh nx_list_bodies before selecting edges")
         if not 1 <= limit <= 80:
             raise ValueError("limit must be 1..80")
         snapshot = None
@@ -161,13 +167,22 @@ def register(app):
             refs = [ref for ref, key in app.references.items() if key in tags]
         else:
             refs = [body]
+        if issue_refs:
+            if body is None and snapshot != app.selection[1]:
+                app.invalidate()
+                raise ValueError("geometry changed; refresh nx_list_bodies")
+            snapshot = app.selection[1]
         rows, truncated = [], False
         for ref in refs:
             result = measured_edges(app, ref, snapshot)
             rows.extend(result["edges"])
             truncated |= result["partial"]
         rows.sort(key=lambda row: row["length"], reverse=True)
-        return dict(count=len(rows), edges=rows[:limit], partial=truncated or len(rows) > limit,
+        visible = rows[:limit]
+        if issue_refs:
+            import workbuddy_fillet
+            visible = workbuddy_fillet.remember_edges(app, visible)
+        return dict(count=len(rows), edges=visible, partial=truncated or len(rows) > limit,
                     source_truncated=truncated, scope="ranked_among_returned_solid_edges")
 
     @app.tool()
