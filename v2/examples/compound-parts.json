@@ -1,0 +1,8 @@
+[
+  {"shape": "compound", "params": {"steps": [{"op": "extrude", "vertices": [[0, 0], [60, 0], [60, 8], [8, 8], [8, 40], [0, 40]], "distance": 30}, {"op": "chamfer", "size": 1, "edges": [[60, 0, 0, 60, 0, 30]]}, {"op": "fillet", "size": 2, "edges": [[60, 8, 0, 60, 8, 30]]}], "expected_mm3": 22039.247779607693}},
+  {"shape": "compound", "params": {"steps": [{"op": "box", "l": 80, "w": 60, "h": 12}, {"op": "grid", "x": 10, "y": 10, "rows": 2, "cols": 2, "pitch_x": 60, "pitch_y": 40, "d": 6, "top": 12, "depth": 12, "through": true}, {"op": "hole", "x": 40, "y": 30, "d": 10, "top": 12, "depth": 5, "through": false}], "expected_mm3": 55850.13289195049}},
+  {"shape": "compound", "params": {"steps": [{"op": "cylinder", "d": 30, "h": 30}, {"op": "cylinder", "d": 20, "h": 30, "origin": [0, 0, 30], "mode": "unite"}], "expected_mm3": 30630.528372500485}},
+  {"shape": "compound", "params": {"steps": [{"op": "cylinder", "d": 80, "h": 10}, {"op": "hole", "x": 0, "y": 0, "d": 30, "top": 10, "depth": 10, "through": true}, {"op": "circle", "x": 0, "y": 0, "d": 8, "top": 10, "depth": 10, "through": true, "count": 4, "radius": 30}], "expected_mm3": 41186.279688562194}},
+  {"shape": "compound", "params": {"steps": [{"op": "box", "l": 60, "w": 32, "h": 20}, {"op": "box", "l": 50, "w": 36, "h": 24, "origin": [5, -2, -2], "mode": "intersect"}, {"op": "box", "l": 10, "w": 36, "h": 8, "origin": [25, -2, 14], "mode": "subtract"}], "expected_mm3": 30080}},
+  {"shape": "compound", "params": {"steps": [{"op": "revolve", "vertices": [[0, 10], [30, 10], [30, 20], [0, 20]], "axis_start": [0, 0], "axis_end": [30, 0], "angle": 360}, {"op": "cylinder", "d": 30, "h": 12, "origin": [30, 0, 0], "dir": [1, 0, 0], "mode": "unite"}], "expected_mm3": 36756.63404700058}}
+]

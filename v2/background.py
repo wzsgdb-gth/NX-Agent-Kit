@@ -102,6 +102,14 @@ def status(key, details=False):
         "receipt",
     ):
         result["stage"] = record["stage"]
+    if state == "failed" and result.get("stage") == "runner":
+        try:
+            detail = shapes.read_json(path / "geometry_failure.json")
+            step = detail.get("step")
+            if type(step) is int and 1 <= step <= 64:
+                result.update(failed_operation=step, retry_allowed=False)
+        except (OSError, ValueError, TypeError, RecursionError):
+            pass  # An optional diagnostic cannot change the recorded state.
     if details and state == "completed":
         shape = record.get("shape", "box")
         params = record["dimensions_mm"]
@@ -205,7 +213,7 @@ def worker(root, key, expected_digest=None, expected_runner=None):
         write(path, "completed", artifact_sha256=digest, **details)
 
 
-def register(server, root, *, expected_runner=None):
+def register(server, root, *, expected_runner=None, before_launch=None):
     from pydantic import StrictFloat, StrictInt
 
     @server.tool()
@@ -228,10 +236,11 @@ def register(server, root, *, expected_runner=None):
             "extrude",
             "revolve",
             "arc_extrude",
+            "compound",
         ] = "box",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -257,6 +266,12 @@ def register(server, root, *, expected_runner=None):
         with (path / "request.json").open("x", encoding="utf8") as f:
             json.dump(request, f, allow_nan=False)
         write(path, "queued")
+        if before_launch is not None:
+            try:
+                before_launch(key, digest)
+            except Exception:
+                write(path, "failed", stage="launch")
+                raise
         try:
             subprocess.Popen(
                 [

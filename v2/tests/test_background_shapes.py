@@ -389,3 +389,38 @@ class Worker(TestCase):
         (self.folder / "model.prt").unlink()
         with self.assertRaises(ValueError):
             bg.status(self.key, True)
+
+
+class CompoundFailures(TestCase):
+    def test_ledger_failure_never_starts_worker(self):
+        with TemporaryDirectory() as base:
+            folder = Path(base).resolve()
+            exe = folder / "run_journal.exe"
+            exe.write_bytes(b"stub")
+            calls = {}
+            menu = Mock()
+            menu.tool.return_value = lambda fn: calls.update({fn.__name__: fn})
+            save = Mock(side_effect=ValueError("not committed"))
+            bg.register(menu, folder, before_launch=save)
+            with patch.object(bg, "_home", folder), patch.object(bg, "runner", return_value=exe), \
+                    patch.object(bg.sys, "platform", "win32"), patch.object(bg.subprocess, "Popen") as spawn:
+                with self.assertRaises(ValueError):
+                    calls["nx_background_submit"]()
+                spawn.assert_not_called()
+                key, digest = save.call_args.args
+                self.assertEqual(bg.status(key)["stage"], "launch")
+                self.assertEqual(digest, s.digest(s.read_json(bg.folder(key) / "request.json")))
+
+    def test_failed_step_is_advisory_only(self):
+        with TemporaryDirectory() as base, patch.object(bg, "_home", Path(base).resolve()):
+            key = "a" * 32
+            path = bg.folder(key)
+            path.mkdir(parents=True)
+            bg.write(path, "failed", stage="runner")
+            diagnostic = path / "geometry_failure.json"
+            diagnostic.write_text('{"step":3,"error":"private"}')
+            self.assertEqual(bg.status(key), dict(task_id=key, state="failed", stage="runner",
+                                                  failed_operation=3, retry_allowed=False))
+            for raw in ('{"step":true}', '{"step":-1}', '{'):
+                diagnostic.write_text(raw)
+                self.assertNotIn("failed_operation", bg.status(key))

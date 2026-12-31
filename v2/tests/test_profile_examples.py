@@ -59,7 +59,16 @@ class ProfileExamples(TestCase):
         choices = schema["properties"]["shape"]["enum"]
         self.assertCountEqual(choices, [
             "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley",
-            "keyed_pulley", "flange", "plate", "array_plate", "extrude", "revolve", "arc_extrude",
+            "keyed_pulley", "flange", "plate", "array_plate", "extrude", "revolve", "arc_extrude", "compound",
         ])
         for request in batch.read_input(EXAMPLE):
             self.assertIn(request["shape"], choices)
+
+    def test_compound_design_volumes(self):
+        path = EXAMPLE.with_name("compound-parts.json")
+        pi = math.pi
+        expected = [(736 - 0.5 - (4 - pi)) * 30, 57600 - 557 * pi,
+                    9750 * pi, 13110 * pi, 30080, 11700 * pi]
+        for row, target in zip(batch.preview(path)["items"], expected, strict=True):
+            self.assertEqual(row["request"]["shape"], "compound")
+            self.assertAlmostEqual(row["expected_mm3"], target)

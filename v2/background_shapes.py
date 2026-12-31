@@ -251,6 +251,9 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if k == "compound":
+        digest(data)
+        return _load("compound69").compile_plan(ops, profile_recipe, p)
     if k == "keyed_pulley":
         # Already centered along X. Placement keys would defeat the fixed recipe.
         job = {"op": "production", "kind": k, "params": dict(p)}
@@ -338,6 +341,8 @@ def execute(nx, session, data):
     job, cuts, expected = recipe(data)
     if job is None:
         raise ValueError("use the original block builder")
+    if job["op"] == "compound":
+        return _load("compound69").execute(ops, journal, nx, session, job, expected)
     if job["op"] in ("extrude", "revolve"):
         journal.check_part(nx, session, job)
         journal.solid(nx, session.Parts.Work, job)

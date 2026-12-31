@@ -45,7 +45,16 @@ def build(nx, session, key):
     else:
         if session.Parts.Work.Tag != part.Tag:
             raise RuntimeError("different work part")
-        receipt["volume_mm3"] = shapes.execute(nx, session, data)
+        try:
+            receipt["volume_mm3"] = shapes.execute(nx, session, data)
+        except Exception as exc:
+            if data.get("shape") == "compound":
+                step = getattr(exc, "step_index", None)
+                failure = {"step": step if type(step) is int and 1 <= step <= 64 else None,
+                           "error": type(exc.__cause__ or exc).__name__}
+                with (path / "geometry_failure.json").open("x", encoding="utf8") as stream:
+                    json.dump(failure, stream)
+            raise
     bodies = list(part.Bodies)
     if len(bodies) != 1 or not bodies[0].IsSolidBody:
         raise RuntimeError("invalid solid count")
