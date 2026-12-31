@@ -429,6 +429,24 @@ def read(ops, nx, session, method):
         raise ValueError("select a displayed metric part")
     if method.startswith("nx_params:"):
         return feature_data(part, method.split(":", 1)[1])
+    if method == "nx_expression_values":
+        rows = []
+        for expr in part.Expressions.GetVisibleExpressions():
+            if len(rows) >= 100:
+                raise ValueError("expression list exceeds test limit")
+            try:
+                value = expr.Value
+            except (AttributeError, nx.NXException):
+                value = None
+            if type(value) not in (float, int) or not math.isfinite(value):
+                value = None
+            units = getattr(expr, "Units", None)
+            unit = str(units.Name) if units is not None else None
+            rows.append(dict(name=str(expr.Name), value=value, unit=unit,
+                             formula=str(expr.RightHandSide)[:100]))
+        if len(json.dumps(rows).encode("utf8")) > 30000:
+            raise ValueError("expression list too large")
+        return {"expressions": rows}
     if method == "nx_expressions":
         return {"expressions": expressions(part.Expressions.GetVisibleExpressions())}
     if method == "nx_sheet_bodies":

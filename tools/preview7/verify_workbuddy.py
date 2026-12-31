@@ -84,7 +84,7 @@ async def check_menu(client, expected):
     return sorted(rows)
 
 
-async def call(client, name, **kwargs):
+async def call(client, name, /, **kwargs):
     require(not name.startswith("nx_gui_"), "GUI operations are outside this check")
     response = await client.call_tool(name, kwargs)
     require(not response.isError and isinstance(response.structuredContent, dict), "call failed: " + name)

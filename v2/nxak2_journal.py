@@ -1,5 +1,6 @@
 """Play manually in an idle NX test session. Bounded, foreground, read only."""
 
+import os
 from pathlib import Path
 
 LISTS = {
@@ -62,6 +63,7 @@ def inspect_session(session, method):
         }
     out = {"connected": True, "work_part": part is not None}
     if method == "nx_status":
+        out["work_pid"] = os.getpid()
         tag = getattr(part, "Tag", None)
         out["work_id"] = str(tag) if tag is not None else None
     if method == "nx_part_info" and part is not None:
@@ -100,6 +102,7 @@ def main():
         extra = method in (
             "nx_sheet_bodies",
             "nx_expressions",
+            "nx_expression_values",
             "nx_list_drafting_views",
             "nx_list_dimensions",
         ) or method.startswith(("nx_list_faces:", "nx_params:"))

@@ -76,6 +76,11 @@ def launch_args(package, root, key, live, integrated=False):
         args += ["--background", "--gui"]
         if integrated:
             args += ["--live", "--inspect", "--model"]
+            for module, flag in (("workbuddy_queries.py", "--queries"), ("workbuddy_edit.py", "--edit")):
+                file = script.with_name(module)
+                if file.exists():
+                    regular(file)
+                    args.append(flag)
         elif live:
             args.append("--live")
     return args
@@ -100,6 +105,8 @@ async def verify_offline_guards(client, folder):
     calls = {
         "nx_list_bodies": {}, "nx_list_features": {}, "nx_release": {},
         "nx_box": {"l": 10, "w": 10, "h": 5}, "nx_save_part": {},
+        "nx_measure_distance": {"body_id": "old", "edge_index_1": 0, "edge_index_2": 1},
+        "nx_hole": {"body_id": "old", "center": {"x": 2, "y": 2}, "diameter": 1, "depth": 2},
     }
     for name, args in calls.items():
         require((await client.call_tool(name, args)).isError)
@@ -122,6 +129,8 @@ async def probe_stdio(launches, root, scratch):
         runtime = RUNTIME
         extra = {}
         if integrated:
+            extra["edit_requested"] = "--edit" in launches["nx_runtime"]
+            extra["queries_requested"] = "--queries" in launches["nx_runtime"]
             from core_migration import read_catalog
             from verify_workbuddy_live import expected_names
 
@@ -132,7 +141,7 @@ async def probe_stdio(launches, root, scratch):
             runtime = {key: catalog[key] for key in names}
             require(all(migration_schema.compare(runtime[k], v)["equal"] for k, v in RUNTIME.items()))
             runtime.update(additions)
-            extra = dict(v1_runtime_matched=len(names), api_inputs_matched=len(API),
+            extra.update(v1_runtime_matched=len(names), api_inputs_matched=len(API),
                          extra_tools=sorted(additions), catalog_sha256=digest,
                          unbound_writes_rejected=True, offline_reads_rejected=True)
     finally:

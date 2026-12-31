@@ -4,6 +4,7 @@ Uses executor and Journal functions directly, without NX, transport or MCP wrapp
 Run with python -I -S -B verify_read_contract.py --runtime ... --package ...
 """
 import argparse
+import os
 import json
 from pathlib import Path
 import sys
@@ -46,7 +47,7 @@ def verify(runtime, package):
         require(first["connected"] is True and first["nx_version"] == "simulated"
                 and first["bridge_protocol"] == 1, "legacy status")
         require(second == {"connected": True, "work_part": part is not None,
-                           "work_id": str(part.Tag) if part is not None else None}
+                           "work_pid": os.getpid(), "work_id": str(part.Tag) if part is not None else None}
                 and second["work_part"] is (part is not None), "native status")
         ref = first["active_part"]
         if part is None:

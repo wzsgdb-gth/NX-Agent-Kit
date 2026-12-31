@@ -123,6 +123,10 @@ def run(package, catalog):
         extra["inspect"] = True
     if (code / "workbuddy_shapes.py").is_file():
         extra["model"] = True
+    if (code / "workbuddy_queries.py").is_file():
+        extra["queries"] = True
+    if (code / "workbuddy_edit.py").is_file():
+        extra["edit"] = True
     runtime = workbuddy_runtime.create(code, live=True, background=False, gui=False, **extra)
     menus = dict(native=native, workbuddy_runtime=registered(runtime),
                  release_mcp=registered(release_mcp.create(code)),

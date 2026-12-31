@@ -653,6 +653,18 @@ class Workshop(TestCase):
         self.stage("refresh", {"sheet": info["sheet_id"]}, info["snapshot"])
         return sheet
 
+    def test_expression_values_use_nx_numbers_only(self):
+        items = [NS(Name="l", Value=12.5, RightHandSide="25/2", Units=NS(Name="Millimeter")),
+                 NS(Name="note", Value=None, RightHandSide="123", Units=None)]
+        self.part.Expressions = MagicMock()
+        self.part.Expressions.GetVisibleExpressions.return_value = items
+        values = self.read("nx_expression_values")["expressions"]
+        self.assertEqual(values[0], dict(name="l", value=12.5, formula="25/2", unit="Millimeter"))
+        self.assertIsNone(values[1]["value"])
+        self.part.Expressions.GetVisibleExpressions.return_value = items * 51
+        with self.assertRaises(ValueError):
+            self.read("nx_expression_values")
+
     def test_no_active_sheet_is_readable_but_has_no_write_target(self):
         self.part.DrawingSheets.CurrentDrawingSheet = None
         result = self.read("nx_list_drafting_views")

@@ -90,8 +90,13 @@ with patch.object(Path, "home", return_value=folder):
     if __TUBE__ or __PLATE__:
         along, u, v = (0, 1, 2) if __TUBE__ else (2, 0, 1)
         surfaces = []
+        elevations = []
         for face in body.GetFaces():
             if face.SolidFaceType == NXOpen.Face.FaceType.Planar:
+                if __BLIND__:
+                    _,p,d,_,_,_,_ = NXOpen.UF.UFSession.GetUFSession().Modeling.AskFaceData(face.Tag)
+                    if abs(abs(d[2]) - 1) < 1e-8:
+                        elevations.append(p[2])
                 continue
             if face.SolidFaceType != NXOpen.Face.FaceType.Cylindrical:
                 raise RuntimeError("unexpected curved surface")
@@ -100,6 +105,8 @@ with patch.object(Path, "home", return_value=folder):
                 raise RuntimeError("unexpected cylinder direction")
             surfaces.append([p[u],p[v],2*r,box[along],box[along+3],sign])
         row["cylinders"] = surfaces
+        if __BLIND__:
+            row["horizontal_planes_z_mm"] = sorted(elevations)
     result = dict(measurement=row, solid_count=1, units="mm", dest_exists=dest.exists(),
                   generic_api=hasattr(session.DexManager, "CreateStepImporter"),
                   ap214_api=hasattr(session.DexManager, "CreateStep214Importer"))
@@ -108,9 +115,11 @@ with (folder / "readback.json").open("x", encoding="ascii") as stream:
 """
 
 
-def check_geometry(row, tube=False, plate=False):
+def check_geometry(row, tube=False, plate=False, *, blind=False):
+    if blind and (tube or not plate):
+        raise ValueError("blind holes require the plate fixture")
     if tube or plate:
-        expected = [[0,0,6,0,20,-1], [0,0,12,0,20,1]] if tube else [[10,6,4,0,5,-1]]
+        expected = [[0,0,6,0,20,-1], [0,0,12,0,20,1]] if tube else [[10,6,4,0,2 if blind else 5,-1]]
         found = set()
         for face in row["cylinders"]:
             matches = [i for i, ref in enumerate(expected)
@@ -121,9 +130,21 @@ def check_geometry(row, tube=False, plate=False):
             found.add(matches[0])
         dimensions = [0,-6,-6,20,6,6] if tube else [0,0,0,20,12,5]
         area, volume = (414*math.pi,540*math.pi) if tube else (800+12*math.pi,1200-20*math.pi)
+        if blind:
+            area, volume = 800 + 8 * math.pi, 1200 - 8 * math.pi
+            # UF cylinder boxes include importer padding. Use actual plane
+            # origins for the axial length and the side of the cut.
+            planes = row["horizontal_planes_z_mm"]
+            if (len(planes) != 3
+                    or not all(math.isclose(z, ref, rel_tol=0, abs_tol=0.001)
+                               for z, ref in zip(planes, [0, 2, 5], strict=True))
+                    or not math.isclose(planes[1] - planes[0], 2, rel_tol=0, abs_tol=0.001)):
+                raise RuntimeError("wrong blind hole floor or depth")
+        planar = 2 if tube else 7 if blind else 6
         if (len(found) != len(expected)
-                or row["face_count"] - len(row["cylinders"]) != (2 if tube else 6)
-                or abs(row["area_mm2"] - area) > 0.001 or abs(row["volume_mm3"] - volume) > 0.001
+                or row["face_count"] - len(row["cylinders"]) != planar
+                or not math.isclose(row["area_mm2"], area, rel_tol=0, abs_tol=0.001)
+                or not math.isclose(row["volume_mm3"], volume, rel_tol=0, abs_tol=0.001)
                 or not all(math.isclose(a,b,rel_tol=0,abs_tol=0.005)
                            for a,b in zip(row["bounds_mm"],dimensions,strict=True))):
             raise RuntimeError("unexpected STEP fixture: %s" % row)
@@ -138,7 +159,9 @@ def check_geometry(row, tube=False, plate=False):
         raise RuntimeError("imported geometry differs from synthetic fixture: %s" % row)
 
 
-def readback(capture, v2, root, source, digest, reference, tube=False, plate=False):
+def readback(capture, v2, root, source, digest, reference, tube=False, plate=False, *, blind=False):
+    if blind and (tube or not plate):
+        raise ValueError("blind holes require the plate fixture")
     files = capture.files
     runner, stamp = files._runner_stamp(root)
     before = files._snapshot(source)
@@ -162,6 +185,7 @@ def readback(capture, v2, root, source, digest, reference, tube=False, plate=Fal
         code = JOURNAL.replace("__RUN_ID__", env["NXAK_ROUNDTRIP"])
         code = code.replace("__STEP_HASH__", digest).replace("__REFERENCE__", str(reference))
         code = code.replace("__TUBE__", str(tube)).replace("__PLATE__", str(plate))
+        code = code.replace("__BLIND__", str(blind))
         ast.parse(code, feature_version=(3, 7))
         journal = folder / "roundtrip.py"
         with journal.open("x", encoding="ascii") as stream:
@@ -179,7 +203,7 @@ def readback(capture, v2, root, source, digest, reference, tube=False, plate=Fal
         if (files._runner_stamp(root) != (runner, stamp)
                 or files._snapshot(source) != before or files._snapshot(step) != copy):
             raise RuntimeError("runner or STEP changed")
-        check_geometry(report["measurement"], tube, plate)
+        check_geometry(report["measurement"], tube, plate, blind=blind)
         return dict(report, reference=reference, schema=schema[1].decode("ascii"),
                     step_unchanged=True)
 

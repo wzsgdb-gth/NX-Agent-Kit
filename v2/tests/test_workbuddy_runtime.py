@@ -221,8 +221,8 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.confirm.assert_not_called()
 
 
-    def live_app(self):
-        app = rt.create(self.root, live=True)
+    def live_app(self, **opts):
+        app = rt.create(self.root, live=True, **opts)
         self.context = SimpleNamespace(session=object())
         self.enterContext(patch.object(app, "get_context", return_value=self.context))
         self.endpoint = self.enterContext(patch.object(rt.channel, "pin", return_value="e" * 64))
@@ -256,6 +256,64 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.read = read
         self.transport = self.enterContext(patch.object(rt.channel, "query", side_effect=read))
         return app
+
+    async def test_edit_binding_and_invalidation(self):
+        import task_journal as tasks
+
+        with self.assertRaises(ValueError):
+            rt.create(self.root, live=True, inspect=True, edit=True)
+        app = self.live_app(inspect=True, model=True, edit=True)
+        app.tracker.part = "fixture.prt"
+        app.tracker.binding = tasks.file_binding(dict(op="save", path="fixture.prt"))
+        app.tracker.work_id = [77, "43"]
+        snapshot, pid, edge = "a" * 64, 77, "9"
+
+        def current(path, method, expected, *, pinned):
+            if method == "nx_list_edges:77":
+                return dict(result=dict(body_id="77", edges=[dict(index=0, tag=edge, vertices_mm=[])],
+                                        snapshot=snapshot, partial=False))
+            data = self.read(path, method, expected, pinned=pinned)
+            if method == "nx_status":
+                data["result"]["work_pid"] = pid
+            elif method == "nx_measure":
+                data["result"]["snapshot"] = snapshot
+            return data
+        self.transport.side_effect = current
+        await app.list_tools()
+
+        async def select():
+            return (await self.call(app, rt.LIST))["objects"][0]["id"]
+
+        async def drill(ref):
+            return await self.call(app, "nx_hole", body_id=ref, center=dict(x=0,y=1),
+                                   diameter=0.5, depth=5)
+
+        ref = await select()
+        pid = 88
+        with self.assertRaisesRegex(Exception, "bound work part"):
+            await drill(ref)
+        pid = 77
+        ref = await select()
+        snapshot = "b" * 64
+        with self.assertRaisesRegex(Exception, "geometry changed"):
+            await drill(ref)
+        ref = await select()
+        args = dict(body_id=ref, offset=0.1, edge_indices=[0])
+        with self.assertRaisesRegex(Exception, "listed edges"):
+            await self.call(app, "nx_chamfer", **args)
+        await self.call(app, "nx_list_edges", body_id=ref)
+        edge = "10"
+        with self.assertRaisesRegex(Exception, "edges changed"):
+            await self.call(app, "nx_chamfer", **args)
+        self.assertFalse(tasks.ticket().exists())
+        result = await drill(await select())
+        self.assertFalse(app.references)
+        self.assertEqual(result["state"], "pending_manual_review")
+        data = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(data["bound_work"]["id"], [77, "43"])
+        self.assertEqual(data["job"]["snapshot"], snapshot)
+        self.assertEqual(data["job"]["params"]["target"], "77")
+        self.assertTrue((await self.call(app, rt.RELEASE))["release_requested"])
 
     async def test_live_menu_and_release(self):
         app = self.live_app()

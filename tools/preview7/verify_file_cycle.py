@@ -274,7 +274,7 @@ async def make_draft(client, tube):
     return dict(sketch_id=key, distance=5)
 
 
-async def session_client(v2, root, folder, token, proc, sketch, tube, integrated, shaft):
+async def session_client(v2, root, folder, token, proc, sketch, tube, integrated, shaft, edit=None):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -305,6 +305,8 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
             calls.insert(1, ("nx_shaft", {"segments":[{"d":20,"len":10},{"d":12,"len":20}]}))
         elif not (sketch or tube):
             calls.insert(1, ("nx_box", dict(l=20,w=12,h=5,center=True,origin=[10,6,2.5])))
+    if edit:
+        edit.configure(args, calls, extra)
     tools = sorted({name for name, _ in calls} | extra)
     for name in tools:
         args.extend(["--only", name])
@@ -312,7 +314,7 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
     ids = set()
     async with stdio_client(cfg) as streams, ClientSession(*streams) as client:
         await client.initialize()
-        if sorted(t.name for t in (await client.list_tools()).tools) != tools:
+        if sorted(t.name for t in (await client.list_tools()).tools) != (edit.initial(tools) if edit else tools):
             raise RuntimeError("wrong file menu")
         for index, (name, arguments) in enumerate(calls):
             label = token + "-" + str(index)
@@ -322,7 +324,10 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
                 raise RuntimeError("not an empty private queue")
             if name in ("nx_extrude", "nx_revolve"):
                 arguments = await make_draft(client, tube)
-            response = await client.call_tool(name, arguments)
+            if edit and name == "nx_hole":
+                response = await edit.stage(client, folder, proc)
+            else:
+                response = await client.call_tool(name, arguments)
             if response.isError:
                 raise RuntimeError("MCP rejected %s: %s" % (name, str(response.content)[:320]))
             info = response.structuredContent
@@ -363,10 +368,10 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
     return len(ids)
 
 
-def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft):
+def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit=None):
     async def drive(proc):
         async with asyncio.timeout(180):
-            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube, integrated, shaft)
+            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube, integrated, shaft, edit)
 
     with (folder / "runner.log").open("x+b") as log:
         with subprocess.Popen(
@@ -390,7 +395,9 @@ def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated
                 raise RuntimeError(log.read()) from exc
 
 
-def run(package, root, session=False, *, step_check=None, sketch=False, tube=False, integrated=False, shaft=False):
+def run(package, root, session=False, *, step_check=None, sketch=False, tube=False, integrated=False, shaft=False, edit=None):
+    if edit and (not integrated or not session or tube or sketch or shaft):
+        raise ValueError("only the private integrated box supports editing")
     if (integrated and not session) or (shaft and (not integrated or sketch or tube)):
         raise ValueError("integrated fixtures require one shape and --session")
     if (sketch or tube) and (not session or (sketch and tube)):
@@ -409,7 +416,11 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             capture._copy(v2 / name, folder / name)
         env = capture.nx_process.environment(root, folder)
         env["NXAK_FILE_CYCLE"] = secrets.token_hex(16)
-        code = JOURNAL.replace("__RUN_ID__", env["NXAK_FILE_CYCLE"])
+        if edit:
+            for name in ("nxak2_journal.py", "channel.py"):
+                capture._copy(v2 / name, folder / name)
+        template = edit.journal(JOURNAL) if edit else JOURNAL
+        code = template.replace("__RUN_ID__", env["NXAK_FILE_CYCLE"])
         code = code.replace("__FILE_SESSION__", str(bool(session)))
         code = code.replace("__SKETCH__", str(bool(sketch)))
         code = code.replace("__TUBE__", str(bool(tube)))
@@ -423,7 +434,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             raise RuntimeError("runner changed")
         count = 0
         if session:
-            count = session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft)
+            count = session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit)
         else:
             proc = subprocess.run(
                 [str(runner), str(journal)], cwd=folder, env=env,
@@ -442,6 +453,8 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             expected.insert(1, "revolve" if tube else "extrude")
         elif integrated:
             expected.insert(1, "shaft" if shaft else "box")
+        if edit:
+            expected.insert(2, "hole")
         if (result["operations"] != expected
                 or result["empty_after_close"] is not True
                 or files._snapshot(source)[-1] != result["prt_sha256"]

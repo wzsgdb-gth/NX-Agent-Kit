@@ -4,6 +4,7 @@ Only V2 task IDs are resolved. The saved artifact digest does not certify
 reopened geometry. GUI observations and cancellation are bound to one session.
 """
 import argparse
+from contextlib import contextmanager
 import asyncio
 import importlib
 import math
@@ -71,6 +72,10 @@ class Runtime(serve.BoundMenu):
         self.inspect_names = frozenset()
         self.needs_body = frozenset()
         self.model = {}
+        self.queries = frozenset()
+        self.edit_names = frozenset()
+        self.edge_sets = {}
+        self.selection = None
         self.owner = None
         self.write_lock = asyncio.Lock()
         self.pending = None
@@ -85,9 +90,14 @@ class Runtime(serve.BoundMenu):
         except ValueError:
             return self  # Direct in-process calls have no MCP request context.
 
+    def invalidate(self):
+        self.references.clear()
+        self.edge_sets.clear()
+        self.selection = None
+
     def bind(self, value):
         if value != self.binding:
-            self.references.clear()
+            self.invalidate()
             self.binding = value
 
     def read(self, digest, name):
@@ -166,6 +176,9 @@ class Runtime(serve.BoundMenu):
         if self.live and LIST in blocked:
             for name in self.needs_body | {CHECK}:
                 blocked.setdefault(name, "requires nx_list_bodies")
+        if "nx_list_edges" in blocked:
+            for name in self.edit_names.intersection({"nx_edge_blend", "nx_chamfer"}):
+                blocked.setdefault(name, "requires nx_list_edges")
         if OBSERVE in blocked:
             blocked.setdefault(CANCEL, "requires observation in the same session")
         return blocked
@@ -186,6 +199,9 @@ class Runtime(serve.BoundMenu):
         if name in self.model:
             async with self.write_lock:
                 return await self.call_model(name, args)
+        if name in self.queries:
+            import workbuddy_queries
+            workbuddy_queries.validate_inputs(name, args)
         if name in self.inspect_names:
             for field in ("limit", "max_depth"):
                 if field in args and type(args[field]) is not int:
@@ -201,8 +217,12 @@ class Runtime(serve.BoundMenu):
             for value in (args.get("tolerance", 0.001), 0 if args.get("expected_volume") is None else args["expected_volume"]):
                 if type(value) not in (int, float) or not 0 <= value < math.inf:
                     raise ValueError("expected nonnegative finite volume and tolerance")
-        return await super().call_tool(name, arguments)
-
+        result = await super().call_tool(name, arguments)
+        if name == "nx_list_edges" and self.edit_names:
+            data = result[1] if isinstance(result, tuple) else result
+            ref = data["body_id"]
+            self.edge_sets[ref] = (data["snapshot"], {r["index"]: r["tag"] for r in data["edges"]})
+        return result
 
     async def call_model(self, name, args):
         import task_journal as tasks
@@ -226,6 +246,9 @@ class Runtime(serve.BoundMenu):
                 self.pending = None
             if name in shapes.NAMES:
                 shapes.validate_inputs(name, args)
+            if name in self.edit_names:
+                import workbuddy_edit
+                workbuddy_edit.validate_inputs(name, args)
             self.owner = session
         result = await self.model[name].call_tool(name, args)
         if name != "nx_task_status":
@@ -235,7 +258,8 @@ class Runtime(serve.BoundMenu):
             if data.get("state") == "pending_manual_review":
                 self.pending = data["task_id"]
                 self.submitted.add(self.pending)
-                self.bind(None)
+                # Preserve the ability to release the listener. Object IDs expire.
+                self.invalidate()
         return result
 
 
@@ -245,6 +269,7 @@ def register_model(app):
     import task_journal
 
     drafts = workbuddy_sketch.create(app.root)
+    app.tracker = drafts.file_session
     shapes = serve.StrictMenu("nxak_model_shapes")
     shapes.expected = app.expected
     workbuddy_shapes.register(shapes, app.root, drafts.file_session)
@@ -263,11 +288,57 @@ def register_model(app):
     app.names = app.names | app.model.keys()
 
 
+def register_edit(app):
+    import workbuddy_edit as adapter
+
+    @contextmanager
+    def resolve(body_id, *, edges=None):
+        tag = app.references.get(body_id)
+        if not tag or not app.selection:
+            raise ValueError("list the current bodies before editing")
+        with app.tracker.selected():
+            identity = app.live_read("nx_status")
+            current = [identity.get("work_pid"), identity.get("work_id")]
+            if (type(current[0]) is not int or not app.tracker.work_id or
+                    current != app.tracker.work_id or current != app.selection[0]):
+                app.invalidate()
+                raise ValueError("listener is not the bound work part")
+            measured = app.live_read("nx_measure")
+            snapshot = measured.get("snapshot")
+            match = [row for row in measured["bodies"] if row["id"] == tag]
+            if (not snapshot or snapshot != app.selection[1] or len(match) != 1 or
+                    measured.get("part_id") != current[1]):
+                app.invalidate()
+                raise ValueError("geometry changed; refresh the body list")
+            if edges is not None:
+                stamp, indices = app.edge_sets.get(body_id, (None, {}))
+                if snapshot != stamp or not set(edges) <= indices.keys():
+                    raise ValueError("use explicitly listed edges from this selection")
+                check = app.live_read("nx_list_edges:" + tag)
+                fresh = {r["index"]: r["tag"] for r in check["edges"]}
+                if (check.get("body_id") != tag or check.get("snapshot") != stamp or
+                        any(fresh.get(i) != indices[i] for i in edges)):
+                    app.invalidate()
+                    raise ValueError("edges changed; refresh the body list")
+            yield tag, snapshot, match[0]["bounds_mm"]
+
+    service = serve.StrictMenu("nxak_review_edits")
+    service.expected = app.expected
+    adapter.register(service, app.root, resolve)
+    app.edit_names = frozenset(adapter.NAMES)
+    for tool in service._tool_manager.list_tools():
+        app.add_tool(tool.fn, name=tool.name, description=tool.description)
+        app.model[tool.name] = service
+    app.names |= app.edit_names
+    app.inspect_names |= app.edit_names
+    app.needs_body |= app.edit_names
+
+
 def register_live(app):
     @app.tool()
     def nx_list_bodies() -> dict[str, object]:
         """List up to 50 bodies. Use only the latest returned references in this session."""
-        app.references.clear()
+        app.invalidate()
         data = app.live_read(LIST)
         rows = data.get("objects")
         if (data.get("status") not in ("success", "partial")
@@ -282,6 +353,12 @@ def register_live(app):
             ref = "body_" + secrets.token_hex(16)
             refs[ref] = row["id"]
             objects.append(dict(row, id=ref))
+        if app.edit_names and refs:
+            identity = app.live_read("nx_status")
+            measured = app.live_read("nx_measure")
+            if measured.get("part_id") != app.binding[2] or not measured.get("snapshot"):
+                raise ValueError("cannot establish editing snapshot")
+            app.selection = ([identity.get("work_pid"), identity.get("work_id")], measured["snapshot"])
         app.references = refs
         return dict(data, objects=objects)
 
@@ -299,7 +376,7 @@ def register_live(app):
             raise ValueError("measurement belongs to a different work part")
         matches = [row for row in data["bodies"] if row["id"] == tag]
         if len(matches) != 1:
-            app.references.clear()
+            app.invalidate()
             raise ValueError("expected one measured solid; refresh nx_list_bodies")
         row = matches[0]
         bounds, volume = row["bounds_mm"], row["volume_mm3"]
@@ -319,7 +396,12 @@ def register_live(app):
         return dict(result, status="success", message="V2 read-only Journal release requested.")
 
 
-def create(root, *, background=False, gui=False, live=False, inspect=False, model=False):
+def create(root, *, background=False, gui=False, live=False, inspect=False, model=False,
+           edit=False, queries=False):
+    if edit and not (live and inspect and model):
+        raise ValueError("--edit requires --live --inspect --model")
+    if queries and not (live and inspect):
+        raise ValueError("--queries requires --live --inspect")
     if inspect and not live:
         raise ValueError("--inspect requires --live")
     root = Path(root).resolve(strict=True)
@@ -337,8 +419,17 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
                 {t.name for t in app._tool_manager.list_tools()} != LIVE | app.inspect_names):
             raise ValueError("inconsistent inspection registrations")
         app.names |= app.inspect_names
+    if queries:
+        import workbuddy_queries
+        workbuddy_queries.register(app)
+        app.queries = frozenset(workbuddy_queries.NAMES)
+        app.inspect_names |= app.queries
+        app.needs_body |= workbuddy_queries.NEEDS_BODY
+        app.names |= app.queries
     if model:
         register_model(app)
+    if edit:
+        register_edit(app)
     native = serve.BoundMenu("internal_runtime")
     bg.register(native, root, expected_runner=app.pin)
     windows.register(native, root)
@@ -430,9 +521,11 @@ if __name__ == "__main__":
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--model", action="store_true")
+    parser.add_argument("--edit", action="store_true")
+    parser.add_argument("--queries", action="store_true")
     parser.add_argument("--only", action="append")
     args = parser.parse_args()
     server = create(args.root, background=args.background, gui=args.gui, live=args.live,
-                    inspect=args.inspect, model=args.model)
+                    inspect=args.inspect, model=args.model, edit=args.edit, queries=args.queries)
     serve.restrict(server, args.only)
     server.run(transport="stdio")

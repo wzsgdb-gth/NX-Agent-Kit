@@ -124,6 +124,14 @@ class WorkBuddyRehearsal(unittest.TestCase):
         self.assertFalse(report["commands_executed"] or report["client_changed"])
         self.assertEqual(self.cfg.read_bytes(), self.original)
 
+    def test_integrated_optional_selection_modules(self):
+        for filename in ("workbuddy_queries.py", "workbuddy_edit.py"):
+            (self.base / "v2" / filename).write_text("# optional")
+        proposed = wb.candidate(self.obj, self.base, Path(sys.executable), self.nx, integrated=True)
+        launches = wb.checked_launches(proposed, self.base, self.nx, False, True)
+        self.assertEqual(launches["nx_runtime"][-2:], ["--queries", "--edit"])
+        self.assertNotIn("--edit", launches["nx_api"])
+
     def test_integrated_validation_cannot_be_silently_downgraded(self):
         prepared = wb.candidate(self.obj, self.base, Path(sys.executable), self.nx, integrated=True)
         commands = wb.checked_launches(prepared, self.base, self.nx, False, True)
@@ -144,7 +152,7 @@ class WorkBuddyRehearsal(unittest.TestCase):
 
         client = Client()
         wb.asyncio.run(wb.verify_offline_guards(client, self.base))
-        for client.accepted in ("nx_list_features", "nx_save_part", "nx_box"):
+        for client.accepted in ("nx_list_features", "nx_save_part", "nx_box", "nx_hole", "nx_measure_distance"):
             with self.assertRaises(ValueError):
                 wb.asyncio.run(wb.verify_offline_guards(client, self.base))
         client.accepted = None
