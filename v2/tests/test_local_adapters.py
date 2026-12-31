@@ -134,12 +134,12 @@ class Profiles(TestCase):
 
         git("init", "-q")
         code = repo / "adapter.py"
-        code.write_text("raise AssertionError('never execute')", encoding="utf8")
+        code.write_text("def adapt(version): return {'version': version}", encoding="utf8")
         self.cli("share", *commit(), fail=True)
         (repo / "LICENSE").write_text("Example", encoding="utf8")
         good = commit()
         result = self.cli("share", *good)
-        self.assertNotIn("never execute", str(result))
+        self.assertNotIn("def adapt", str(result))
         self.assertNotIn(str(repo), str(result))
         self.cli("share", *good, "--open", "wrong", fail=True)
         code.write_text("def broken(", encoding="utf8")
@@ -148,6 +148,39 @@ class Profiles(TestCase):
         code.write_text("pass", encoding="utf8")
         (repo / "private.prt").write_bytes(b"part")
         self.cli("share", *commit(), fail=True)
+        browser.assert_not_called()
+
+    @patch("adapt.dc_mcp._build", return_value="1872.1500.0.0")
+    @patch("local_adapters.webbrowser.open")
+    @patch("community_upload.upload")
+    @patch("local_adapters.read_snapshot")
+    def test_publish_requires_matching_review(self, snapshot, upload, browser, build):
+        self.activate()
+        files = {"LICENSE": b"Example", "adapter.py": b"BUILD = 1872"}
+        snapshot.return_value = ("a" * 40, files)
+        target = "example/nx-adapter-1872"
+        args = ("share", "--repo", self.home, "--target", target)
+        preview = self.cli(*args)
+        self.assertFalse(preview["uploaded"])
+        digest = preview["publish_sha256"]
+        self.cli(*args, "--open", digest, fail=True)
+        self.cli(*args[:-1], "example/different", "--publish", digest, fail=True)
+        snapshot.return_value = ("b" * 40, files)
+        self.cli(*args, "--publish", digest, fail=True)
+        snapshot.return_value = ("a" * 40, dict(files, extra=b"unknown"))
+        self.cli(*args, "--publish", digest, fail=True)
+        snapshot.return_value = ("a" * 40, files)
+        self.live["work_part"] = False
+        self.cli(*args, "--publish", digest, fail=True)
+        self.live["work_part"] = True
+        upload.assert_not_called()
+        upload.return_value = f"https://github.com/{target}/commit/" + "f" * 40
+        result = self.cli(*args, "--publish", digest)
+        self.assertTrue(result["uploaded"])
+        self.assertFalse(result["issue_submitted"])
+        self.assertIn(upload.return_value, result["draft"]["body"])
+        self.assertNotIn(str(self.home), str(result))
+        upload.assert_called_once_with(files, target, preview["snapshot"]["digest"])
         browser.assert_not_called()
 
     def test_share_unknown_build(self):

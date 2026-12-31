@@ -74,6 +74,31 @@ class Worker(unittest.TestCase):
             worker.invoke(source.encode(), "echo", {}, timeout=timeout)
         self.assertEqual(len(self.procs), before + 1)
 
+    def test_computation_guard_applies_to_probe_and_call(self):
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as tmp:
+            local = Path(tmp) / "test.py"
+            local.write_text("pass", encoding="utf8")
+            for statement in (
+                f"open({ascii(str(local))}, 'rb')",
+                "open('output.txt', 'w')",
+                "import os; os.mkdir('output')",
+                "import socket; socket.socket()",
+                "import ctypes; ctypes.CDLL(None)",
+            ):
+                for operation, args in ((worker.probe, ()), (worker.invoke, ({},))):
+                    with self.subTest(statement=statement, operation=operation.__name__):
+                        before = len(self.procs)
+                        with self.assertRaisesRegex(ValueError, "^mcp_call_failed_no_retry$"):
+                            operation((statement + "\n" + SERVER).encode(), "echo", *args)
+                        self.assertEqual(len(self.procs), before + 1)
+                        self.assertEqual(self.procs[-1][0].returncode, 73)
+
+    def test_guard_keeps_standard_library_calculations(self):
+        source = "import statistics, fractions, decimal, math\n" + SERVER
+        self.assertEqual(worker.invoke(source.encode(), "echo", {}), "{}")
+
     def test_bad_handshake_or_listing_never_calls(self):
         for old, new in [
             ('"protocolVersion":"2025-06-18"', '"protocolVersion":"old"'),

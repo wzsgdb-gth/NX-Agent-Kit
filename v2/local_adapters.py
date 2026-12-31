@@ -145,7 +145,7 @@ def git_environment():
     return env
 
 
-def review_source(repo, source):
+def read_snapshot(repo, source):
     """Inspect committed blobs only. Never import the adapter or run a build."""
     if repo is None or not (repo / ".git").is_dir():
         raise ValueError("provide the root of your independent Git repository")
@@ -161,13 +161,13 @@ def review_source(repo, source):
             raise ValueError("cannot read local Git commit") from None
 
     commit = git("rev-parse", "--verify", "HEAD").decode("ascii").strip()
-    if commit != source.rsplit("/", 1)[1]:
+    if source and commit != source.rsplit("/", 1)[1]:
         raise ValueError("source URL must match local HEAD")
     entries = git("ls-tree", "-rlz", commit).rstrip(b"\0").split(b"\0")
     if len(entries) > 64:
         raise ValueError("use manual review for larger repositories")
-    count = 0
-    license_found = False
+    files = {}
+    total = 0
     for entry in entries:
         fields, _, name = entry.partition(b"\t")
         if not fields:
@@ -177,25 +177,20 @@ def review_source(repo, source):
                 or any(part.startswith(b".") for part in name.split(b"/"))
                 or not (name in (b"LICENSE", b"LICENSE.txt") or name.endswith((b".md", b".py")))):
             raise ValueError("only small Python, Markdown and license files supported")
-        data = git("cat-file", "blob", oid.decode("ascii"))
+        total += int(size)
+        if total > 1024 * 1024:
+            raise ValueError("snapshot exceeds 1 MiB")
         try:
-            text = data.decode("utf-8-sig")
-            if "\0" in text:
-                raise ValueError
-            if name.endswith(b".py"):
-                compile(text, "<adapter>", "exec", dont_inherit=True)
-                count += 1
-        except (SyntaxError, UnicodeError, ValueError, OverflowError, RecursionError):
-            raise ValueError("invalid text or Python syntax in submitted commit") from None
-        if name in (b"LICENSE", b"LICENSE.txt", b"LICENSE.md") and text.strip():
-            license_found = True
-    if not count or not license_found:
-        raise ValueError("Python source and a nonempty root license are required")
-    return count
+            path = name.decode("utf-8")
+        except UnicodeError:
+            raise ValueError("expected UTF-8 paths") from None
+        if path in files:
+            raise ValueError("duplicate file")
+        files[path] = git("cat-file", "blob", oid.decode("ascii"))
+    return commit, files
 
 
-def community_draft(report, plan, source=None, repo=None):
-    """Only serialize portable options, never the probe or generated MCP config."""
+def community_draft(report, plan, source=None, audit=None):
     build = report["installations"][0].get("build")
     if not isinstance(build, str) or not re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){3}", build):
         raise ValueError("unknown NX build")
@@ -204,9 +199,6 @@ def community_draft(report, plan, source=None, repo=None):
         r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,99}/commit/[0-9a-f]{40}", source
     ):
         raise ValueError("expected a public GitHub commit URL with full SHA")
-    if source is None and repo is not None:
-        raise ValueError("provide a public commit URL")
-    count = review_source(repo, source) if source else 0
     role = plan["role"]
     recipe = dict(format="nxak-role-v1", build=build, role=role,
                   guide=bool(plan["guide"]), required=sorted(adapt.REQUIRED[role]))
@@ -214,7 +206,7 @@ def community_draft(report, plan, source=None, repo=None):
     body = "\n".join([
         "本机接口复查通过，功能由投稿人报告成功。未经维护者复核。",
         "```json", json.dumps(recipe, sort_keys=True), "```",
-        f"独立源码（本地提交含许可文件，{count} 个 Python 文件语法通过，未执行） {source}"
+        f"独立源码（投稿人本机静态检查，未执行） {source}\n快照 SHA256 {audit['sha256']}"
         if source else "无独立源码，仅分享配置",
         "请提交前补充客户端、测试步骤、预期与实测、权限、停用方法、许可及已知限制。",
         "贡献者署名（默认不列名，Issue 账号公开）",
@@ -223,11 +215,49 @@ def community_draft(report, plan, source=None, repo=None):
     return dict(**draft, preview_sha256=fingerprint(draft), execution_verified=False)
 
 
+def issue_url(draft):
+    query = urlencode({k: draft[k] for k in ("title", "body")})
+    return "https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?" + query
+
+
+def share_checked(report, plan, args):
+    # No network until the exact public target, snapshot and profile are confirmed.
+    draft = community_draft(report, plan)
+    if not args.source and not args.target:
+        if args.repo or args.publish is not None:
+            raise ValueError("expected --source or --target with --repo")
+        return draft
+    if args.publish is not None and not args.target:
+        raise ValueError("--publish requires --target")
+    if args.target and args.open is not None:
+        raise ValueError("upload and issue submission are separate actions")
+    import community_review
+    commit, files = read_snapshot(args.repo, args.source)
+    audit = community_review.review(files)
+    if args.source:
+        return community_draft(report, plan, args.source, audit)
+    import community_upload
+    proposed = community_upload.prepare(files, args.target)
+    approval = fingerprint([draft, proposed, audit, commit])
+    if args.publish is None:
+        return dict(profile=draft["title"], snapshot=proposed, audit=audit,
+                    local_commit=commit, publish_sha256=approval, uploaded=False)
+    if approval != args.publish:
+        raise ValueError("public upload preview changed, review again")
+    try:
+        url = community_upload.upload(files, args.target, proposed["digest"])
+    except (RuntimeError, OSError):
+        raise ValueError("upload not confirmed; check GitHub CLI login and target "
+                         "repository before retrying, it may already exist") from None
+    final = community_draft(report, plan, url, audit)
+    return dict(uploaded=True, source=url, draft=final,
+                issue_editor=issue_url(final), issue_submitted=False)
+
+
 def open_draft(draft, digest):
     if digest != draft["preview_sha256"]:
         raise ValueError("preview changed, review again")
-    query = urlencode({k: draft[k] for k in ("title", "body")})
-    if not webbrowser.open("https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?" + query):
+    if not webbrowser.open(issue_url(draft)):
         raise ValueError("cannot open browser")
     draft["browser_requested"] = True
 
@@ -339,7 +369,7 @@ def operation(args):
                     "live evidence changed or unavailable; recheck the plan"
                 )
             if cmd == "share":
-                return community_draft(report, fresh, args.source, args.repo)
+                return report, fresh
             if cmd == "profile":
                 return adapt.config(
                     root, False, [args.role], report, guide=fresh["guide"]
@@ -376,14 +406,19 @@ def main():
     record.add_argument("outcome", choices=["success", "failure"])
     record.add_argument("--reason", choices=sorted(REMEDIES))
     share = commands.add_parser("share", help="preview a public community issue locally")
-    share.add_argument("--source", help="optional public GitHub commit URL")
-    share.add_argument("--repo", type=Path, help="independent local repository for --source")
+    destination = share.add_mutually_exclusive_group()
+    destination.add_argument("--target", help="new public GitHub owner/repository")
+    share.add_argument("--publish", metavar="PUBLISH_SHA256", help="publish reviewed snapshot publicly")
+    destination.add_argument("--source", help="optional public GitHub commit URL")
+    share.add_argument("--repo", type=Path, help="independent local repository for --source or --target")
     share.add_argument("--open", metavar="PREVIEW_SHA256", help="send preview to GitHub issue editor")
     args = cli.parse_args()
     try:
         result = operation(args)
-        if args.command == "share" and args.open is not None:
-            open_draft(result, args.open)
+        if args.command == "share":
+            result = share_checked(*result, args)
+            if args.open is not None:
+                open_draft(result, args.open)
     except (OSError, RuntimeError, sqlite3.Error, OverflowError):
         cli.exit(2, "cannot access local adapter data or installation\n")
     except ValueError as exc:

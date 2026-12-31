@@ -21,7 +21,37 @@ else:
 _BOOT = """import sys
 if sys.stdin.buffer.read(1) != b'G':
     raise SystemExit(2)
-import runpy
+import os, runpy
+# Guard against accidental I/O by reviewed, computation-only Python plugins.
+# This interpreter-level check is NOT a sandbox for hostile or native code.
+def install_guard():
+    cwd = os.getcwd()
+    library = os.path.dirname(os.__file__)
+    roots = tuple(os.path.normcase(os.path.abspath(path)) for path in
+                  (cwd, library, *sys.path) if path)
+    writes = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC | os.O_EXCL
+    forbidden = (
+        'socket.', 'subprocess.', 'ctypes.', 'winreg.', 'os.exec', 'os.spawn',
+        'os.fork', 'os.posix_spawn', 'os.system', 'os.startfile', 'os.kill',
+        'os.chdir', 'os.remove', 'os.rename', 'os.mkdir', 'os.rmdir', 'os.truncate',
+        'os.link', 'os.symlink', 'os.chmod', 'os.chown', 'os.utime', 'os.setxattr',
+        'os.removexattr', 'shutil.', 'sqlite3.connect', '_winapi.CreateProcess',
+    )
+    def guard(event, args):
+        if event.startswith(forbidden):
+            os._exit(73)
+        if event in ('open', 'os.listdir', 'os.scandir'):
+            if event == 'open' and args[2] & writes:
+                os._exit(73)
+            if not isinstance(args[0], (str, bytes)):
+                os._exit(73)
+            path = os.path.normcase(os.path.abspath(os.fsdecode(args[0])))
+            if not any(path == root or path.startswith(root + os.sep) for root in roots):
+                os._exit(73)
+            if event == 'open' and not path.endswith(('.py', '.pyc', '.zip')):
+                os._exit(73)
+    sys.addaudithook(guard)
+install_guard()
 if len(sys.argv) > 1:
     import importlib.util, os
     names = frozenset(sys.argv[1:])
@@ -150,7 +180,7 @@ def _run(folder, selection, call, deadline, modules):
         raise TimeoutError()
     proc = subprocess.Popen([executable, "-I", "-S", "-B", "-c", _BOOT, *modules],
                             cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, shell=False,
+                            stderr=subprocess.DEVNULL, shell=False, close_fds=True,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     io = None
     try:
