@@ -19,7 +19,7 @@ EXTRA = (
         "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
         "workbuddy_full_plugin", "workbuddy_release_plugin", "workbuddy_check_plugin",
         "workbuddy_project", "workbuddy_full_smoke", "rehearse_workbuddy", "verify_workbuddy",
-        "verify_workbuddy_live", "verify_release_listener")),
+        "verify_workbuddy_live", "verify_release_listener", "verify_workbuddy_sketch")),
 )
 
 
