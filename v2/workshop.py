@@ -42,7 +42,8 @@ VIEWS = {
     "right": "Right",
     "back": "Back",
 }
-SIZES = {"A4": (297.0, 210.0), "A3": (420.0, 297.0)}
+SIZES = {"A4": (297.0, 210.0), "A3": (420.0, 297.0), "A2": (594.0, 420.0),
+         "A1": (841.0, 594.0), "A0": (1189.0, 841.0)}
 READS = (
     "nx_list_dimensions",
     "nx_list_drafting_views",

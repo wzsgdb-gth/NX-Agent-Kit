@@ -248,6 +248,8 @@ V2_FILES = [
     "workbuddy_datum.py",
     "workbuddy_fillet.py",
     "tests/test_workbuddy_fillet.py",
+    "workbuddy_drawing.py",
+    "tests/test_workbuddy_drawing.py",
     "workbuddy_exchange.py",
     "tests/test_workbuddy_exchange.py",
     "workbuddy_shell.py",

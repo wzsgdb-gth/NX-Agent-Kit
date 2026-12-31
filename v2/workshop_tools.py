@@ -193,7 +193,7 @@ def drafting(server, read):
     @server.tool()
     def nx_create_drawing_sheet(
         name: str = "MCP_SHEET_1",
-        size: Literal["A4", "A3"] = "A4",
+        size: Literal["A0", "A1", "A2", "A3", "A4"] = "A4",
         projection: Literal["first", "third"] = "first",
         scale: float = 1.0,
         model_view: str = "Top",

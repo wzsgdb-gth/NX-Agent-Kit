@@ -305,3 +305,15 @@ WorkBuddy 统一入口启用 `--model`。所有文件均使用 `~/.nxak-v2/test-
 
 此入口只导入 1 至 32 个实体，不导入装配。NX 1872 使用 AP214。
 暂不支持覆盖已有文件、绝对路径、子目录、IGES 或 Parasolid 导入。已有 PRT 使用 `nx_open_part`。
+
+## 工程图和 PDF
+
+在 WorkBuddy 的 `--model` 文件会话中，打开或创建毫米测试件并准备实体。
+调用 `nx_create_drawing_sheet()` 生成横向 A4、第一角投影、1:1 俯视图。
+可指定 A0 至 A4、第一角或第三角以及比例和模型视图。每次修改均需在 NX 中审阅。
+
+使用 `--live --inspect --model` 和已授权的只读 Journal，在当前图纸调用
+`nx_update_views()` 刷新过期视图，`nx_create_note(text="Part 01|Rev A")` 添加两行注释，
+或 `nx_export_pdf(path="part01.pdf")` 输出到测试件目录。注释位置默认 (20,20) mm。
+PDF 仅导出当前图纸，若提供 sheet_name 必须与当前名称相同，禁止覆盖文件。
+切换图纸、撤销授权或执行待审任务后应重新核对状态。保存用 `nx_save_part()`。

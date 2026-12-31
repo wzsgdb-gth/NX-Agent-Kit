@@ -107,6 +107,8 @@ async def verify_offline_guards(client, folder):
         "nx_box": {"l": 10, "w": 10, "h": 5}, "nx_save_part": {},
         "nx_measure_distance": {"body_id": "old", "edge_index_1": 0, "edge_index_2": 1},
         "nx_save": {"filename": "fixture.prt"},
+        "nx_create_drawing_sheet": {}, "nx_update_views": {},
+        "nx_create_note": {"text":"Test"}, "nx_export_pdf": {"path":"fixture.pdf"},
         "nx_export": {"filename": "fixture.step"}, "nx_import": {"path": "fixture.step"},
         "nx_set_attribute": {"name": "Material", "value": "Steel"},
         "nx_mirror": {"body_id": "old", "plane": "XY"},
@@ -142,7 +144,7 @@ async def probe_stdio(launches, root, scratch):
             catalog, digest = read_catalog(here.parents[1] / "docs/tools.json")
             additions = {"nx_task_status": schema(["task_id"]), "discard_draft": schema(["sketch_id"])}
             names = (expected_names(False, True) | RUNTIME.keys()) - additions.keys()
-            require(len(names) == 37)
+            require(len(names) == 38)
             runtime = {key: catalog[key] for key in names}
             require(all(migration_schema.compare(runtime[k], v)["equal"] for k, v in RUNTIME.items()))
             runtime.update(additions)
@@ -182,7 +184,7 @@ async def probe_stdio(launches, root, scratch):
                         require(toolbox["visible"] == names and toolbox["installation_id"] == expected)
                         if integrated:
                             await verify_offline_guards(client, folder)
-    require(total == (46 if integrated else 14))
+    require(total == (47 if integrated else 14))
     return dict(stdio_verified=True, schemas_matched=total, listener="offline",
                 selected_id_verified=True, gui_calls=0, **extra)
 

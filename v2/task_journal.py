@@ -895,6 +895,10 @@ def main(preview=None):
             k = job["kind"]
             heading = f"{session.Parts.Work.Leaf}: {k} (mm)"
             details = []
+            if k in m.NOTES:
+                from NXOpen import Annotations
+                if not Annotations:
+                    raise RuntimeError("NX annotation module unavailable")
             if k in m.FORMATS:
                 details = [
                     str(m.export_path(job["params"]["filename"], k)),

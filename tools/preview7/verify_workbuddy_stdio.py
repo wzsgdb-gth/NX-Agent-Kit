@@ -23,7 +23,7 @@ import time
 DEFAULT = {"nx_status", "nx_toolbox", "nx_background_status", "nx_background_result"}
 OFFLINE = DEFAULT | set((
     "nx_task_status nx_new_part nx_save nx_create_part nx_open_part nx_save_part "
-    "nx_close_part nx_export nx_import nx_export_step nx_create_sketch nx_finish_sketch nx_extrude "
+    "nx_close_part nx_create_drawing_sheet nx_export nx_import nx_export_step nx_create_sketch nx_finish_sketch nx_extrude "
     "nx_revolve nx_sketch_new nx_sketch_status nx_sketch_solve nx_sketch_close "
     "nx_sketch_line nx_sketch_add_line nx_sketch_arc nx_sketch_add_arc "
     "nx_sketch_circle nx_sketch_add_circle nx_sketch_rectangle discard_draft "
@@ -124,6 +124,7 @@ def verify_queue(client, home, root):
     ticket = folder / "pending-task.json"
     client.call("nx_save", rejected=True, filename="fixture.prt")
     client.call("nx_save_part", rejected=True)
+    client.call("nx_create_drawing_sheet", rejected=True)
     client.call("nx_export", rejected=True, filename="fixture.stl", format="stl")
     client.call("nx_import", rejected=True, path="fixture.step")
     require(not ticket.exists(), "an unbound save staged a task")

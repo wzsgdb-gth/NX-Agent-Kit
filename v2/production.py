@@ -150,6 +150,9 @@ def validate(ops, job):
         ):
             raise ValueError("expected an exact short plain note and snapshot")
         return []
+    if k in ("pdf", "note") and isinstance(p, dict) and "sheet_id" in p:
+        ops.tag(p["sheet_id"])
+        p = {key: value for key, value in p.items() if key != "sheet_id"}
     if k in FORMATS:
         if k == "stl" and isinstance(p, dict) and "snapshot" in p:
             fields(p, "filename snapshot")
@@ -239,7 +242,8 @@ def check(ops, nx, session, job):
         return part.Tag, p["snapshot"]
     if k in NOTES or k == "pdf":
         sheet = part.DrawingSheets.CurrentDrawingSheet
-        if sheet is None or sheet.Name != job["params"]["sheet"]:
+        if (sheet is None or sheet.Name != job["params"]["sheet"]
+                or job["params"].get("sheet_id", str(sheet.Tag)) != str(sheet.Tag)):
             raise ValueError("current sheet changed")
         return part.Tag, sheet.Tag
     selection = ops.bodies(part)
@@ -369,6 +373,10 @@ def export(ops, nx, session, k, p, expected):
         if k == "pdf":
             b = part.PlotManager.CreatePrintPdfbuilder()
             try:
+                b.Units = nx.PrintPDFBuilder.UnitsOption.Metric
+                b.Size = nx.PrintPDFBuilder.SizeOption.FullScale
+                b.Append = False
+                b.OutputText = nx.PrintPDFBuilder.OutputTextOption.Text
                 b.SourceBuilder.SetSheets([part.DrawingSheets.CurrentDrawingSheet])
                 b.Filename = str(scratch)
                 b.Commit()
@@ -423,11 +431,12 @@ def apply(ops, nx, session, job, mark=None):
         export(ops, nx, session, k, p, source)
         return
     if k in NOTES:
-        b = part.Annotations.CreateDraftingNoteBuilder(None)
+        b = part.Annotations.CreateDraftingNoteBuilder(nx.Annotations.SimpleDraftingAid.Null)
         try:
             b.Text.TextBlock.SetText(p["lines"])
             b.Origin.Origin.SetValue(
-                None, nx.View.Null, nx.Point3d(float(p["x"]), float(p["y"]), 0.0)
+                nx.DisplayableObject.Null, nx.View.Null,
+                nx.Point3d(float(p["x"]), float(p["y"]), 0.0)
             )
             if b.Commit() is None:
                 raise RuntimeError("note creation failed")

@@ -284,6 +284,9 @@ class Runtime(serve.BoundMenu):
                 if not tasks.receipt(self.pending).is_file():
                     raise ValueError("missing final receipt; inspect NX")
                 self.pending = None
+            import workbuddy_drawing
+            if name in workbuddy_drawing.NAMES:
+                workbuddy_drawing.validate_inputs(name, args)
             if name == "nx_import":
                 if (type(args.get("path")) is not str
                         or (args.get("save_to") is not None and type(args["save_to"]) is not str)
@@ -356,6 +359,11 @@ def register_model(app):
 
     import workbuddy_exchange
     workbuddy_exchange.register(app, shapes, app.root)
+    import workbuddy_drawing
+    workbuddy_drawing.register_sheet(app, shapes, app.root)
+    if app.live and app.inspect_names:
+        workbuddy_drawing.register_live(app, shapes, app.root)
+        app.inspect_names |= workbuddy_drawing.LIVE
 
     @shapes.tool()
     def nx_import(

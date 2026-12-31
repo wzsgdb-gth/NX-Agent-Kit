@@ -252,12 +252,25 @@ class Manufacturing(TestCase):
             self.query(op="interference", a="1", b="2")
         self.assertEqual(tool.Reset.call_count, 6)
 
+    def test_replaced_sheet_cannot_export(self):
+        submit("pdf", {"sheet": "PLATE", "filename": "plate.pdf", "sheet_id": "31"})
+        with self.assertRaisesRegex(ValueError, "current sheet changed"):
+            self.execute()
+        self.part.PlotManager.CreatePrintPdfbuilder.assert_not_called()
+
     def test_pdf(self):
         submit("pdf", {"sheet": "PLATE", "filename": "plate.pdf"})
         b = self.part.PlotManager.CreatePrintPdfbuilder.return_value
         b.Commit.side_effect = lambda: Path(b.Filename).write_bytes(PDF)
         self.execute()
         self.assertEqual((tj.workspace() / "plate.pdf").read_bytes(), PDF)
+        b.SourceBuilder.SetSheets.assert_called_once_with(
+            [self.part.DrawingSheets.CurrentDrawingSheet]
+        )
+        self.assertIs(b.Units, self.nx.PrintPDFBuilder.UnitsOption.Metric)
+        self.assertIs(b.Size, self.nx.PrintPDFBuilder.SizeOption.FullScale)
+        self.assertIs(b.OutputText, self.nx.PrintPDFBuilder.OutputTextOption.Text)
+        self.assertIs(b.Append, False)
         b.Destroy.assert_called_once()
 
     def stl_setup(self, **kwargs):
@@ -391,6 +404,12 @@ class Manufacturing(TestCase):
         submit("roughness", params)
         self.execute()
         b = self.part.Annotations.CreateDraftingNoteBuilder.return_value
+        self.part.Annotations.CreateDraftingNoteBuilder.assert_called_once_with(
+            self.nx.Annotations.SimpleDraftingAid.Null
+        )
+        b.Origin.Origin.SetValue.assert_called_once_with(
+            self.nx.DisplayableObject.Null, self.nx.View.Null, self.nx.Point3d.return_value
+        )
         b.Text.TextBlock.SetText.assert_called_once_with(params["lines"])
         b.Destroy.assert_called_once()
 

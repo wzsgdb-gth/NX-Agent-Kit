@@ -43,7 +43,7 @@ def inspect_session(session, method):
                 "part_id": str(part.Tag),
                 "name": "".join(
                     c for c in str(getattr(obj, "Name", "") or "") if c.isprintable()
-                )[:32],
+                )[:80 if kind == "sheet" else 32],
             }
             if method == "nx_list_features":
                 value = str(getattr(obj, "FeatureType", "") or "")
@@ -133,6 +133,8 @@ def main():
                 )
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
+                if method == "nx_list_drafting_views":
+                    import NXOpen.Drawings
                 if method.startswith("nx_dimensions:"):
                     import NXOpen.Features
                     import NXOpen.GeometricUtilities
