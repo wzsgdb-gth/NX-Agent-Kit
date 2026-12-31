@@ -1,10 +1,10 @@
 # NX-Agent-Kit V2
 
-> **0.7.72 development branch** · The optional 03-社区投稿.cmd wizard previews a verified local profile and can publish a reviewed snapshot to a new personal public repository with explicit confirmation. See the [offline community catalog](community/README.md). Beta 4 does not include the wizard.
+[Community catalog](community/README.md) · [Optional plugin isolation](v2/PLUGINS.md) · [Share an NX adapter](v2/LOCAL_ADAPTERS.md)
 
-**Beta 4 · 0.7.71** connects a local agent to Siemens NX over MCP. Choose an installation, run background jobs and verify saved parts, or review a drawing plan before building in an interactive session.
+**Beta 5 · 0.7.72** connects a local agent to Siemens NX over MCP. Choose an installation, run background jobs and verify saved parts, or review a drawing plan before building in an interactive session.
 
-**[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 3 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
+**[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 4 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
 
 [Submit an independent extension](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [Community credits](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md)
 
@@ -13,6 +13,8 @@
 1. Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. Verify the archive checksum and extract all files to a fresh writable local ASCII path. Keep older installs and profiles separate.
 2. Run **01-安装V2.cmd**. It installs dependencies and checks the environment. Press **Y** to create a compact profile, choosing the NX installation by number if prompted. Use **N** to skip. Offline preview is option 6 in v2/Start-V2.cmd.
 3. Check the selected build and the printed Profile path. Merge the entries into your local stdio MCP client and open a new session. Option 8 regenerates a profile. **02-检查V2.cmd** repeats diagnostics. Modeling requires a suitable NX installation and license.
+
+**Optional features** · Core modeling needs neither Git nor community plugins. On Windows, the managed pure-compute MCP worker requires an AppContainer. After testing and activating a local profile, run **03-社区投稿.cmd** to preview a contribution. Source publication requires Git, [GitHub CLI](https://cli.github.com/), gh auth login and explicit confirmation of a new public repository. Sharing a profile alone needs no CLI.
 
 The [drawing service](v2/DRAWING771.md) requires separate setup even with the [WorkBuddy plugin](docs/V2-WORKBUDDY.md). Review the plan in NX before creating an unsaved part. A verified undo permits one equivalent retry per step, up to three per part. Stop on uncertain results. See [native features](v2/NATIVE703.md) and [optional plugins](v2/PLUGINS.md).
 

@@ -20,7 +20,19 @@ python -I -S -B v2/plugins.py --root $root skill inventory
 
 [社区投稿](LOCAL_ADAPTERS.md)只供审阅。投稿成功不会把源码加入插件库，不会自动变成可调用的 MCP 或 Skill。独立核心包不需要投稿工具。
 
-可选宿主只对已经审阅并授权的纯计算 Python MCP 使用独立工作进程。探测和调用都在临时目录中启动，限制环境和继承句柄，并通过 Python 审计钩子拦截常见的文件写入、非必要读取、网络、进程和原生库操作。依赖这些能力的插件可能停止运行。Windows Job 限制为单进程、128 MiB 内存、8 秒累计用户态 CPU 预算和低于正常的优先级，启动前核验限制，系统记账有延迟。此机制不提供操作系统级沙箱，不适合运行不可信代码。独立客户端另行启动的 MCP、UG 进程中的 DLL 和文本 Skill 不在该进程限制下。
+可选宿主只对已经审阅并授权的纯计算 Python MCP 使用独立工作进程。探测和调用都在临时目录中启动，限制环境和继承句柄，并通过 Python 审计钩子拦截常见的文件写入、非必要读取、网络、进程和原生库操作。依赖这些能力的插件可能停止运行。Windows Job 限制为单进程、128 MiB 内存、8 秒累计用户态 CPU 预算和低于正常的优先级，启动前核验限制，系统记账有延迟。Windows 版另以零能力 AppContainer运行，非 Windows 分支没有这层系统隔离。独立客户端另行启动的 MCP、UG 进程中的 DLL 和文本 Skill 不在该进程限制下。
+
+## Windows 文件和网络边界
+
+Windows x64 需要支持 AppContainer 的系统、具备访问控制的本机临时目录及标准 CPython 3.12 安装。每次启动创建独立的临时 AppContainer 配置文件及身份，给新建的运行目录授予该容器读取和执行权限。运行目录只暂存插件源码及精简版解释器和标准库，不包含你已有的 site-packages。依赖未打包模块的插件可能无法启动。
+
+进程以挂起状态创建，宿主核对容器身份、AppContainer 状态和零能力列表。不申请网络能力，正常退出时清理本次配置，宿主被强行终止可能留下临时目录。不修改全机防火墙、Python 安装目录或用户文件的权限。Windows 对所有应用包开放的共享资源仍可能可见，不能视为完全隔绝本机。参见[微软 AppContainer 说明](https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer)。发生拒绝时检查系统支持、解释器文件和插件依赖。不要关闭防护、授予公网权限或用普通进程代跑。
+
+仅纯计算 MCP 受此限制。宿主仍能读取已授权的插件登记信息，插件可通过正常的工具输出返回传入的数据。不要把密钥或客户资料作为参数传入。可在源码根目录运行以下离线对照测试，无需启动 UG。
+
+~~~powershell
+& .\v2\.venv\Scripts\python.exe -I -B tools/hot-plugins/test_mcp_sandbox.py -v
+~~~
 
 ## 安装与验收
 
@@ -90,7 +102,7 @@ $m = & $py @cli mcp stage "$sample\sample-volume" | ConvertFrom-Json
 & $py @cli mcp inspect volume $m.digest | ConvertFrom-Json | Format-List
 ~~~
 
-stage 复制候选快照，inspect 返回来源、许可、全文和摘要。请逐项审核，尤其是 server.py。MCP 的 enable 会立即执行候选程序以验证握手。只对已信任的本地样例继续执行。独立进程仍具有当前用户权限，不能隔离恶意程序。
+stage 复制候选快照，inspect 返回来源、许可、全文和摘要。请逐项审核，尤其是 server.py。MCP 的 enable 会立即执行候选程序以验证握手。只对已信任的本地样例继续执行。仅启用已审阅的代码。外部 MCP 客户端直接启动的服务没有这里的隔离。
 
 ~~~powershell
 & $py @cli skill enable flange-review $s.digest

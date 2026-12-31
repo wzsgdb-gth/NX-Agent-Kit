@@ -29,6 +29,16 @@ REQUIRED = {
 }
 
 
+if os.name == "nt":
+    REQUIRED.update({
+        "plugin_suite_mcp_sandbox.SandboxAcceptance.test_separate_worker_stages",
+        "plugin_suite_mcp_sandbox.SandboxAcceptance.test_unconfirmed_token_never_resumed",
+        "plugin_suite_mcp_worker.Worker.test_failed_container_never_releases_or_falls_back",
+        "plugin_suite_mcp_sandbox.SandboxAcceptance.test_private_files_staged_files_and_ipv4",
+        "plugin_suite_mcp_sandbox.SandboxAcceptance.test_private_files_staged_files_and_ipv6",
+    })
+
+
 class Result(unittest.TestResult):
     def __init__(self):
         super().__init__()
@@ -59,7 +69,8 @@ def check():
             or not REQUIRED <= result.passed):
         raise ValueError()
     return dict(status="passed", total=count, skipped=0, default_denied=True, hot_switch=True,
-                digest_pinning=True, worker_start_gate=True, windows_job_verified=(os.name == "nt"))
+                digest_pinning=True, worker_start_gate=True, windows_job_verified=(os.name == "nt"),
+                windows_sandbox_verified=(os.name == "nt"))
 
 
 def main():

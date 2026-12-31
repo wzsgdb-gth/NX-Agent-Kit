@@ -1,10 +1,10 @@
 # NX-Agent-Kit V2
 
-> **0.7.72 开发分支** · [浏览社区扩展目录](community/README.md)。使用完整版且已完成本机适配测试后，可以双击 **03-社区投稿.cmd** 自愿分享。源码只发布到投稿人新建的独立公开仓库，需单独确认。当前 Beta 4 下载包尚未包含此入口。
+[社区扩展目录](community/README.md) · [可选插件与隔离范围](v2/PLUGINS.md) · [自愿分享 UG 适配](v2/LOCAL_ADAPTERS.md)
 
-**Beta 4 · 0.7.71**　用本机 AI Agent 连接 Siemens NX（UG），选择目标版本，在后台创建并重开测试件，或经本人确认在前台分步建模。核心负责版本、执行与校验。专业 Skill、知识库和第三方 MCP 由用户按需选择。
+**Beta 5 · 0.7.72**　用本机 AI Agent 连接 Siemens NX（UG），选择目标版本，在后台创建并重开测试件，或经本人确认在前台分步建模。核心负责版本、执行与校验。专业 Skill、知识库和第三方 MCP 由用户按需选择。
 
-**[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 3](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
+**[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
 
 **社区共建**　[提交 MCP、Skill 或知识库](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [贡献者名单](CONTRIBUTORS.md) · [开发指南](CONTRIBUTING.md)
 
@@ -12,9 +12,11 @@
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）及可用的 Python 依赖源。真实建模还需要相应 UG 安装和许可。使用支持本机 stdio MCP 的客户端。
 
-1. 下载上方安装包，核对 SHA-256 后完整解压到全新本机可写英文目录，例如 `D:\NXAK\Beta4`。保留旧目录、配置和零件备份。
+1. 下载上方安装包，核对 SHA-256 后完整解压到全新本机可写英文目录，例如 `D:\NXAK\Beta5`。保留旧目录、配置和零件备份。
 2. 双击 **01-安装V2.cmd**。它会在 v2/.venv 安装依赖并自检。按 **Y** 生成精简 MCP 配置，多版共存时按编号选择。按 **N** 可只安装。无 UG 时可用 v2/Start-V2.cmd 选 6 离线预览。
 3. 打开屏幕上 **Profile** 指向的配置，核对目标版本和路径，按客户端要求合并服务并新建会话。不要覆盖已有配置。移动目录或切换安装后，用 v2/Start-V2.cmd 选 8 重新生成。需要复查时运行 **02-检查V2.cmd**。
+
+**可选功能**　基础建模无需 Git、GitHub CLI 或社区插件。纯计算 MCP 在 Windows 上由独立宿主隔离，无法创建沙箱时停止启动。完成本机测试并启用适配后，可双击 **03-社区投稿.cmd**。仅分享配置无需 GitHub CLI。公开源码需安装 Git 和 [GitHub CLI](https://cli.github.com/)，完成 gh auth login，预览后再次输入仓库全名确认。投稿不会自动安装或合并代码。
 
 ## 选用建模方式
 
@@ -45,7 +47,7 @@
 
 ## 回退到 V1
 
-如需恢复 [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1)，请先等任务结束，停用 Beta 4 连接器，再从单独目录恢复旧引擎及配套配置。不要混用两版插件和引擎。
+如需恢复 [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1)，请先等任务结束，停用 Beta 5 连接器，再从单独目录恢复旧引擎及配套配置。不要混用两版插件和引擎。
 
 先等待任务结束并保存工作，停用 V2 的 NX 连接器，恢复原 V1 客户端配置。若需重装，请将 [V1 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v1-archive/NX-Agent-Kit-V1.zip) 解压到单独目录，按 [legacy/v1 分支指南](https://github.com/wzsgdb-gth/NX-Agent-Kit/tree/legacy/v1) 操作。公共归档不含个人配置。回退配置不会撤销已保存的零件修改。
 

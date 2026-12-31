@@ -88,7 +88,7 @@ $dest = @('--repo', 'D:\my-adapter', '--target', 'OWNER/my-nx-adapter')
 & $py local_adapters.py @scope share @dest
 ~~~
 
-这条命令仅预览。核对 profile、local_commit、snapshot.target、visibility、文件清单和 audit。在本机逐个阅读该提交中的文件，尤其是代码注释、文档和许可。拒绝不明来源的仓库。只有明确同意公开后才执行下一步。需要 Git 和已登录 github.com 的 GitHub CLI，OWNER 必须与登录名大小写一致。不要向 Agent 发送令牌。
+这条命令仅预览。核对 profile、local_commit、snapshot.target、visibility、文件清单和 audit。在本机逐个阅读该提交中的文件，尤其是代码注释、文档和许可。拒绝不明来源的仓库。只有明确同意公开后才执行下一步。需要 Git 和已登录 github.com 的 GitHub CLI，OWNER 必须与登录名大小写一致。使用固定安装目录中的 GitHub CLI，确保在新终端能执行 gh --version 和 gh api user --jq .login。仅本次推送需要 gh，无需修改其他仓库的凭据助手。不要向 Agent 发送令牌。
 
 ~~~powershell
 & $py local_adapters.py @scope share @dest --publish '手动替换为本轮的 publish_sha256'

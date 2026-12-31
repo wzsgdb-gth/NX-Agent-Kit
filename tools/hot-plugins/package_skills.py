@@ -21,7 +21,7 @@ if __name__ == "__main__":
         component = "nxak.mcp/05"
         FILES = ("registry_admin.py", "snapshot_store.py", "mcp_store.py", "mcp_format.py",
                  "mcp_admin.py", "mcp_host.py", "mcp_worker.py", "test_mcp_worker.py",
-                 "mcp_job.py", "test_mcp_job.py", "grant_policy.py", "test_grant_policy.py",
+                 "mcp_job.py", "test_mcp_job.py", "mcp_sandbox.py", "test_mcp_sandbox.py", "grant_policy.py", "test_grant_policy.py",
                  "test_mcp_format.py", "test_mcp_store.py", "test_mcp_live.py", "MCP.md",
                  "sample-volume/plugin.json", "sample-volume/server.py")
     sources = {name: ROOT / name for name in ("LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md")}

@@ -1,4 +1,4 @@
-"""Run one reviewed, self-contained Python MCP server. This is not an OS sandbox."""
+"""Run a reviewed compute-only Python MCP server. Windows requires AppContainer."""
 from concurrent.futures import Future
 import json
 import math
@@ -16,12 +16,24 @@ if __package__:
 else:
     import mcp_format, mcp_job
 
+if os.name == "nt":
+    if __package__:
+        from . import mcp_sandbox
+    else:
+        import mcp_sandbox
+
 # The trusted bootstrap must receive exactly one start byte before importing the
 # staged candidate. EOF (including parent death before assignment) means stop.
 _BOOT = """import sys
 if sys.stdin.buffer.read(1) != b'G':
     raise SystemExit(2)
 import os, runpy
+# Windows rewrites AppContainer TEMP/TMP to a per-profile location on startup.
+# Keep the previously documented computation-only environment under the
+# read-only staging directory, including before loading any staged modules.
+if os.name == 'nt':
+    for key in ('TMP', 'TEMP', 'TMPDIR', 'HOME', 'USERPROFILE'):
+        os.environ[key] = os.getcwd()
 # Guard against accidental I/O by reviewed, computation-only Python plugins.
 # This interpreter-level check is NOT a sandbox for hostile or native code.
 def install_guard():
@@ -38,6 +50,8 @@ def install_guard():
         'os.removexattr', 'shutil.', 'sqlite3.connect', '_winapi.CreateProcess',
     )
     def guard(event, args):
+        if event == 'import' and args[0] in ('socket', '_socket', 'ctypes', '_ctypes'):
+            os._exit(73)
         if event.startswith(forbidden):
             os._exit(73)
         if event in ('open', 'os.listdir', 'os.scandir'):
@@ -172,16 +186,23 @@ def _run(folder, selection, call, deadline, modules):
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
     future = Future()
-    # Windows venv python.exe redirects to a second process. Killing only the
-    # redirector leaves that interpreter holding the pipes and working directory.
-    # Target the actual interpreter so the one child we wait for owns both.
-    executable = sys._base_executable if os.name == "nt" else sys.executable
     if time.monotonic() >= deadline:
         raise TimeoutError()
-    proc = subprocess.Popen([executable, "-I", "-S", "-B", "-c", _BOOT, *modules],
-                            cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, shell=False, close_fds=True,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if os.name == "nt":
+        # Never try Popen on a failed or unsupported AppContainer launch.
+        proc = mcp_sandbox.launch(folder, env, _BOOT, modules)
+    else:
+        proc = subprocess.Popen([sys.executable, "-I", "-S", "-B", "-c", _BOOT, *modules],
+                                cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, shell=False, close_fds=True)
+    try:
+        return _dispatch(proc, selection, call, deadline, future)
+    finally:
+        if os.name == "nt":
+            proc.close()
+
+
+def _dispatch(proc, selection, call, deadline, future):
     io = None
     try:
         with mcp_job.limits(proc):

@@ -73,9 +73,10 @@ class PluginBundle(unittest.TestCase):
         edition.install(store, archive)
         return dict(schema=1, edition="plugins" if edition is plugins else "core",
                     package_sha256=key, offline_passed=True, files=len(edition.FILES),
-                    suite=dict(status="passed", total=86, skipped=0, default_denied=True,
+                    suite=dict(status="passed", total=96, skipped=0, default_denied=True,
                                hot_switch=True, digest_pinning=True, worker_start_gate=True,
-                               windows_job_verified=(plugins.os.name == "nt")))
+                               windows_job_verified=(plugins.os.name == "nt"),
+                               windows_sandbox_verified=(plugins.os.name == "nt")))
 
     def activate(self, edition, store, report):
         self.report.write_text(json.dumps(report), encoding="utf8")
@@ -84,7 +85,7 @@ class PluginBundle(unittest.TestCase):
     def test_missing_or_failed_evidence_cannot_activate(self):
         self.fixture(plugins)
         report = self.install(plugins, self.store, "one.zip")
-        for field in ("default_denied", "hot_switch", "digest_pinning", "worker_start_gate", "windows_job_verified"):
+        for field in ("default_denied", "hot_switch", "digest_pinning", "worker_start_gate", "windows_job_verified", "windows_sandbox_verified"):
             expected = report["suite"][field]
             for value in (None, not expected, int(expected)):
                 suite = report["suite"].copy()

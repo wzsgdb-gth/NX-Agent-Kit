@@ -46,14 +46,17 @@ assert sys.stdin.buffer.read() == b""
 class Worker(unittest.TestCase):
     def setUp(self):
         self.procs = []
-        launch = subprocess.Popen
+        backend, name = ((worker.mcp_sandbox, "launch") if os.name == "nt"
+                         else (subprocess, "Popen"))
+        launch = getattr(backend, name)
 
         def track(*args, **kwargs):
             proc = launch(*args, **kwargs)
-            self.procs.append((proc, Path(kwargs["cwd"])))
+            folder = Path(args[0] if os.name == "nt" else kwargs["cwd"])
+            self.procs.append((proc, folder))
             return proc
 
-        self.enterContext(patch.object(subprocess, "Popen", side_effect=track))
+        self.enterContext(patch.object(backend, name, side_effect=track))
         self.enterContext(patch.dict(os.environ, NXAK_TEST_SECRET="synthetic"))
 
     def tearDown(self):
@@ -139,6 +142,20 @@ class Worker(unittest.TestCase):
         (proc, folder), = self.procs
         self.assertEqual(pid, str(proc.pid))
         self.assertFalse(folder.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows AppContainer only")
+    def test_failed_container_never_releases_or_falls_back(self):
+        for operation, args in ((worker.probe, ()), (worker.invoke, ({},))):
+            with (self.subTest(operation=operation.__name__),
+                  patch.object(worker.mcp_sandbox, "launch", side_effect=OSError()) as launch,
+                  patch.object(subprocess, "Popen") as fallback,
+                  patch.object(worker, "_exchange") as exchange):
+                with self.assertRaisesRegex(ValueError, "^mcp_call_failed_no_retry$"):
+                    operation(SERVER.encode(), "echo", *args)
+                launch.assert_called_once()
+                fallback.assert_not_called()
+                exchange.assert_not_called()
+                self.assertFalse(Path(launch.call_args.args[0]).exists())
 
     def test_failed_limits_never_release_server_or_retry(self):
         from tempfile import TemporaryDirectory
