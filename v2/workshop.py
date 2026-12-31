@@ -515,6 +515,7 @@ def check(ops, nx, session, job):
             raise ValueError("use an empty metric test part")
         if step_digest(step_path(p["path"])) != p["digest"]:
             raise ValueError("STEP file changed")
+        _import_settings(session.DexManager, step_path(p["path"]))
     elif "target" in p or k == "export_step":
         selected = ops.bodies(part)
         state = ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selected)
@@ -749,6 +750,71 @@ def drawing(nx, part, k, p):
         raise RuntimeError("expected a measurable dimension")
 
 
+def _ap214_header(path):
+    # Accept the AP214 edition emitted by our NX 1872 exporter. Other schemas
+    # need independent translator checks. Bound the scan to the header.
+    with path.open("rb") as stream:
+        header = stream.read(65536)
+    lexer = re.compile(rb"""(?s)/\*.*?\*/|'(?:[^']|'')*'|\s+|;|[^/;'\s]+""")
+    records, tokens = [], []
+    offset = 0
+    while len(records) < 6:
+        match = lexer.match(header, offset)
+        if not match:
+            return False
+        offset = match.end()
+        token = match.group()
+        if token == b";":
+            records.append(b" ".join(tokens))
+            tokens = []
+        elif not token.isspace() and not token.startswith(b"/*"):
+            tokens.append(token)
+    return (
+        records[:2] == [b"ISO-10303-21", b"HEADER"]
+        and re.fullmatch(rb"FILE_DESCRIPTION\s*\(.*\)", records[2], re.S)
+        and re.fullmatch(rb"FILE_NAME\s*\(.*\)", records[3], re.S)
+        and re.fullmatch(
+            rb"FILE_SCHEMA\s*\(\s*\(\s*'AUTOMOTIVE_DESIGN\s+"
+            rb"\{\s*1\s+0\s+10303\s+214\s+3\s+1\s+1\s+1\s*\}'\s*\)\s*\)",
+            records[4],
+        )
+        and records[5] == b"ENDSEC"
+    )
+
+
+def _import_settings(dex, path):
+    if callable(getattr(dex, "CreateStepImporter", None)):
+        return None
+    if not callable(getattr(dex, "CreateStep214Importer", None)) or not _ap214_header(path):
+        raise ValueError("legacy import requires NX AP214 automotive design STEP")
+    settings = Path(os.environ.get("UGII_BASE_DIR", "")) / "STEP214UG" / "step214ug.def"
+    if not settings.is_absolute() or settings.resolve() != settings or not settings.is_file():
+        raise ValueError("missing or unexpected STEP214 import settings")
+    return settings
+
+
+def _import_step(nx, dex, scratch):
+    settings = _import_settings(dex, scratch)
+    if settings is None:
+        with managed(dex.CreateStepImporter()) as b:
+            b.ImportTo = nx.StepImporter.ImportToOption.WorkPart
+            b.InputFile = str(scratch)
+            b.ProcessHoldFlag = True
+            b.Commit()
+        return
+    with managed(dex.CreateStep214Importer()) as b:
+        b.ImportTo = nx.Step214Importer.ImportToOption.WorkPart
+        b.FileOpenFlag = False
+        b.SettingsFile = str(settings)
+        b.InputFile = str(scratch)
+        # NX 1872 needs a translator output even when targeting the work part.
+        b.OutputFile = str(scratch.parent / "scratch.prt")
+        b.FlattenAssembly = True
+        b.ObjectTypes.Solids = True
+        b.ProcessHoldFlag = True
+        b.Commit()
+
+
 def exchange(nx, session, k, p):
     path = step_path(p["path"])
     path.parent.mkdir(mode=0o700, exist_ok=True)
@@ -759,11 +825,7 @@ def exchange(nx, session, k, p):
             if step_digest(scratch) != p["digest"]:
                 raise ValueError("STEP changed during review")
             part = session.Parts.Work
-            with managed(session.DexManager.CreateStepImporter()) as b:
-                b.ImportTo = nx.StepImporter.ImportToOption.WorkPart
-                b.InputFile = str(scratch)
-                b.ProcessHoldFlag = True
-                b.Commit()
+            _import_step(nx, session.DexManager, scratch)
             if session.Parts.Work.Tag != part.Tag or not any(True for _ in part.Bodies):
                 raise RuntimeError("import did not populate work part")
         else:

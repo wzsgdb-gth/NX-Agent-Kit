@@ -407,6 +407,66 @@ class Workshop(TestCase):
         b.Destroy.assert_called_once()
         self.part.Save.assert_not_called()
 
+        self.session.DexManager.CreateStep214Importer.assert_not_called()
+
+    def legacy_fixture(self):
+        del self.session.DexManager.CreateStepImporter
+        self.part.Bodies = []
+        settings = Path.home() / "STEP214UG" / "step214ug.def"
+        settings.parent.mkdir()
+        settings.touch()
+        env = patch.dict(os.environ, UGII_BASE_DIR=str(Path.home()))
+        env.start()
+        self.addCleanup(env.stop)
+        path = w.step_path("legacy.step")
+        header = (
+            b"HEADER;\nFILE_DESCRIPTION(('a;''b'),'2;1');FILE_NAME('example');"
+            b"/* ignored; */ FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 3 1 1 1 }'));"
+        )
+        path.write_bytes(STEP.replace(b"HEADER;", header))
+        return path, settings
+
+    def test_legacy_ap214_import(self):
+        path, settings = self.legacy_fixture()
+        self.stage("import_step", {"path": path.name, "digest": w.step_digest(path)})
+        b = self.session.DexManager.CreateStep214Importer.return_value
+        b.Commit.side_effect = lambda: self.part.Bodies.append(self.body)
+        self.execute()
+        b.Destroy.assert_called_once()
+        self.assertEqual(b.ImportTo, self.nx.Step214Importer.ImportToOption.WorkPart)
+        self.assertFalse(b.FileOpenFlag)
+        self.assertTrue(b.FlattenAssembly and b.ProcessHoldFlag and b.ObjectTypes.Solids)
+        self.assertEqual(b.SettingsFile, str(settings))
+        self.assertEqual(Path(b.InputFile).parent, Path(b.OutputFile).parent)
+        self.assertNotEqual(Path(b.InputFile).parent, path.parent)
+        self.assertFalse(Path(b.InputFile).parent.exists())
+        self.part.Save.assert_not_called()
+
+    def test_legacy_rejects_unknown_schema_and_settings(self):
+        path, settings = self.legacy_fixture()
+        good = path.read_bytes()
+        for bad in (
+            STEP,
+            good.replace(b"214", b"242"),
+            good.replace(b"AUTOMOTIVE_DESIGN", b"CONFIG_CONTROL_DESIGN"),
+            good.replace(b"FILE_SCHEMA", b"/* FILE_SCHEMA */ FILE_OTHER"),
+            good.replace(b"FILE_SCHEMA", b"FILE_SCHEMA(('OTHER'));FILE_SCHEMA"),
+            good.replace(b"FILE_SCHEMA((", b"FILE_SCHEMA(('OTHER',"),
+            good.replace(b"HEADER;", b"HEADER;" + b" " * 65536),
+        ):
+            path.write_bytes(bad)
+            with self.assertRaises(ValueError):
+                w.exchange(self.nx, self.session, "import_step",
+                           dict(path=path.name, digest=w.step_digest(path)))
+        path.write_bytes(good)
+        settings.unlink()
+        self.stage("import_step", {"path": path.name, "digest": w.step_digest(path)})
+        approve = Mock()
+        with self.assertRaises(ValueError):
+            self.execute(approve)
+        approve.assert_not_called()
+        self.session.DexManager.CreateStep214Importer.assert_not_called()
+
     def test_changed_import(self):
         path = w.step_path("demo.step")
         path.write_bytes(STEP)

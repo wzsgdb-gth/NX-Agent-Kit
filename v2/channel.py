@@ -1,5 +1,6 @@
 """Local one-request-per-connection transport. Compatible with Python 3.7."""
 
+import hashlib
 import hmac
 import json
 import os
@@ -58,13 +59,34 @@ def state_path(profile):
     return Path.home() / ".nxak-v2" / ("live-" + profile + ".json")
 
 
-def query(path, name, expected=None):
-    data = json.loads(Path(path).read_text(encoding="utf8"))
+def _endpoint(path, expected):
+    with Path(path).open("rb") as stream:
+        raw = stream.read(MAX_FRAME + 1)
+    if len(raw) > MAX_FRAME:
+        raise ValueError("oversized listener record")
+    data = json.loads(raw.decode("utf8"))
+    if not isinstance(data, dict):
+        raise ValueError("invalid listener record")
     if expected is not None and data.get("installation_id") != expected:
         raise ValueError("wrong or unidentified NX installation")
     key = bytes.fromhex(data["secret"])
     if len(key) != 32:
         raise ValueError("invalid key")
+    return data, key, hashlib.sha256(raw).hexdigest()
+
+
+def pin(path, expected):
+    """Identify one listener lifetime without returning its connection details."""
+    if not expected:
+        raise ValueError("installation required")
+    return _endpoint(path, expected)[2]
+
+
+def query(path, name, expected=None, *, pinned=None):
+    # Check and use a single read even if a Journal restarts at this instant.
+    data, key, digest = _endpoint(path, expected)
+    if pinned is not None and (not expected or pinned != digest):
+        raise ValueError("listener changed; refresh tools")
     with socket.create_connection((HOST, int(data["port"])), timeout=3) as sock:
         challenge = read_exact(sock, 32, time.monotonic() + 3)
         request = secrets.token_hex(16)

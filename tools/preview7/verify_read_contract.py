@@ -45,7 +45,8 @@ def verify(runtime, package):
         first, second = query("nx_status")
         require(first["connected"] is True and first["nx_version"] == "simulated"
                 and first["bridge_protocol"] == 1, "legacy status")
-        require(second == {"connected": True, "work_part": part is not None}
+        require(second == {"connected": True, "work_part": part is not None,
+                           "work_id": str(part.Tag) if part is not None else None}
                 and second["work_part"] is (part is not None), "native status")
         ref = first["active_part"]
         if part is None:

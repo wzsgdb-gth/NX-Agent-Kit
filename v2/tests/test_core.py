@@ -75,6 +75,13 @@ class Core(unittest.TestCase):
                 self.index.search(q, n)
         self.assertEqual(self.index.search("%")["matches"], [])
 
+    def test_status_tracks_current_work_part(self):
+        for tag in (100, 101, None):
+            self.session.Parts.Work = None if tag is None else NS(Tag=tag)
+            status = inspect_session(self.session, "nx_status")
+            self.assertEqual(status["work_id"], None if tag is None else str(tag))
+            self.assertIs(status["work_part"], tag is not None)
+
     def test_no_work_part(self):
         self.session.Parts.Work = None
         self.assertEqual(

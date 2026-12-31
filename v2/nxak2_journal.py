@@ -61,6 +61,9 @@ def inspect_session(session, method):
             "message": "First 50 only. Inspect remaining objects in NX.",
         }
     out = {"connected": True, "work_part": part is not None}
+    if method == "nx_status":
+        tag = getattr(part, "Tag", None)
+        out["work_id"] = str(tag) if tag is not None else None
     if method == "nx_part_info" and part is not None:
         out["body_count"] = sum(1 for _ in part.Bodies)
         out["feature_count"] = sum(1 for _ in part.Features)

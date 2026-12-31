@@ -183,6 +183,20 @@ class Doctor(TestCase):
         approve.assert_not_called()
         self.assertTrue(box_journal.pending().exists())
 
+    def test_restarted_listener_rejects_previous_release(self):
+        path = channel.state_path("default")
+        path.parent.mkdir(exist_ok=True)
+        record = dict(port=12345, secret="aa" * 32, installation_id=self.ident)
+        path.write_text(json.dumps(record))
+        first = channel.pin(path, self.ident)
+        record["secret"] = "bb" * 32
+        path.write_text(json.dumps(record))
+        self.assertNotEqual(first, channel.pin(path, self.ident))
+        with patch("channel.socket.create_connection") as connect:
+            with self.assertRaisesRegex(ValueError, "listener changed"):
+                channel.query(path, "nx_release", self.ident, pinned=first)
+            connect.assert_not_called()
+
     def test_channel_binding(self):
         path = channel.state_path("default")
         stop = threading.Event()
@@ -198,10 +212,16 @@ class Doctor(TestCase):
                 time.sleep(0.01)
             with self.assertRaises(ValueError):
                 channel.query(path, "nx_part_info", "other")
+            original = channel.pin(path, self.ident)
+            with self.assertRaises(ValueError):
+                channel.pin(path, "other")
+            with self.assertRaises(ValueError):
+                channel.pin(path, None)
+            with self.assertRaisesRegex(ValueError, "listener changed"):
+                channel.query(path, "nx_release", self.ident, pinned="stale")
             dispatch.assert_not_called()
-            self.assertTrue(
-                channel.query(path, "nx_part_info", self.ident)["result"]["connected"]
-            )
+            reply = channel.query(path, "nx_part_info", self.ident, pinned=original)
+            self.assertTrue(reply["result"]["connected"])
             dispatch.assert_called_once_with("nx_part_info")
         finally:
             stop.set()

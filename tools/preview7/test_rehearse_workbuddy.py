@@ -62,6 +62,55 @@ class WorkBuddyRehearsal(unittest.TestCase):
             args = ["-I", "-B", str(self.base / "v2" / wb.TARGETS[key]), "--root", str(self.nx)]
             self.assertEqual(new["args"], args + (["--background", "--gui"] if key == "nx_runtime" else []))
 
+    def test_live_is_explicit_and_runtime_only(self):
+        original = wb.candidate(self.obj, self.base, self.py, self.nx)
+        live = wb.candidate(self.obj, self.base, self.py, self.nx, live=True)
+        original["mcpServers"]["nx_runtime"]["args"].append("--live")
+        self.assertEqual(live, original)
+        report = wb.rehearse(self.cfg, self.base, self.py, self.nx, live=True)
+        self.assertTrue(report["live_requested"])
+        self.assertFalse(report["commands_executed"])
+        self.assertEqual(self.cfg.read_bytes(), self.original)
+
+    def test_reject_non_current_interpreter_before_probe(self):
+        with patch.object(wb, "probe_stdio") as probe, self.assertRaises(ValueError):
+            wb.rehearse(self.cfg, self.base, self.py, self.nx, verify_stdio=True)
+        probe.assert_not_called()
+        self.assertEqual(self.cfg.read_bytes(), self.original)
+
+    def test_validate_both_commands_and_drop_extra_fields(self):
+        observed = wb.candidate(self.obj, self.base, Path(sys.executable), self.nx, live=True)
+        observed["mcpServers"]["nx_runtime"]["cwd"] = "PRIVATE"
+        commands = wb.checked_launches(observed, self.base, self.nx, True)
+        self.assertEqual(set(commands), set(wb.TARGETS))
+        self.assertNotIn("PRIVATE", str(commands))
+        with self.assertRaises(ValueError):
+            wb.checked_launches(observed, self.base, self.nx, False)
+        for key in wb.TARGETS:
+            for change in ({"command": str(self.py)}, {"args": ["-c", "PRIVATE"]},
+                           {"args": commands[key] + ["--only", "nx_status"]},
+                           {"env": {"NAME": "PRIVATE"}}):
+                altered = wb.decode(json.dumps(observed).encode())
+                altered["mcpServers"][key].update(change)
+                with self.assertRaises(ValueError):
+                    wb.checked_launches(altered, self.base, self.nx, True)
+
+    def test_probe_after_byte_exact_rollback_and_redact_errors(self):
+        seen = []
+
+        async def failure(commands, root, folder):
+            seen.append((sorted(commands), (folder / "mcp.json").read_bytes()))
+            raise RuntimeError("PRIVATE")
+
+        output = io.StringIO()
+        with patch.object(wb, "probe_stdio", failure), contextlib.redirect_stdout(output):
+            code = wb.main(["--config", str(self.cfg), "--package", str(self.base),
+                            "--root", str(self.nx), "--live", "--verify-stdio"])
+        self.assertEqual(code, 2)
+        self.assertEqual(seen, [(sorted(wb.TARGETS), self.original)])
+        self.assertNotIn("PRIVATE", output.getvalue())
+        self.assertEqual(self.cfg.read_bytes(), self.original)
+
     def test_wrong_role_or_disabled(self):
         for change in ({"disabled": True}, {"args": ["-B", "other.py"]},
                        {"env": {"UGII_BASE_DIR": str(self.base)}}, {"url": "PRIVATE"}):

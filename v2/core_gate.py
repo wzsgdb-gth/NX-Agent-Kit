@@ -110,7 +110,7 @@ def check(path):
                     code, env, timeout=600)
         summary = test_summary(suite.stderr)
         skipped = re.findall(r"^(test_\w+) .*? \.\.\. skipped ", suite.stderr, re.M)
-        optional = {"test_manager_with_local_stub", "test_bundled_catalog", "test_path_checks"}
+        optional = {"test_manager_with_local_stub", "test_bundled_catalog", "test_symbolic_link_note"}
         if (len(skipped) != summary["skipped"] or set(skipped) - optional):
             raise ValueError("unexpected skipped tests")
         summary["skipped_tests"] = skipped

@@ -124,11 +124,36 @@ class Resources(TestCase):
         self.topics.write_text("fit\ttag\t../outside.md")
         with self.assertRaises(ValueError):
             self.lib.topics()
+
+    def test_hardlinked_note(self):
+        self.note.unlink()
+        self.note.hardlink_to(self.source)
+        self.assertTrue(self.note.samefile(self.source))
+        with self.assertRaisesRegex(ValueError, "redirected resource"):
+            self.lib.read("local:shop")
+
+    def test_redirected_notes_directory(self):
+        original = self.note.parent
+        target = self.root / "other"
+        original.rename(target)
+        if sys.platform == "win32":
+            import _winapi
+
+            _winapi.CreateJunction(str(target), str(original))
+        else:
+            original.symlink_to(target, target_is_directory=True)
+        self.assertTrue(self.note.samefile(target / self.note.name))
+        with self.assertRaisesRegex(ValueError, "redirected resource"):
+            self.lib.read("local:shop")
+
+    def test_symbolic_link_note(self):
         self.note.unlink()
         try:
             self.note.symlink_to(self.source)
-        except OSError:
-            self.skipTest("no symlink privilege")
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            self.skipTest("Windows denied symbolic link creation (1314)")
         with self.assertRaises(ValueError):
             self.lib.read("local:shop")
 

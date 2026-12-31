@@ -162,3 +162,140 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Exception, "this session"):
             await app.call_tool(rt.CANCEL, {})
         self.confirm.assert_not_called()
+
+
+    def live_app(self):
+        app = rt.create(self.root, live=True)
+        self.context = SimpleNamespace(session=object())
+        self.enterContext(patch.object(app, "get_context", return_value=self.context))
+        self.endpoint = self.enterContext(patch.object(rt.channel, "pin", return_value="e" * 64))
+        self.work = "43"
+        self.methods = []
+
+        def read(path, method, expected, *, pinned):
+            self.assertEqual(path, rt.channel.state_path("default"))
+            self.assertEqual(expected, app.expected)
+            if pinned != self.endpoint.return_value:
+                raise ValueError("listener changed")
+            self.methods.append(method)
+            if method == "nx_status":
+                data = dict(connected=True, work_part=self.work is not None, work_id=self.work)
+            elif method == "nx_toolbox":
+                data = dict(work_part=self.work is not None, collections_present={rt.LIST: True})
+            elif method == rt.LIST:
+                row = dict(id="77", kind="body", name="block", part_id=self.work)
+                data = dict(status="success", objects=[row], message="")
+            elif method == "nx_measure":
+                row = dict(id="77", volume_mm3=24, area_mm2=52, bounds_mm=[-1, 0, 1, 1, 3, 5],
+                           edge_count=12, face_count=6)
+                data = dict(part_id=self.work, bodies=[row], snapshot="a" * 64)
+            elif method == rt.RELEASE:
+                data = dict(release_requested=True, model_modified=False)
+                self.endpoint.side_effect = FileNotFoundError
+            else:
+                self.fail(method)
+            return dict(result=data)
+
+        self.read = read
+        self.transport = self.enterContext(patch.object(rt.channel, "query", side_effect=read))
+        return app
+
+    async def test_live_menu_and_release(self):
+        app = self.live_app()
+        self.endpoint.side_effect = FileNotFoundError
+        self.assertFalse({t.name for t in await app.list_tools()} & rt.LIVE)
+        self.assertFalse((await self.call(app, "nx_status"))["connected"])
+        self.endpoint.side_effect = None
+        self.work = None
+        self.assertEqual({t.name for t in await app.list_tools()} & rt.LIVE, {rt.RELEASE})
+        with self.assertRaises(ValueError):
+            await self.call(app, rt.LIST)
+        self.work = "51"
+        with self.assertRaisesRegex(Exception, "work part changed"):
+            await self.call(app, rt.RELEASE)
+        self.assertNotIn(rt.RELEASE, self.methods)
+        menu = await self.call(app, "nx_toolbox")
+        self.assertTrue(rt.LIVE.issubset(menu["visible"]))
+        self.assertEqual(menu["api_checks"], {rt.LIST: True})
+        result = await self.call(app, rt.RELEASE)
+        self.assertTrue(result["release_requested"])
+        self.assertFalse(result["model_modified"])
+        with self.assertRaises(ValueError):
+            await self.call(app, rt.RELEASE)
+        self.assertFalse({t.name for t in await app.list_tools()} & rt.LIVE)
+        self.assertEqual(self.methods.count(rt.RELEASE), 1)
+
+    async def test_live_schema_and_measurement(self):
+        app = self.live_app()
+        tools = {t.name: t.inputSchema for t in await app.list_tools()}
+        self.assertEqual(tools[rt.LIST]["properties"], {})
+        self.assertEqual(tools[rt.RELEASE]["properties"], {})
+        self.assertEqual(tools[rt.CHECK]["required"], ["body_id"])
+        self.assertEqual(tools[rt.CHECK]["properties"]["tolerance"]["default"], 0.001)
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        self.assertNotEqual(ref, "77")
+        for args in (dict(body_id="77"), dict(body_id=ref, tolerance=True),
+                     dict(body_id=ref, expected_volume="24"), dict(body_id=ref, tolerance=-1),
+                     dict(body_id=ref, expected_volume=float("nan")), dict(body_id=ref, tag="77")):
+            with self.assertRaises(Exception):
+                await self.call(app, rt.CHECK, **args)
+        self.assertNotIn("nx_measure", self.methods)
+        for volume, matches in ((None, None), (24, True), (0, False), (24.002, False)):
+            report = await self.call(app, rt.CHECK, body_id=ref, expected_volume=volume)
+            self.assertIs(report["volume_matches"], matches)
+            self.assertEqual(report["volume_mm3"], 24)
+            self.assertEqual(report["size_mm"], [2, 3, 4])
+            self.assertEqual(report["bbox_mm"], [-1, 0, 1, 1, 3, 5])
+        self.assertTrue((await self.call(app, rt.CHECK, body_id=ref,
+                                         expected_volume=25, tolerance=1))["volume_matches"])
+
+    async def test_no_body_reuse_after_switch_or_restart(self):
+        app = self.live_app()
+        await app.list_tools()
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        self.work = "44"
+        with self.assertRaisesRegex(Exception, "work part changed"):
+            await self.call(app, rt.CHECK, body_id=ref)
+        await app.list_tools()
+        new = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        with self.assertRaisesRegex(Exception, "reference"):
+            await self.call(app, rt.CHECK, body_id=ref)
+        self.endpoint.return_value = "b" * 64
+        with self.assertRaisesRegex(Exception, "listener changed"):
+            await self.call(app, rt.CHECK, body_id=new)
+        await app.list_tools()
+        with self.assertRaisesRegex(Exception, "reference"):
+            await self.call(app, rt.CHECK, body_id=new)
+        self.context.session = object()
+        with self.assertRaisesRegex(Exception, "this session"):
+            await self.call(app, rt.RELEASE)
+        self.assertNotIn("nx_measure", self.methods)
+        self.assertNotIn(rt.RELEASE, self.methods)
+
+    async def test_work_part_change_during_measurement(self):
+        app = self.live_app()
+        await app.list_tools()
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+
+        def switched(path, method, expected, *, pinned):
+            reply = self.read(path, method, expected, pinned=pinned)
+            if method == "nx_measure":
+                self.work = "99"
+            return reply
+
+        self.transport.side_effect = switched
+        with self.assertRaisesRegex(Exception, "work part changed"):
+            await self.call(app, rt.CHECK, body_id=ref)
+        self.assertFalse(app.references)
+
+    async def test_live_restriction_and_inconsistent_status(self):
+        app = self.live_app()
+        self.work = ""
+        self.assertFalse({t.name for t in await app.list_tools()} & rt.LIVE)
+        self.work = "43"
+        rt.serve.restrict(app, [rt.CHECK, "nx_toolbox"])
+        self.assertEqual([t.name for t in await app.list_tools()], ["nx_toolbox"])
+        self.assertEqual((await self.call(app, "nx_toolbox"))["visible"], ["nx_toolbox"])
+        with self.assertRaises(ValueError):
+            await self.call(app, rt.CHECK, body_id="77")
+        self.assertNotIn("nx_measure", self.methods)

@@ -1,10 +1,12 @@
-"""Opt-in V2 stdio adapter for the seven local WorkBuddy nx_runtime inputs.
+"""Opt-in V2 stdio adapter for WorkBuddy local tools and optional live reads.
 
 Only V2 task IDs are resolved. The saved artifact digest does not certify
 reopened geometry. GUI observations and cancellation are bound to one session.
 """
 import argparse
 import importlib
+import math
+import secrets
 from pathlib import Path
 import sys
 
@@ -14,10 +16,15 @@ if __name__ == "__main__":
 from pydantic import StrictFloat
 
 import background as bg
+import channel
 import gui as windows
 import serve
 
 
+LIST = "nx_list_bodies"
+CHECK = "nx_check_body"
+RELEASE = "nx_release"
+LIVE = frozenset((LIST, CHECK, RELEASE))
 SUBMIT = "nx_background_submit"
 OBSERVE = "nx_gui_observe"
 CANCEL = "nx_gui_cancel_open_dialog"
@@ -50,7 +57,7 @@ def gui_available(root):
 
 
 class Runtime(serve.BoundMenu):
-    def __init__(self, root, background, gui):
+    def __init__(self, root, background, gui, live):
         super().__init__("nxak_v2_workbuddy_runtime")
         self.root = root
         self.expected = serve.installation_id(root)
@@ -58,6 +65,77 @@ class Runtime(serve.BoundMenu):
         self.pin = runner_pin(root) if background else None
         self.gui_enabled = gui
         self.observation = None
+
+        self.live = live
+        self.names = NAMES | LIVE if live else NAMES
+        self.binding = None
+        self.references = {}
+
+    def session(self):
+        try:
+            return self.get_context().session
+        except ValueError:
+            return self  # Direct in-process calls have no MCP request context.
+
+    def bind(self, value):
+        if value != self.binding:
+            self.references.clear()
+            self.binding = value
+
+    def read(self, digest, name):
+        reply = channel.query(channel.state_path("default"), name, self.expected, pinned=digest)
+        if "error" in reply or not isinstance(reply.get("result"), dict):
+            raise ValueError("Journal read failed; refresh nx_toolbox")
+        return reply["result"]
+
+    def status(self, digest):
+        result = self.read(digest, "nx_status")
+        work = result.get("work_id")
+        if (result.get("connected") is not True or type(result.get("work_part")) is not bool
+                or (result["work_part"] and (not isinstance(work, str) or not work))
+                or (not result["work_part"] and work is not None)):
+            raise ValueError("missing or inconsistent Journal status")
+        return work
+
+    def discover(self, *, refresh, toolbox=False):
+        try:
+            digest = channel.pin(channel.state_path("default"), self.expected)
+            work = self.status(digest)
+            binding = (self.session(), digest, work)
+            report = dict(state="connected", connected=True, work_part=work is not None,
+                          nx_version=None)
+            if toolbox:
+                data = self.read(digest, "nx_toolbox")
+                if data.get("work_part") is not report["work_part"] or self.status(digest) != work:
+                    raise ValueError("work part changed")
+                report["api_checks"] = data.get("collections_present")
+            if refresh or self.binding == binding:
+                self.bind(binding)
+            else:
+                self.bind(None)
+            return report
+        except (ValueError, TypeError, KeyError, OSError, EOFError, OverflowError, RecursionError):
+            self.bind(None)
+            return dict(state="offline", connected=False, work_part=None, nx_version=None,
+                        hint="Refresh tools after starting the matching V2 read-only Journal.")
+
+    def live_read(self, method):
+        if self.binding is None or self.binding[0] is not self.session():
+            raise ValueError("refresh nx_toolbox in this session")
+        _, digest, work = self.binding
+        try:
+            if self.status(digest) != work:
+                raise ValueError("work part changed; refresh nx_toolbox")
+            result = self.read(digest, method)
+            if method != RELEASE and self.status(digest) != work:
+                raise ValueError("work part changed; refresh nx_toolbox")
+            return result
+        except Exception:
+            self.bind(None)
+            raise
+        finally:
+            if method == RELEASE:
+                self.bind(None)
 
     def unavailable(self):
         blocked = {}
@@ -69,18 +147,27 @@ class Runtime(serve.BoundMenu):
             reason = "requires --gui" if not self.gui_enabled else "missing GUI dependencies or ugraf"
             blocked[OBSERVE] = blocked[CANCEL] = reason
             self.observation = None
+        if self.live:
+            if self.binding is None:
+                blocked.update(dict.fromkeys(LIVE, "refresh after connecting the V2 Journal"))
+            elif self.binding[2] is None:
+                blocked[LIST] = blocked[CHECK] = "requires a work part"
         if self.selected is not None:
-            blocked.update({name: "not selected" for name in NAMES - self.selected})
+            blocked.update({name: "not selected" for name in self.names - self.selected})
+        if self.live and LIST in blocked:
+            blocked.setdefault(CHECK, "requires nx_list_bodies")
         if OBSERVE in blocked:
             blocked.setdefault(CANCEL, "requires observation in the same session")
         return blocked
 
     async def list_tools(self):
+        if self.live and (self.selected is None or self.selected & LIVE):
+            self.discover(refresh=True)
         blocked = self.unavailable()
         return [t for t in await super().list_tools() if t.name not in blocked]
 
     async def call_tool(self, name, arguments):
-        if name not in NAMES or name in self.unavailable():
+        if name not in self.names or name in self.unavailable():
             raise ValueError("unavailable tool; refresh nx_toolbox")
         tool = self._tool_manager.get_tool(name)
         args = arguments or {}
@@ -88,14 +175,78 @@ class Runtime(serve.BoundMenu):
             raise ValueError("unexpected arguments")
         if name == SUBMIT and any(type(value) not in (int, float) for value in args.values()):
             raise ValueError("expected numeric dimensions")
+        if name == CHECK:
+            if not isinstance(args.get("body_id"), str):
+                raise ValueError("expected body reference")
+            for value in (args.get("tolerance", 0.001), 0 if args.get("expected_volume") is None else args["expected_volume"]):
+                if type(value) not in (int, float) or not 0 <= value < math.inf:
+                    raise ValueError("expected nonnegative finite volume and tolerance")
         return await super().call_tool(name, arguments)
 
 
-def create(root, *, background=False, gui=False):
+def register_live(app):
+    @app.tool()
+    def nx_list_bodies() -> dict[str, object]:
+        """List up to 50 bodies. Use only the latest returned references in this session."""
+        app.references.clear()
+        data = app.live_read(LIST)
+        rows = data.get("objects")
+        if (data.get("status") not in ("success", "partial")
+                or not isinstance(rows, list) or len(rows) > 50):
+            raise ValueError("invalid body list")
+        refs, objects = {}, []
+        for row in rows:
+            if (not isinstance(row, dict) or row.get("part_id") != app.binding[2]
+                    or row.get("kind") != "body" or not isinstance(row.get("id"), str)
+                    or not row["id"] or row["id"] in refs.values()):
+                raise ValueError("invalid or stale body reference")
+            ref = "body_" + secrets.token_hex(16)
+            refs[ref] = row["id"]
+            objects.append(dict(row, id=ref))
+        app.references = refs
+        return dict(data, objects=objects)
+
+    @app.tool()
+    def nx_check_body(
+        body_id: str, expected_volume: StrictFloat | None = None, tolerance: StrictFloat = 0.001,
+    ) -> dict[str, object]:
+        """Measure one listed solid in the displayed metric work part (up to 32 solids)."""
+        tag = app.references.get(body_id)
+        if tag is None:
+            raise ValueError("use a current nx_list_bodies reference")
+        data = app.live_read("nx_measure")
+        if data.get("part_id") != app.binding[2]:
+            app.bind(None)
+            raise ValueError("measurement belongs to a different work part")
+        matches = [row for row in data["bodies"] if row["id"] == tag]
+        if len(matches) != 1:
+            app.references.clear()
+            raise ValueError("expected one measured solid; refresh nx_list_bodies")
+        row = matches[0]
+        bounds, volume = row["bounds_mm"], row["volume_mm3"]
+        return dict(volume_mm3=volume, area_mm2=row["area_mm2"], bbox_mm=bounds,
+                    size_mm=[high - low for high, low in zip(bounds[3:], bounds[:3], strict=True)],
+                    face_count=row["face_count"], edge_count=row["edge_count"],
+                    expected_volume_mm3=expected_volume,
+                    volume_matches=None if expected_volume is None else abs(volume - expected_volume) <= tolerance,
+                    scope="mass_and_bounds_only_not_feature_health")
+
+    @app.tool()
+    def nx_release() -> dict[str, object]:
+        """End the selected V2 read-only Journal listener without closing NX or saving."""
+        result = app.live_read(RELEASE)
+        if result.get("release_requested") is not True or result.get("model_modified") is not False:
+            raise ValueError("release not confirmed")
+        return dict(result, status="success", message="V2 read-only Journal release requested.")
+
+
+def create(root, *, background=False, gui=False, live=False):
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("select an NX installation directory")
-    app = Runtime(root, background, gui)
+    app = Runtime(root, background, gui, live)
+    if live:
+        register_live(app)
     native = serve.BoundMenu("internal_runtime")
     bg.register(native, root, expected_runner=app.pin)
     windows.register(native, root)
@@ -122,13 +273,14 @@ def create(root, *, background=False, gui=False):
     @app.tool()
     def nx_status() -> dict[str, object]:
         """Check the selected V2 Journal. An absent listener does not prove NX is closed."""
-        return probe("nx_status")
+        return app.discover(refresh=False) if live else probe("nx_status")
 
     @app.tool()
     def nx_toolbox() -> dict[str, object]:
         """Report available local tools and Journal state. No license or geometry test."""
+        report = app.discover(refresh=True, toolbox=True) if live else probe("nx_toolbox")
         blocked = app.unavailable()
-        return dict(probe("nx_toolbox"), visible=sorted(NAMES - blocked.keys()), hidden=blocked,
+        return dict(report, visible=sorted(app.names - blocked.keys()), hidden=blocked,
                     installation_id=app.expected, execution_verified=False)
 
     @app.tool()
@@ -182,9 +334,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--background", action="store_true")
+    parser.add_argument("--live", action="store_true")
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--only", action="append")
     args = parser.parse_args()
-    server = create(args.root, background=args.background, gui=args.gui)
+    server = create(args.root, background=args.background, gui=args.gui, live=args.live)
     serve.restrict(server, args.only)
     server.run(transport="stdio")

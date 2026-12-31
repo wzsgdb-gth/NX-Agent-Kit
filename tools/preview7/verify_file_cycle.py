@@ -308,7 +308,7 @@ def session_run(v2, root, folder, runner, journal, env):
                 raise RuntimeError(log.read()) from exc
 
 
-def run(package, root, session=False):
+def run(package, root, session=False, *, step_check=None):
     v2 = package.resolve(strict=True) / "v2"
     root = root.resolve(strict=True)
     sys.path.insert(0, str(v2))
@@ -355,6 +355,8 @@ def run(package, root, session=False):
         solids = len(re.findall(rb"=\s*MANIFOLD_SOLID_BREP\s*[(]", step.read_bytes(), re.I))
         if solids != 1:
             raise RuntimeError("expected one STEP solid record, got %d" % solids)
+        if step_check is not None:
+            result["step_reopen"] = step_check(capture, v2, root, step, result["step_sha256"])
         return dict(result, prt_bytes=source.stat().st_size, step_bytes=step.stat().st_size,
                     step_solid_records=solids, foreground_tickets_used=0,
                     file_session=session, verified_session_receipts=count)
