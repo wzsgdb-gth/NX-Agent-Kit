@@ -35,6 +35,8 @@ class TrialPackage(TestCase):
                 {
                     "LICENSE",
                     "LICENSE-GPL-3.0",
+                    "LICENSE-PERSONAL.md",
+                    "LICENSE-SCOPE.json",
                     "THIRD_PARTY_NOTICES.md",
                     "v2/FIRST_RUN.md",
                 }

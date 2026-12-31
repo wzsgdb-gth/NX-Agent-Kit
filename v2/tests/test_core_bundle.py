@@ -21,7 +21,7 @@ class Bundle(TestCase):
         self.assertFalse(any("hot-plugins" in path or path.startswith(("src/", "third_party/"))
                              for path in core.FILES))
         self.assertTrue({"v2/model.py", "v2/tests/test_core_flow.py", "v2/core_check.py",
-                         "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"} <= set(core.FILES))
+                         "LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md"} <= set(core.FILES))
         self.assertFalse({"v2/plugins.py", "v2/serve.py", "v2/manager.py", "v2/requirements.txt"}
                          & set(core.FILES))
         info = pack._build(self.archive, pack.ROOT, core.FILES)

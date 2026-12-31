@@ -8,7 +8,7 @@ cli = argparse.ArgumentParser()
 cli.add_argument("destination")
 cli.add_argument("--core-only", action="store_true")
 args = cli.parse_args()
-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+files = ["LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md"]
 local = ["shaft_spec.py", "shaft.json", "test_shaft_spec.py", "hole_check.py", "test_hole_check.py", "plan.py", "flange_spec.py", "plan_receipt.py", "flange.json",
          "test_plan.py", "test_plan_cli.py", "PLAN.md", "prepare.py", "engine_views.py",
          "flange_steps.py", "test_prepare.py", "test_engine_views.py", "test_flange_steps.py"]
@@ -28,8 +28,10 @@ if not args.core_only:
               "test_measure.py", "test_measure_background.py", "experience.py",
               "test_experience.py", "repair.py", "remedies.py", "test_remedies.py",
               "test_repair.py", "test_records.py", "local_profile.py", "test_local_profile.py",
-              "diagnose.py", "test_diagnose.py", "bridge_probe.py", "test_probe.py", "README.md"]
+              "diagnose.py", "test_diagnose.py", "bridge_probe.py", "test_bridge_probe.py", "README.md"]
 with zipfile.ZipFile(args.destination, "x", zipfile.ZIP_DEFLATED) as bundle:
+    import json
+    bundle.writestr("source-map.json", json.dumps({n: "tools/preview2/" + n for n in local}))
     for name in files:
         bundle.write(root / name, name)
     for name in local:

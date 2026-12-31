@@ -13,7 +13,7 @@ from workbuddy_release_plugin import _check_pinned, require, wb, NAME
 from workbuddy_python_plugin import EXE, MANIFEST, build, verify
 
 VERSION = "0.7.67"
-ENGINE = "55c1b182ec2ebe32b77f23e60675e55dcac5e261b11eb119c3305a90d000f100"
+ENGINE = "c0a0db31c53f5df4b3c97713acbd44bdd6dd78350fd8aedd9b375f42c2ec726b"
 EXTRA = ("nx_sketch_add_constraint", "nx_sketch_add_dimension", "nx_legacy_extrude",
          "nx_legacy_revolve", "nx_vpulley")
 FLAGS = [*direct.full.FLAGS, "--legacy-model", "--constraints"]

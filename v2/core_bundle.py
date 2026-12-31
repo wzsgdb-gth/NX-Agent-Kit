@@ -17,7 +17,7 @@ import core_versions as versions
 # No inferred dependencies or directory scans. Keep SDK services, hot plugins,
 # legacy probes, old checkout and client settings out of this edition.
 FILES = tuple(sorted([
-    "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", "tools/preview1_1/Discover-NX.ps1",
+    "LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md", "tools/preview1_1/Discover-NX.ps1",
     *("v2/" + name for name in """
         bundle_cli.py core_bundle.py core_check.py core_versions.py core_recovery.py package_v2.py
         CORE_BUNDLE.md CORE_RECOVERY.md MODEL.md MACHINE_PLAN.md BACKGROUND_READY.md

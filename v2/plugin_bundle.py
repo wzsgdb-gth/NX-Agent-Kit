@@ -17,7 +17,7 @@ import core_versions as versions
 import package_v2 as pack
 
 FILES = tuple(sorted([
-    "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md", *pack.HOT_FILES,
+    "LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md", *pack.HOT_FILES,
     *("v2/" + name for name in """
         bundle_cli.py core_versions.py package_v2.py plugin_bundle.py plugin_check.py
         plugins.py PLUGINS.md requirements.txt tests/test_plugin_suite.py

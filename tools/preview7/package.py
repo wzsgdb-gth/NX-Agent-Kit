@@ -41,8 +41,9 @@ for case in ("serial", "stop", "profile"):
 files["tools/preview2/runner_path.py"] = here.parent / "preview2/runner_path.py"
 files.update({name: here.parent / "preview2" / name
               for name in ("runner_path.py", "measure_background.py", "measure_journal.py")})
-files.update({name: root / name for name in ["v2/planning.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]})
+files.update({name: root / name for name in ["v2/planning.py", "LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md"]})
 with zipfile.ZipFile(args.output, "x", zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("source-map.json", json.dumps({n: p.relative_to(root).as_posix() for n,p in files.items()}))
     manifest = {}
     for name, path in files.items():
         data = path.read_bytes()

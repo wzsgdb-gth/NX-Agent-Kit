@@ -10,11 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "55c1b182ec2ebe32b77f23e60675e55dcac5e261b11eb119c3305a90d000f100"
-NAME = "NX-Agent-Kit-v2.0.0-beta.1.zip"
+ENGINE = "c0a0db31c53f5df4b3c97713acbd44bdd6dd78350fd8aedd9b375f42c2ec726b"
+NAME = "NX-Agent-Kit-V2-source.zip"
 EXTRA = (
     "01-安装V2.cmd", "02-检查V2.cmd", "00-使用说明.txt", "README.md", "README.en.md",
-    "tools/preview7/workbuddy_full_modeling.md", "docs/tools.json", "docs/V2-WORKBUDDY.md",
+    "tools/preview7/workbuddy_full_modeling.md", "docs/tools.json", "docs/V2-WORKBUDDY.md", "docs/LICENSE-AUDIT.md",
     *("tools/preview7/" + module + ".py" for module in (
         "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
         "workbuddy_full_plugin", "workbuddy_release_plugin", "workbuddy_check_plugin",
@@ -29,7 +29,7 @@ def build(out):
         pack.build(archive)
         engine = archive.read_bytes()
     if sha256(engine).hexdigest() != ENGINE:
-        raise ValueError("engine differs from the verified attribution revision")
+        raise ValueError("engine differs from the reviewed source snapshot")
     with zipfile.ZipFile(io.BytesIO(engine)) as z:
         payload = {name: z.read(name) for name in z.namelist()}
     payload["engine.zip"] = engine

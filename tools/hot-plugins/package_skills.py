@@ -24,7 +24,7 @@ if __name__ == "__main__":
                  "mcp_job.py", "test_mcp_job.py", "grant_policy.py", "test_grant_policy.py",
                  "test_mcp_format.py", "test_mcp_store.py", "test_mcp_live.py", "MCP.md",
                  "sample-volume/plugin.json", "sample-volume/server.py")
-    sources = {name: ROOT / name for name in ("LICENSE", "THIRD_PARTY_NOTICES.md")}
+    sources = {name: ROOT / name for name in ("LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md")}
     sources.update({name: HERE / name for name in FILES})
     if args.mcp:
         sources["requirements.txt"] = ROOT / "v2/requirements.txt"
@@ -38,5 +38,5 @@ if __name__ == "__main__":
             records.append({"name": name, "source": source.relative_to(ROOT).as_posix(),
                             "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()})
         archive.writestr("manifest.json", json.dumps({"component": component,
-                         "license_file": "LICENSE", "notices": "THIRD_PARTY_NOTICES.md",
+                         "license_file": "LICENSE-PERSONAL.md", "scope": "LICENSE-SCOPE.json", "notices": "THIRD_PARTY_NOTICES.md",
                          "files": records}, indent=2))
