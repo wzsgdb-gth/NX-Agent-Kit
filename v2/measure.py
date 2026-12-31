@@ -93,35 +93,11 @@ def query(part, identity, report, arguments):
 
 
 async def serve(root, part, sha256):
-    from mcp import types
-    from mcp.server import Server
-    from mcp.server.stdio import stdio_server
-
-    schema = json.loads((TOOLS / "preview7/measure.json").read_bytes())
-    if schema["name"] != "nx_measure":
-        raise ValueError("unexpected tool")
-    schema["description"] = (
-        "测量服务启动时指定的毫米零件快照。省略 tags 取全部实体，只能使用本次快照的编号。"
-        "体积 mm³、表面积 mm²、NX 返回的质量 kg、面数和边数。多体相加会重复计算重叠部分。")
-    server = Server("nxak-part-measure")
-    row, identity, report = capture(root, part, sha256)
-
-    @server.list_tools()
-    async def listing():
-        return [types.Tool(**schema)]
-
-    @server.call_tool()
-    async def call(name, arguments):
-        if name != "nx_measure":
-            raise ValueError("unknown tool")
-        data = query(part, identity, report, arguments)
-        return types.CallToolResult(
-            content=[types.TextContent(type="text", text=json.dumps(data, allow_nan=False))],
-            structuredContent=data,
-            _meta={"nxak/sha256": identity[-1], "nxak/units": "mm", "nxak/version": row["version"]})
-
-    async with stdio_server() as (reader, writer):
-        await server.run(reader, writer, server.create_initialization_options())
+    if not (HERE / "planner_mcp.py").is_file():
+        raise ImportError("optional measurement transport missing")
+    import nxak_contracts
+    import planner_mcp
+    await planner_mcp.snapshot(nxak_contracts.measurement(), root, part, sha256, capture, query)
 
 
 def main():

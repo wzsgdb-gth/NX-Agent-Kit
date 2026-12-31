@@ -295,13 +295,22 @@ m.run(transport="stdio")
                 mgr.result_page("../outside", 0, None)
             invoke.assert_called_once()
 
-    @skipUnless(
-        (ext.REPO / "resources/skills/topics.tsv").exists(), "requires bundled metadata"
-    )
-    def test_bundled_catalog(self):
-        library = ri.Library(ext.REPO)
-        self.assertIn("tolerance-stackup", library.topics())
-        hits = ext.search(library, None, "GB/T 1800.1-2020", "record")
-        key = hits["matches"][0]["resource_id"]
-        self.assertEqual(key, "record:GB/T 1800.1-2020")
-        self.assertTrue(library.read(key)["citation_only"])
+    def test_detached_catalog(self):
+        # Exercise the optional legacy metadata reader with a generated fixture.
+        root = self.data / "TKSBG/catalog"
+        root.mkdir(parents=True)
+        row = {"id": "demo-1", "title": "fixture", "kind": "test"}
+        data = json.dumps([row]).encode()
+        (root / "sources.json").write_bytes(data)
+        manifest = self.data / "manifest.json"
+        entries = json.loads(manifest.read_bytes())
+        entries.append({"upstream": "https://github.com/TKSBG/example",
+                        "sha256": {"catalog/sources.json": hashlib.sha256(data).hexdigest()}})
+        manifest.write_bytes(json.dumps(entries).encode())
+        key = ext.search(self.lib, None, "demo-1", "record")["matches"][0]["resource_id"]
+        self.assertEqual(key, "record:demo-1")
+        self.assertTrue(self.lib.read(key)["citation_only"])
+        self.data.rename(self.root / "detached")
+        result = ext.search(self.lib, None, "demo-1", "record")
+        self.assertEqual(result["unavailable"], ["record"])
+        self.assertFalse(result["matches"])

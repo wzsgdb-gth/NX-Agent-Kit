@@ -15,7 +15,7 @@ local = ["shaft_spec.py", "shaft.json", "test_shaft_spec.py", "hole_check.py", "
 if not args.core_only:
     files += ["v2/nx_process.py", "v2/p9/client.py", "v2/p9/build.ps1", "v2/p9/Writer.cs", "v2/p9/NxModel.cs",
               "v2/p9/Plugin.cs", "v2/p9/TestHost.cs", "v2/solid_ops.py", "tools/preview1_1/Discover-NX.ps1", "v2/core_recovery.py", "v2/engineering.py",
-              "v2/recovery.py", "v2/doctor.py", "v2/channel.py", "v2/resident/session.py",
+              "v2/recovery.py", "v2/doctor.py", "v2/optional_mcp.py", "v2/channel.py", "v2/resident/session.py",
               "v2/resident/Bridge.cs", "v2/resident/NxPlugin.cs"]
     local += ["test_shaft_front.py", "test_shaft_build.py", "mixed.json", "matrix.py", "test_matrix.py", "compat_records.py", "test_compat_records.py",
               "compat_inventory.py", "test_compat_inventory.py", "compat_host.py", "test_compat_host.py",

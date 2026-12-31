@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+**07.69.0 开发分支**　[标准库核心](v2/CORE_BUNDLE.md)与[可选 MCP 和 Skill 宿主](v2/PLUGINS.md)可分别构建、安装与撤下。详见[独立性检查](docs/CORE-INDEPENDENCE-0769.md)。以下下载链接和安装步骤对应已发布的 Beta 2。
+
 > 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
 
 让本机 AI Agent 通过 MCP 连接 Siemens NX（UG）。先离线预览参数，再选择本机 NX 版本，用测试零件验证建模、保存与文件重开。**V2 Beta 是主线版本，V1 保留独立回退分支。**
@@ -28,7 +30,7 @@ Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.2.zip -Algorithm SHA256
 
 [初次体验](v2/FIRST_RUN.md) · [桌面管理器](v2/MANAGER.md) · [多版本选择](v2/PROFILE_CANDIDATE.md) · [前台授权流程](v2/EXECUTION_MODES.md) · [插件开发](v2/PLUGIN_SDK.md)
 
-[WorkBuddy 本机插件生成与验证](docs/V2-WORKBUDDY.md)
+[WorkBuddy 本机插件生成与验证](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/docs/V2-WORKBUDDY.md)
 
 ## 用一块测试件验证
 

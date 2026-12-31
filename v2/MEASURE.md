@@ -15,7 +15,7 @@ python -I -S -B measure.py read --part $part
 
 ## 已保存零件检查
 
-核心包可用第一条命令一次性读取实体名称、体积、表面积、包围盒、尺寸和面边数。第二条另需 MCP SDK，启动独立服务。两者都只读后台临时副本，适用上面的单件限制。请替换安装根目录和可信样件路径。一次采集只启动一次后台 NX。
+核心包可用第一条命令一次性读取实体名称、体积、表面积、包围盒、尺寸和面边数。第二条另需完整包中的 optional_mcp.py 与 MCP SDK，启动独立服务。两者都只读后台临时副本，适用上面的单件限制。请替换安装根目录和可信样件路径。一次采集只启动一次后台 NX。
 
 ~~~powershell
 $digest = (Get-FileHash -LiteralPath $part -Algorithm SHA256).Hash
@@ -43,6 +43,8 @@ python -I -S -B measure.py compare --root $nxA --other-root $nxB --part $part --
 按面数、边数、体积与表面积（各保留三位小数）、质量（六位小数）和名称联合比较。忽略顺序和当次编号，保留重复次数。geometry_equal 仅比较上述几何指标，mass_equal 和 names_equal 在这些指标上分别加入质量和名称。同几何指标的实体之间交换质量时，应以联合结果 equal 为准。报告不含路径、实体名称和编号。结果不能证明形状全等或所有零件兼容，不能自动切换生产配置。
 
 ## 可选 MCP
+
+仅完整包提供 planner_mcp.py 适配器，需另装 MCP SDK。
 
 在已装 v2/requirements.txt 的外部环境中，以 python.exe 为客户端命令并按顺序传参。
 

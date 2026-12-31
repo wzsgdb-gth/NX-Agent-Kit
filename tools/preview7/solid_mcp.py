@@ -13,11 +13,9 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure_part as mp
 
-SCHEMA = json.loads((HERE / "measure.json").read_bytes())
-SCHEMA["description"] = (
-    "测量启动时指定的毫米零件快照。首次省略 tags，随后仅使用本会话返回的 tag。"
-    "体积 mm³、表面积 mm²、NX 质量 kg、面数及边数。多体逐项合计，重叠会重复计算。"
-)
+import nxak_contracts
+
+SCHEMA = nxak_contracts.measurement()
 
 
 async def serve(root, part):

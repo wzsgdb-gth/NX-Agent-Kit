@@ -83,9 +83,9 @@ def diagnose(lines, since, handshake="unknown", *, version="0.7.64"):
     snapshot = catalog.latest(recent(lines, since))
     counts = snapshot["counts"]
     expected = dict(catalog.EXPECTED)
-    if version == "0.7.68":
+    if version in ("0.7.68", "0.7.69"):
         expected["nxak2-live"] = 7
-    if version in ("0.7.67", "0.7.68"):
+    if version in ("0.7.67", "0.7.68", "0.7.69"):
         expected["nxak2-runtime"] = 45
     elif version != "0.7.64":
         raise ValueError("unknown WorkBuddy target")
@@ -171,7 +171,7 @@ def receipt_rows(folder, since):
 
 def with_calls(report, rows, since):
     methods = dict(CALLS)
-    if report.get("target") == "0.7.68":
+    if report.get("target") in ("0.7.68", "0.7.69"):
         methods["nxak2-live"] = "nxak_live_select"
     calls = receipts(rows, since, methods=methods)
     report["last_read_calls"] = calls
@@ -203,7 +203,7 @@ def installation(home, *, version_target="0.7.64"):
     manifest = json.loads(read(cache / MANIFEST))
     require(manifest["name"] == NAME and manifest["version"] == version)
     servers = json.loads(read(cache / "mcp.json"))["mcpServers"]
-    require(set(servers) == set(catalog.EXPECTED) | ({"nxak2-live"} if version == "0.7.68" else set()))
+    require(set(servers) == set(catalog.EXPECTED) | ({"nxak2-live"} if version in ("0.7.68", "0.7.69") else set()))
     direct = all(item.get("command") == "./" + EXE for item in servers.values())
     if direct:
         local(cache / EXE, True)
@@ -227,7 +227,7 @@ def observe(fetch, seconds):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__)
-    parser.add_argument("--target", choices=("0.7.64", "0.7.67", "0.7.68"), default="0.7.67")
+    parser.add_argument("--target", choices=("0.7.64", "0.7.67", "0.7.68", "0.7.69"), default="0.7.67")
     parser.add_argument("--since", type=datetime.fromisoformat,
                         help="local start time, YYYY-MM-DDTHH:MM:SS")
     parser.add_argument("--handshake", choices=HANDSHAKES, default="unknown",

@@ -1,4 +1,4 @@
-"""V1-compatible read-only planning. Optional MCP transport, no NX session."""
+"""V2 offline planning. Optional MCP transport, no NX session."""
 import argparse
 import asyncio
 import json
@@ -8,6 +8,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent / "tools" / "preview7"
 sys.path[:0] = [str(HERE), str(TOOLS)]
+import nxak_contracts
 import roller_adapter
 import sorting_adapter
 
@@ -26,12 +27,12 @@ def catalog(only=None):
     if not selected or not selected <= CALLS.keys():
         raise ValueError("unknown planner")
     schemas = {}
-    for name, stem in zip(CALLS, ("roller", "sorting"), strict=True):
-        if name in selected:
-            data = json.loads((TOOLS / (stem + ".json")).read_bytes(), object_pairs_hook=unique)
-            if data["name"] != name:
-                raise ValueError("schema mismatch")
-            schemas[name] = data
+    for build in (nxak_contracts.roller, nxak_contracts.sorting):
+        data = build()
+        if data["name"] in selected:
+            schemas[data["name"]] = data
+    if schemas.keys() != selected:
+        raise ValueError("missing planner contract")
     return schemas
 
 
@@ -42,30 +43,10 @@ def invoke(name, arguments):
 
 
 async def serve(only=None, *, handler=invoke):
-    from mcp import types
-    from mcp.server import Server
-    from mcp.server.stdio import stdio_server
-
-    schemas = catalog(only)
-    server = Server("nxak-compatible-planners")
-
-    @server.list_tools()
-    async def listing():
-        return [types.Tool(**schema) for schema in schemas.values()]
-
-    @server.call_tool()
-    async def call(name, arguments):
-        if name not in schemas:
-            raise ValueError("planner is not enabled")
-        engine, reply = handler(name, arguments)
-        payload = reply["result"] if reply["ok"] else reply["error"]
-        return types.CallToolResult(
-            content=[types.TextContent(type="text", text=json.dumps(payload, allow_nan=False))],
-            structuredContent=payload if reply["ok"] else None, isError=not reply["ok"],
-            _meta={"nxak/engine": engine})
-
-    async with stdio_server() as (reader, writer):
-        await server.run(reader, writer, server.create_initialization_options())
+    if not (HERE / "planner_mcp.py").is_file():
+        raise ImportError("optional planner transport missing")
+    import planner_mcp
+    await planner_mcp.plans(catalog(only), handler)
 
 
 def main():
@@ -79,7 +60,10 @@ def main():
     service.add_argument("--only", choices=CALLS, action="append")
     args = cli.parse_args()
     if args.action == "serve":
-        asyncio.run(serve(args.only))
+        try:
+            asyncio.run(serve(args.only))
+        except ImportError:
+            cli.error("serve requires the optional V2 MCP transport and SDK")
         return 0
     if args.action == "list":
         print(json.dumps(list(catalog().values()), allow_nan=False))

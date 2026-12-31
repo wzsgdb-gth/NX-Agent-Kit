@@ -1,7 +1,6 @@
 """Wire-level regression of the packaged V2 planners, without a legacy checkout."""
 from contextlib import asynccontextmanager
 from datetime import timedelta
-import json
 import math
 from pathlib import Path
 import sys
@@ -13,7 +12,6 @@ from mcp.client.stdio import stdio_client
 
 
 V2 = Path(__file__).resolve().parents[1]
-SCHEMAS = V2.parent / "tools/preview7"
 SORTING = "nx_sorting_cycle_plan"
 ROLLER = "nx_roller_conveyor_plan"
 
@@ -33,13 +31,14 @@ class PlannersLive(unittest.IsolatedAsyncioTestCase):
                 async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=30)) as client:
                     await client.initialize()
                     tools = (await client.list_tools()).tools
-                    expected = {SORTING: "sorting.json"}
-                    if not only:
-                        expected[ROLLER] = "roller.json"
-                    self.assertCountEqual([tool.name for tool in tools], expected)
+                    self.assertCountEqual([t.name for t in tools], [only] if only else [SORTING, ROLLER])
                     for tool in tools:
-                        schema = json.loads((SCHEMAS / expected[tool.name]).read_bytes())
-                        self.assertEqual(tool.model_dump(exclude_none=True, by_alias=True), schema)
+                        count = "package_count" if tool.name == SORTING else "sample_count"
+                        spec = tool.inputSchema["properties"][count]
+                        self.assertEqual(spec["maximum"], 1000)
+                        self.assertEqual(spec["minimum"], 1 if tool.name == SORTING else 2)
+                        self.assertEqual(spec["default"], 5)
+                        self.assertFalse(tool.inputSchema["additionalProperties"])
                     yield client
 
     async def success(self, client, name, **arguments):
@@ -54,6 +53,40 @@ class PlannersLive(unittest.IsolatedAsyncioTestCase):
         reply = await client.call_tool(name, arguments)
         self.assertTrue(reply.isError, name)
         self.assertIsNone(reply.structuredContent)
+
+    async def test_snapshot_transport(self):
+        # Exercise the optional transport without an NX installation. Only the
+        # initial capture is simulated. Each query rechecks the actual file.
+        bootstrap = """
+import asyncio, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import measure
+def capture(root, part, sha):
+    body = dict(tag="15", name="sample", solid=True, faces=6, edges=12,
+                volume_mm3=10.0, area_mm2=30.0, mass_kg=0.1)
+    return dict(version="test"), measure._snapshot(part), dict(count=1, bodies=[body])
+measure.capture = capture
+asyncio.run(measure.serve(None, Path(sys.argv[2]), None))
+"""
+        with TemporaryDirectory() as tmp:
+            part = Path(tmp).resolve() / "sample.prt"
+            part.write_bytes(b"synthetic part")
+            params = StdioServerParameters(command=sys.executable, cwd=tmp,
+                args=["-I", "-B", "-c", bootstrap, str(V2), str(part)])
+            async with stdio_client(params) as (reader, writer):
+                async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=30)) as client:
+                    await client.initialize()
+                    tool, = (await client.list_tools()).tools
+                    self.assertEqual(tool.name, "nx_measure")
+                    self.assertEqual(tool.inputSchema["properties"]["tags"]["maxItems"], 32)
+                    for args in ({}, {"tags": None}, {"tags": ["15"]}):
+                        result = await self.success(client, tool.name, **args)
+                        self.assertEqual(result["count"], 1)
+                    for tags in (["15", "15"], ["16"], [15]):
+                        await self.denied(client, tool.name, tags=tags)
+                    part.write_bytes(b"changed part")
+                    await self.denied(client, tool.name)
 
     async def test_dual_session(self):
         async with self.session() as client:

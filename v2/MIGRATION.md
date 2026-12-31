@@ -1,6 +1,6 @@
 # V1 → V2 迁移清单
 
-基准为 main 的 a67a3b1。逐项登记 [运行时目录](../docs/tools.json) 中的 126 个声明，另列 [文档服务](../src/api_service.py) 的 7 个入口。声明只表示工具存在于目录，不保证 V1 或 V2 能在指定 NX 版本执行。
+基准为 main 的 a67a3b1。逐项登记 [运行时目录](../docs/tools.json) 中的 126 个声明，另列 [文档服务](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/src/api_service.py) 的 7 个入口。声明只表示工具存在于目录，不保证 V1 或 V2 能在指定 NX 版本执行。
 
 同名只表示存在对应入口。V2 会话 ID、结果格式、参数和生命周期可能变化。模拟表示通过离线替身测试，计算表示独立数学计算。所有 NX 行为均待实机验收。V2 新增 dev_discover_nx、nx_live_capabilities、nx_list_planes、nx_task_history、check_dimension_tolerance、nx_sheet_bodies、nx_part_info、discard_draft、nx_task_status 与 prepare_test_box，最后一项只准备尺寸，不能替代 nx_box 或后台任务。
 

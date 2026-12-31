@@ -100,3 +100,47 @@ class Store(unittest.TestCase):
         with self.assertRaises(ValueError):
             store.catalog(self.root)
         self.assertEqual(self.path.read_bytes(), b"broken fixture")
+
+    def test_inventory_guards_rollback_disable_and_uninstall(self):
+        page = store.inventory(self.root)
+        self.assertTrue(page["untrusted"])
+        self.assertEqual({r["digest"]: r["state"] for r in page["items"]},
+                         {self.v1: "enabled", self.v2: "staged"})
+        old = page["items"][0]["event"]
+        store.enable(self.root, self.name, self.v2)
+        with self.assertRaises(ValueError):
+            store.enable(self.root, self.name, self.v1, if_event=old)
+        for operation in (store.rollback, store.disable):
+            with self.assertRaises(ValueError):
+                operation(self.root, self.name, if_event=old)
+        self.assertEqual(store.catalog(self.root)[0]["digest"], self.v2)
+        page = store.inventory(self.root)
+        self.assertEqual({r["digest"]: r["state"] for r in page["items"]},
+                         {self.v1: "previous", self.v2: "enabled"})
+        store.rollback(self.root, self.name, if_event=page["items"][0]["event"])
+        store.disable(self.root, self.name, if_event=store.inventory(self.root)["items"][0]["event"])
+        disabled = next(r for r in store.inventory(self.root)["items"] if r["state"] == "disabled")
+        self.assertEqual(disabled["digest"], self.v1)
+        store.remove(self.root, self.name, if_event=disabled["event"])
+        self.assertEqual(store.inventory(self.root)["items"], [])
+        store.stage(self.root, self.candidate)
+        with self.assertRaises(ValueError):
+            store.remove(self.root, self.name, if_event=disabled["event"])
+        self.assertEqual(store.inventory(self.root)["items"][0]["state"], "staged")
+
+    def test_paged_inventory_validates_snapshots(self):
+        expected = {self.v1, self.v2}
+        for index in range(32):
+            (self.candidate / "SKILL.md").write_bytes(f"Candidate {index}".encode())
+            expected.add(store.stage(self.root, self.candidate))
+        first = store.inventory(self.root)
+        second = store.inventory(self.root, first["next"])
+        self.assertEqual(len(first["items"]), 32)
+        self.assertEqual(len(second["items"]), 2)
+        self.assertIsNone(second["next"])
+        self.assertEqual([r["digest"] for r in first["items"] + second["items"]], sorted(expected))
+        with self.assertRaises(ValueError):
+            store.inventory(self.root, "invalid")
+        self.alter(min(expected))
+        with self.assertRaises(ValueError):
+            store.inventory(self.root)

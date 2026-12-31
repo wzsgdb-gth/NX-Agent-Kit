@@ -2,7 +2,6 @@
 import argparse
 import asyncio
 from datetime import timedelta
-import json
 import math
 from pathlib import Path
 import shutil
@@ -15,6 +14,7 @@ from mcp.client.stdio import stdio_client
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure_part as mp
+import nxak_contracts
 
 
 def require(ok):
@@ -33,7 +33,7 @@ async def run(root, fixture):
             async with ClientSession(reader, writer, read_timeout_seconds=timedelta(seconds=150)) as client:
                 await client.initialize()
                 tools = (await client.list_tools()).tools
-                schema = json.loads((HERE / "measure.json").read_bytes())
+                schema = nxak_contracts.measurement()
                 require(len(tools) == 1 and tools[0].name == "nx_measure"
                         and tools[0].inputSchema == schema["inputSchema"]
                         and tools[0].outputSchema == schema["outputSchema"])

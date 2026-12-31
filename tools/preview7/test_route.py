@@ -24,6 +24,17 @@ class Standalone(unittest.TestCase):
         with self.assertRaises(ValueError):
             route.invoke(None, {}, pinned={"v2": "obsolete"})
 
+    def test_v2_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = Path(folder).resolve()
+            self.assertEqual(route.initialize(store)["engine"], "v2")
+            self.assertEqual(route.invoke(store, {})[0], "v2")
+            with self.assertRaises(FileExistsError):
+                route.initialize(store)
+            (store / "roller-route.json").write_bytes(b'{"engine":"v1"}')
+            with self.assertRaises(ValueError):
+                route.invoke(store, {})
+
     def test_broken_route(self):
         with tempfile.TemporaryDirectory() as folder:
             store = Path(folder).resolve()

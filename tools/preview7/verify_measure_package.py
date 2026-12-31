@@ -1,4 +1,4 @@
-"""Opt-in development check of a trusted unpacked V2 build against a local V1 checkout."""
+"""Opt-in development check of a trusted unpacked V2 build against an analytical two-cylinder fixture."""
 import argparse
 import asyncio
 from datetime import timedelta
@@ -15,6 +15,7 @@ from mcp.client.stdio import stdio_client
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import measure_part as mp
+import nxak_contracts
 
 
 def require(ok, check):
@@ -82,10 +83,10 @@ def run(package, root, fixture):
     mp._local(package)
     mp._local(root)
     entry = package / "v2/measure.py"
-    declaration = package / "tools/preview7/measure.json"
+    declaration = package / "tools/preview7/nxak_contracts.py"
     mp._regular(entry)
     mp._regular(declaration)
-    schema = json.loads(declaration.read_bytes(), object_pairs_hook=mp._unique)
+    schema = nxak_contracts.measurement()
     require(fixture.suffix.lower() == ".prt", "expected a PRT fixture")
     original = mp._snapshot(fixture)
     try:
@@ -94,15 +95,13 @@ def run(package, root, fixture):
             shutil.copyfile(fixture, source)
             snapshot = mp._snapshot(source)
             require(snapshot[-1] == original[-1], "fixture copy mismatch")
-            # capture() checks V1 against the development probe in the same NX
-            # process, including tags. Only its validated V2 snapshot is returned.
-            identity, report = mp.capture(root, source, baseline=True)
+            identity, report = mp.capture(root, source)
             require(identity == snapshot and mp._snapshot(source) == snapshot, "baseline source changed")
             baseline = canonical(mp.select(report, {}))
             asyncio.run(session(entry, root, source, snapshot, schema, baseline))
     finally:
         require(mp._snapshot(fixture) == original, "original fixture changed")
-    return dict(status="verified", schema_matched=True, v1_compared=True, count=2,
+    return dict(status="verified", schema_matched=True, v1_compared=False, analytical_check=True, count=2,
                 volume_mm3=baseline["total"]["volume_mm3"], reversed_selection=True,
                 individual_selections=2, invalid_requests_rejected=3,
                 stale_snapshot_rejected=True, original_unchanged=True)

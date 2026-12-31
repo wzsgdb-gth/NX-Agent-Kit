@@ -6,6 +6,7 @@ import unittest
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import nxak_contracts
 import sorting_adapter as api
 
 
@@ -22,7 +23,7 @@ class Sorting(unittest.TestCase):
             "code": "NX_INVALID_ARGUMENT", "message": message}})
 
     def test_published_defaults(self):
-        schema = json.loads((HERE / "sorting.json").read_bytes())
+        schema = nxak_contracts.sorting()
         self.assertEqual(schema["name"], "nx_sorting_cycle_plan")
         fields = schema["inputSchema"]["properties"]
         self.assertEqual(len(fields), 10)

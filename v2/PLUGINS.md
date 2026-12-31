@@ -1,4 +1,18 @@
-# 07.23 独立插件宿主
+# 07.69.0 独立插件宿主
+
+在仓库根目录，准备本机独立的插件库。把示例目录替换为经过审阅的第三方候选。discover 只读，stage 暂存后不会自动启用。启用时核对摘要、来源和权限。每次变更后用 inventory 重新获取 event。授权摘要变更时，先重新审核服务授权。
+
+~~~powershell
+$root = Join-Path $env:LOCALAPPDATA 'NXAK-Extensions'
+python -I -S -B v2/plugins.py --root $root init
+python -I -S -B v2/plugins.py --root $root mcp discover (Resolve-Path tools/hot-plugins/sample-volume).Path
+python -I -S -B v2/plugins.py --root $root skill discover (Resolve-Path tools/hot-plugins/sample-flange).Path
+python -I -S -B v2/plugins.py --root $root mcp inventory
+python -I -S -B v2/plugins.py --root $root skill inventory
+~~~
+
+支持符合声明格式的本机 Python stdio MCP 和文本 Skill。远程服务、任意可执行文件、依赖额外运行环境或凭据的插件不会自动转换。已加载的 NX DLL 不由此宿主热卸载。完整流程见下文及插件包内的 MCP.md、SKILLS.md。
+
 
 可单独安装和撤下插件宿主。基础建模、前台桥和后台执行器均不随插件包分发。插件宿主使用与核心分开的版本选择和插件数据目录。无需 NX、V1 或完整包。管理命令可禁用第三方库。宿主服务和完整验收使用已按 requirements.txt 准备好的 Python 3.12 环境。
 

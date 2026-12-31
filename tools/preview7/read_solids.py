@@ -45,9 +45,6 @@ def main():
     if os.environ.get("NXAK_VERIFY_SHAPE") == "1":
         import shape_probe
         report["geometry"] = shape_probe.geometry(part, uf)
-    if os.environ["NXAK_COMPARE_V1"] == "1":
-        import reference_probe
-        report["v1"] = reference_probe.probe(part, uf)
     with (folder / "result.json").open("x", encoding="utf8") as stream:
         json.dump(report, stream, allow_nan=False)
 

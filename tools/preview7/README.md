@@ -45,11 +45,9 @@ python -I -B solid_mcp.py --root $nx --part $part
 
 适用范围为毫米制单零件、最多 32 个实体。拒绝装配、片体、英寸件、无效或重复 tag。质量来自 NX 单体属性，受零件材料与默认密度影响。UF 独立复核体积和面积。多体合计按各体数值相加，重叠部分重复计入。保留 V1 输入输出结构，更新工具说明和合计注释。无法在当前快照中切换到旧引擎。
 
-迁移包另支持以下验收。设置可信旧源码根后，--compare-v1 在同一副本中编译执行原测量函数和合计修正，比较每个实体、面边数、体积、面积、质量和合计数值。旧文件来自 src/legacy_engine，不随包分发。verify_solids.py 需要两个互不相交、高 10 mm、直径 10 和 20 mm 的圆柱体，验证 MCP 选择与失效。标准 Windows 环境缺少运行设置时复用项目 journal_env.py，仅为子进程补齐已有本机配置，不保存许可内容。
+实体测量只调用本版实现。使用两个互不相交、高 10 mm、直径 10 和 20 mm 的圆柱体测试 MCP 选择与失效。
 
 ~~~powershell
-$env:NXAK_V1_ROOT = 'D:\NX-Agent-Kit-V2'
-python -I -S -B measure_part.py --root $nx --part $part --compare-v1
 python -I -B verify_solids.py --root $nx --fixture $part
 ~~~
 
@@ -66,24 +64,8 @@ python -I -S -B route.py call
 python -I -S -B route.py call --arguments '{"surface_speed_mm_s":-250}'
 ~~~
 
-CLI 输出 engine、ok 和 result 或 error。MCP 可选，实测外部环境 mcp 1.29.0。运行 python -I -B roller_mcp.py 启动 stdio，或用 python -I -B verify_live.py 启动临时客户端与服务自测。MCP 保持 docs/tools.json 中的原始工具声明，成功返回结果本体，业务错误通过 isError 和 JSON 文本返回。引擎标记位于 _meta。参数必须按声明类型提交，未知参数拒绝。
+CLI 输出 engine、ok 和 result 或 error。MCP 可选，实测外部环境 mcp 1.29.0。运行 python -I -B roller_mcp.py 启动 stdio，或用 python -I -B verify_live.py 启动临时客户端与服务自测。MCP 使用 nxak_contracts.py 的独立参数声明，成功返回结果本体，业务错误通过 isError 和 JSON 文本返回。引擎标记位于 _meta。参数必须按声明类型提交，未知参数拒绝。
 
-## 迁移演练包
+## 07.69.0 路由
 
-另含旧版调用适配器。只在可信源码和专用本机目录上演练。NXAK_V1_ROOT 指向含旧版 src/nx_bootstrap/nx_ext.py 和 third_party/nx12bridge/src/nx_mcp 的项目根。适配器在本机编译该源码的原始滚筒函数并使用旧版真实错误类，未加载整个旧服务。该过程会执行旧代码。不要指向未审阅目录。旧源码、外部 SDK 和 NX 均未打包。
-
-~~~powershell
-$env:NXAK_V1_ROOT = 'D:\NX-Agent-Kit-V2'
-python -I -S -B route.py compare
-python -I -B verify_live.py --migration
-$store = Join-Path $HOME 'NXAK-07-local'
-New-Item -ItemType Directory -Path $store -ErrorAction Stop
-python -I -S -B route.py init-v1 --store $store
-python -I -S -B route.py switch-v2 --store $store
-python -I -S -B route.py call --store $store
-python -I -S -B route.py rollback --store $store
-~~~
-
-需要同一会话切换时，在继承相同环境的客户端中以 python -I -B roller_mcp.py --store $store --allow-v1 启动，另一个终端使用同一目录管理。只在明确允许时给 MCP 开启旧版。切换前逐项比较成功、错误、单位和轨迹。失败保留旧路由，回退前检查 V1 默认算例。变更通过临时文件原子替换，当前请求保持已选择的路径。文件摘要用于检测变化，无签名保护。程序更新后重启服务并在新目录重新演练。意外中断遗留 roller.lock 时先检查管理进程和记录，可改用新目录恢复。不会注册全局工具、改写 V1 或更改其他入口。
-
-来源为本项目公开接口声明、V2 planning.py 及本轮兼容代码。沿用仓库许可和第三方声明。旧版只作外部对照。输出字段、诊断和说明文字按旧接口保留，未经单独权属复核不得据此重新授权。
+仅保留 V2。可用 route.py init-v2 --store 指向新目录，用 route.py status --store 指向同一目录检查。verify_live.py --store 使用临时目录独立验证。V1 对照脚本和原测试保留在 [Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/tree/v2.0.0-beta.2/tools/preview7)，其既有授权不变。

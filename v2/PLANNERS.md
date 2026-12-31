@@ -25,13 +25,6 @@ python -I -S -B planners.py call nx_roller_conveyor_plan
 
 默认只列出这两个计算工具。可追加 --only nx_sorting_cycle_plan 或 --only nx_roller_conveyor_plan 逐一迁移。显式列出时只能调用所列工具。请让客户端以服务名区分同名工具，避免和原生 planning 服务冲突。若需回退，在客户端恢复原工具绑定，停用新入口。试用包不会改写客户端或加载旧代码。
 
-## 开发态对照
+## 07.69.0
 
-仅在可信开发仓库根目录，指定可信的旧源码和新包，勿对未知源码执行。以下工具只留在开发仓库。
-
-~~~powershell
-python -I -S -B tools/preview7/verify_planners.py --legacy $legacy --package $package
-python -I -B tools/preview7/verify_planner_switch.py --legacy $legacy --package $package
-~~~
-
-第一条比较两个工具的完整声明、原计算函数与适配器。第二条在独立测试服务中演练同一条 stdio 连接依次切换两个计算函数再逐项退回。演练使用临时路由文件，不会接管已运行的 V1 服务。
+核心包提供离线计算和独立声明。serve 需完整试用包中的 planner_mcp.py 及 MCP SDK。历史对照工具请查阅 [Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/tree/v2.0.0-beta.2/tools/preview7)。

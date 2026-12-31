@@ -46,8 +46,8 @@ FILES = tuple(sorted([
         bridge_probe.py compat_inventory.py cylinder_fixture.py
     """.split()),
     *("tools/preview7/" + name for name in
-      ("solid_probe.py", "solid_values.py", "measure.json", "test_solid_values.py",
-       "roller.json", "sorting.json", "roller_adapter.py", "sorting_adapter.py")),
+      ("solid_probe.py", "solid_values.py", "nxak_contracts.py", "test_solid_values.py",
+       "roller_adapter.py", "sorting_adapter.py")),
     *("v2/tests/test_" + name + ".py" for name in """
         history_sources history_binding history_review core_migration migration_schema release_scope
         agent_local agent_background agent_store lifecycle preview_release preview_history model_review

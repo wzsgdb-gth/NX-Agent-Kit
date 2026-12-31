@@ -129,41 +129,8 @@ class Writer:
 
 
 def create(writer):
-    from mcp.server.fastmcp import FastMCP
-    app = FastMCP("nxak_p9_test_writer")
-
-    @app.tool()
-    def p9_status() -> dict[str, object]:
-        """Check the selected session and get a fresh request_id and seq. Never retry an uncertain write."""
-        return {**writer.status(), "request_id": secrets.token_hex(16)}
-
-    @app.tool()
-    def p9_submit(request_id: str, seq: int, steps: list[dict],
-                  mode: Literal["preview", "keep", "undo"] = "preview") -> dict[str, object]:
-        """Only in the approved new test part. 1..12 steps: {"shape":"box","l":40,"w":30,"h":20} or {"shape":"shaft"} or {"shape":"flange"}. Preview rolls back. Undo uses [] for last kept batch. Poll p9_receipt."""
-        return writer.submit(request_id, seq, mode, steps)
-
-    @app.tool()
-    def p9_receipt(request_id: str) -> dict[str, object]:
-        """Query by original ID, even after disconnect. Unconfirmed is not failure or permission to retry."""
-        return writer.receipt(request_id)
-
-    @app.tool()
-    def p9_recover(seq: int) -> dict[str, object]:
-        """Read the winning request by sequence in this profile. Check its ID. Never replay."""
-        return writer.recover(seq)
-
-    @app.tool()
-    def p9_stop(request_id: str) -> dict[str, object]:
-        """Request whole-plan rollback at the next checkpoint. Inspect the final receipt."""
-        return writer.receipt(request_id, True)
-
-    @app.tool()
-    def p9_release() -> dict[str, object]:
-        """Revoke this P9 session. Does not undo a completed batch."""
-        return writer.release()
-
-    return app
+    from optional_mcp import p9_server as transport
+    return transport(writer)
 
 
 def profile_config(root, profile):

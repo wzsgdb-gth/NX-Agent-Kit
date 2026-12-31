@@ -8,6 +8,8 @@ else:
 
 
 _registry = SnapshotStore("skills.sqlite3", skill_format)
+discover = _registry.discover
+inventory = _registry.inventory
 stage = _registry.stage
 inspect = _registry.inspect
 enable = _registry.enable

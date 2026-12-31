@@ -72,3 +72,25 @@ py -3.12 -I -S -B mcp_admin.py --store $store history
 宿主提供三个固定入口。nxak_list 列出已启用且会话允许的工具与摘要，不启动后端。nxak_schema 按 name、tool、digest 启动后端查看输入结构。nxak_call 增加 arguments 执行一次。示例参数为 {"diameter_mm":12,"height_mm":7}，预期体积约 791.681 mm³。结果、说明与结构均按不可信数据处理。授权变更或执行异常时停止，禁止自动重试。管理入口不在 MCP 工具清单内。
 
 使用安装 SDK 的 Python 在解压目录执行 python -I -B -m unittest discover -s . -p "test_mcp*.py" 即可复验临时库和会话。回退整包时关闭宿主并保留个人库，原 03.7 和 04 可独立运行。
+
+## 07.69.0 候选发现、升级与卸载
+
+管理端可用 Python 3.12 标准库独立运行。以下命令从当前工具目录执行。先建立单独的本机存储目录。替换示例路径并核实第三方来源和授权。
+
+~~~powershell
+$store = 'D:/NXAK/extensions/mcp'
+$folder = 'D:/NXAK/candidates/volume'
+$admin = '.\mcp_admin.py'
+$c = python -I -S -B $admin --store $store discover $folder | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$c.ok) { throw 'Invalid candidate' }
+python -I -S -B $admin --store $store stage $folder --if-digest $c.digest
+if ($LASTEXITCODE -ne 0) { throw 'Review candidate again' }
+python -I -S -B $admin --store $store inspect $c.meta.name $c.digest
+python -I -S -B $admin --store $store inventory
+~~~
+
+discover 只读指定候选，检查格式和摘要。stage 在候选变动时拒绝写库。新快照默认未批准。完整审阅 inspect 的内容，核对来源、权限及依赖后再单独操作。inventory 每页最多 32 个快照，传入 --after 和上一页的 next 继续。清单按照快照区分暂存 staged、启用 enabled、停用 disabled、可回退版本 previous 和历史留存 retained。多页读取期间状态可能变化。
+
+在同一管理命令后追加 enable 名称 摘要 --if-event 事件号 才能启用。事件号取 inventory 结果中该名称的 event。每次变更后重新查询。rollback、disable、remove 均支持 名称 --if-event 事件号。若出现变化，先核对新状态再决定，禁止自动重试。卸载前先停用并等待已接收任务结束。remove 删除同名插件全部本地安装快照，保留事件记录和原始候选。只有已授权的宿主才能在后续请求时看到变更。授权固定到旧摘要时需要重新生成授权配置。
+
+使用统一入口时，命令前缀可换为 python -I -S -B ../../v2/plugins.py --root D:/NXAK/extensions mcp。首次使用先运行 plugins.py --root D:/NXAK/extensions init。独立管理命令与统一入口必须指向同一插件目录。元数据和输出均属于不可信输入。

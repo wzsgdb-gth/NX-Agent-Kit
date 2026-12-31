@@ -8,6 +8,8 @@ else:
 
 
 _registry = SnapshotStore("mcps.sqlite3", mcp_format)
+discover = _registry.discover
+inventory = _registry.inventory
 stage = _registry.stage
 rollback = _registry.rollback
 disable = _registry.disable
@@ -36,12 +38,13 @@ def resolve(store, name, digest, tool):
     return body, tools
 
 
-def enable(store, name, digest):
+def enable(store, name, digest, *, if_event=None):
     # Operator approval covers one candidate. Keep serving the old version until
     # the candidate passes its own handshake. Recheck the digest on commit.
     with _registry._open(store) as db:
         if db is None:
             raise ValueError("empty store")
         meta, body = _registry._snapshot(db, name, digest, staged=True)
+        event = _registry._revision(db, name, if_event)
     mcp_worker.probe(body, meta["tool"], approved=mcp_format.tools(meta))
-    _registry.enable(store, name, digest)
+    _registry.enable(store, name, digest, if_event=event)

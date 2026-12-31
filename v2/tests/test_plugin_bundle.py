@@ -73,7 +73,7 @@ class PluginBundle(unittest.TestCase):
         edition.install(store, archive)
         return dict(schema=1, edition="plugins" if edition is plugins else "core",
                     package_sha256=key, offline_passed=True, files=len(edition.FILES),
-                    suite=dict(status="passed", total=82, skipped=0, default_denied=True,
+                    suite=dict(status="passed", total=86, skipped=0, default_denied=True,
                                hot_switch=True, digest_pinning=True, worker_start_gate=True,
                                windows_job_verified=(plugins.os.name == "nt")))
 

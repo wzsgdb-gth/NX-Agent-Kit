@@ -61,15 +61,16 @@ def parse(rows):
 
 
 def adapters():
-    result = {}
-    for stem, key in (("roller", "nx_roller_conveyor_plan"),
-                      ("sorting", "nx_sorting_cycle_plan"), ("measure", "nx_measure")):
-        row = json.loads((HERE.parent / "tools" / "preview7" / (stem + ".json")).read_bytes(),
-                         object_pairs_hook=unique)
-        if row["name"] != key or row["inputSchema"] is None:
-            raise ValueError("wrong adapter")
-        result.update(parse([row]))
-    return result
+    tools = HERE.parent / "tools" / "preview7"
+    sys.path.insert(0, str(tools))
+    try:
+        import nxak_contracts
+    finally:
+        sys.path.pop(0)
+    if Path(nxak_contracts.__file__).resolve() != tools / "nxak_contracts.py":
+        raise ValueError("wrong contract source")
+    return parse([nxak_contracts.roller(), nxak_contracts.sorting(),
+                  nxak_contracts.measurement()])
 
 
 def diff(old, new, role):
@@ -207,39 +208,8 @@ def unique(pairs):
 
 
 async def verify_menus(result, contract):
-    """Check the generated selections on fresh stdio servers. Never call tools."""
-    from datetime import timedelta
-    from tempfile import TemporaryDirectory
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    if not result["release"]["ready_for_review"] or result["no_native_match"]:
-        return False
-    verified = []
-    for role, selection in result["roles"].items():
-        if role == "api":  # This role needs an explicit installation. Never guess one.
-            return False
-        args = ["-I", "-B", str(HERE / "serve.py"), role, *selection["only_args"]]
-        try:
-            with TemporaryDirectory(prefix="nxak-menu-") as home:
-                env = {k: home for k in ("HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "TEMP", "TMP")}
-                params = StdioServerParameters(command=sys.executable, cwd=home, args=args, env=env)
-                async with asyncio.timeout(35):
-                    async with stdio_client(params) as streams:
-                        async with ClientSession(*streams, read_timeout_seconds=timedelta(seconds=20)) as client:
-                            await client.initialize()
-                            page = await client.list_tools()
-                            if (page.nextCursor is not None or
-                                    sorted(t.name for t in page.tools) != selection["selected"]):
-                                return False
-                            for tool in page.tools:
-                                expected = contract["roles"][role][tool.name]
-                                if not migration_schema.compare(expected, tool.inputSchema)["equal"]:
-                                    return False
-                            verified.extend(selection["selected"])
-        except Exception:
-            return False
-    return sorted(verified) == sorted(result["native"]["tools"])
+    from optional_mcp import verify_menus as transport
+    return await transport(result, contract, migration_schema)
 
 
 def main():

@@ -27,6 +27,13 @@ def check():
     require(scope['license'] == 'LicenseRef-NXAK-Personal-1.1' and
             scope['holder'] == '火条猴' and scope['license'] in
             (ROOT / NOTICES[-2]).read_text('utf-8'), 'unexpected terms')
+    # The archived V1 branch owns these trees. Third-party plugins are installed
+    # outside the repository, even if a contributor attempts to track a snapshot.
+    retired = git("ls-files", "-z", "--", "third_party", "src", "resources",
+                  "agent.py", "configure.py", "setup.ps1", "tools/preview7/legacy_roller.py",
+                  "tools/preview7/reference_probe.py", "tools/preview7/measure.json",
+                  "tools/preview7/roller.json", "tools/preview7/sorting.json")
+    require(not retired, "legacy implementation or external snapshot restored, review separately")
     tracked = set(git('ls-files', '-z', '--', 'tools', 'v2').split('\0')[:-1])
     selected = scope['files']
     excluded = scope['unchanged']

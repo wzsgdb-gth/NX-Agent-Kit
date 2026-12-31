@@ -14,7 +14,7 @@ $py = ".local/mcp-manager/venv/Scripts/python.exe"
 & $py -m pip install "mcp==1.29.0"
 ~~~
 
-按 [源码索引](../../resources/mcp/README.md) 在独立扩展副本中准备所选后端和依赖。备份后向 `.local/mcp-manager/servers.json` 合并需要的条目。以下示例默认关闭，替换为实际绝对路径并核对授权后才改为 true。只允许可信的可执行文件，不允许命令行临时指定新程序；白名单限制工具名，不能隔离程序自身的行为。
+按 [源码索引](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/resources/mcp/README.md) 在独立扩展副本中准备所选后端和依赖。备份后向 `.local/mcp-manager/servers.json` 合并需要的条目。以下示例默认关闭，替换为实际绝对路径并核对授权后才改为 true。只允许可信的可执行文件，不允许命令行临时指定新程序；白名单限制工具名，不能隔离程序自身的行为。
 
 ~~~json
 {

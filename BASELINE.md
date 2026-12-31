@@ -31,7 +31,7 @@ py -3.12 -m venv .venv
 ## 连接 NX
 
 1. 启动 NX。按 **Alt+F8** 打开 Journal 播放界面，选择仓库中的 `src\nx_bootstrap\setimer_host.py` 并运行。出现 `READY` 时，桥已启动，可在 `logs\runs\setimer_host.log` 中确认。
-2. 将 [mcp.json.example](mcp.json.example) 中的 `nx_adaptive` 条目合并到客户端的 MCP 配置。把 `command` 和 `args` 中的路径换成自己的绝对路径。JSON 中每个反斜杠写成两个。重新加载客户端配置。
+2. 将 [mcp.json.example](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/mcp.json.example) 中的 `nx_adaptive` 条目合并到客户端的 MCP 配置。把 `command` 和 `args` 中的路径换成自己的绝对路径。JSON 中每个反斜杠写成两个。重新加载客户端配置。
 3. 在客户端调用 `nx_status`。可给客户端发送“调用 `nx_status`，告诉我 NX 版本和当前工作零件”。接着可用 `nx_list_bodies` 查看当前零件中的实体，或用 `nx_capabilities` 查看桥接能力。
 
 模型和任务文件默认存放在仓库根目录的 `workspace`。如需指定其他绝对路径，请在启动 NX 的环境和 MCP 客户端配置中设置相同的 `NX_MCP_WORKSPACE`。关闭 NX 会结束桥接。每次重启 NX 后重新播放 Journal。

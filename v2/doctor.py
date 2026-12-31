@@ -132,28 +132,8 @@ def audit(path, expected):
 
 
 async def handshake(entry, role):
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-
-    args = entry["args"]
-    if (
-        entry["command"] != sys.executable
-        or args[:2] != [str(Path(__file__).resolve().with_name("serve.py")), role]
-        or role not in MENUS
-    ):
-        raise ValueError("unexpected launch command")
-    params = StdioServerParameters(command=sys.executable, args=args)
-    with open(os.devnull, "w", encoding="utf8") as err:  # noqa: ASYNC230 - local null device
-        async with (
-            stdio_client(params, errlog=err) as streams,
-            ClientSession(*streams) as client,
-        ):
-            await client.initialize()
-            tools = (await client.list_tools()).tools
-            names = {t.name for t in tools}
-            if not MENUS[role] <= names or len(names) != len(tools):
-                raise ValueError("unexpected tool list")
-            return len(names)
+    from optional_mcp import handshake as transport
+    return await transport(entry, role, MENUS)
 
 
 async def verify(generated):

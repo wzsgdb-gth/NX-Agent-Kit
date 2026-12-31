@@ -39,8 +39,36 @@ class PlannersCLI(unittest.TestCase):
         return json.loads(result.stdout)
 
     def test_list(self):
-        self.assertEqual(self.invoke("list"), [json.loads((TOOLS / name).read_bytes())
-                                               for name in ("roller.json", "sorting.json")])
+        schemas = self.invoke("list")
+        self.assertEqual([s["name"] for s in schemas],
+                         ["nx_roller_conveyor_plan", "nx_sorting_cycle_plan"])
+        for schema in schemas:
+            fields = schema["inputSchema"]["properties"]
+            self.assertFalse(schema["inputSchema"]["additionalProperties"])
+            defaults = {key: field["default"] for key, field in fields.items()}
+            result = self.invoke("call", schema["name"])
+            self.assertTrue(result["ok"])
+            self.assertEqual(result, self.invoke("call", schema["name"],
+                                                 "--arguments", json.dumps(defaults)))
+            self.assertTrue(set(schema["outputSchema"]["required"]) <= result["result"].keys())
+
+    def test_minimal_unpacked_core(self):
+        import shutil
+        with TemporaryDirectory() as tmp:
+            here = Path(tmp) / "v2"
+            adapters = here.parent / "tools" / "preview7"
+            here.mkdir()
+            adapters.mkdir(parents=True)
+            for name in ("planners.py", "planning.py"):
+                shutil.copy(V2 / name, here)
+            for name in ("roller_adapter.py", "sorting_adapter.py", "nxak_contracts.py"):
+                shutil.copy(TOOLS / name, adapters)
+            cmd = [sys.executable, "-I", "-S", "-B", str(here / "planners.py")]
+            listed = subprocess.run(cmd + ["list"], capture_output=True, check=True, timeout=15)
+            self.assertEqual(json.loads(listed.stdout), self.invoke("list"))
+            disabled = subprocess.run(cmd + ["serve"], capture_output=True, timeout=15)
+            self.assertEqual(disabled.returncode, 2)
+            self.assertIn(b"optional V2 MCP transport", disabled.stderr)
 
     def test_delay_matters(self):
         data = self.invoke("call", "nx_sorting_cycle_plan", "--arguments", "-",

@@ -1,7 +1,6 @@
 """Read an immutable metric part snapshot and answer nx_measure requests."""
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -21,22 +20,22 @@ else:
     from solid_values import FIELDS, _finite, select, validate
 
 
-def compare(report, legacy):
+def compare(report, observed):
     expected = select(report, {})
-    if not isinstance(legacy, dict) or set(expected) != set(legacy):
-        raise ValueError("different legacy fields")
-    validate({key: legacy[key] for key in ("bodies", "count")})
-    if expected["bodies"] != legacy["bodies"]:
+    if not isinstance(observed, dict) or set(expected) != set(observed):
+        raise ValueError("different observed fields")
+    validate({key: observed[key] for key in ("bodies", "count")})
+    if expected["bodies"] != observed["bodies"]:
         raise ValueError("different body properties")
     if "total" in expected:
         for key, precision in FIELDS.items():
-            actual = legacy["total"][key]
+            actual = observed["total"][key]
             if (not _finite(actual)
                     or abs(expected["total"][key] - actual) > 10 ** -precision):
                 raise ValueError("different totals")
 
 
-def capture(root, part, *, baseline=False, fixture=None):
+def capture(root, part, *, fixture=None):
     _local(root)
     exe = runner_path.select(root)
     _local(exe)
@@ -51,8 +50,6 @@ def capture(root, part, *, baseline=False, fixture=None):
         if _snapshot(target)[-1] != identity[-1]:
             raise ValueError("copy mismatch")
         scripts = [SHARED / "measure_journal.py", HERE / "solid_probe.py", HERE / "read_solids.py"]
-        if baseline:
-            scripts.append(HERE / "reference_probe.py")
         if fixture is not None:
             scripts.append(HERE / "shape_probe.py")
         for script in scripts:
@@ -60,10 +57,7 @@ def capture(root, part, *, baseline=False, fixture=None):
             shutil.copyfile(script, folder / script.name)
         env = nx_process.environment(root, folder)
         env.update(NXAK_LOAD_ENUM=load_enum(root), NXAK_PRT_HASH=identity[-1],
-                   NXAK_VERIFY_SHAPE="1" if fixture is not None else "0",
-                   NXAK_COMPARE_V1="1" if baseline else "0")
-        if baseline:
-            env["NXAK_V1_ROOT"] = os.environ.get("NXAK_V1_ROOT", str(HERE.parents[1]))
+                   NXAK_VERIFY_SHAPE="1" if fixture is not None else "0")
         if runner_path.select(root) != exe or _snapshot(exe) != stamp:
             raise ValueError("runner changed")
         subprocess.run([str(exe), str(folder / "read_solids.py")], cwd=folder, env=env,
@@ -76,7 +70,7 @@ def capture(root, part, *, baseline=False, fixture=None):
             raise ValueError("part or result changed")
         data = json.loads(path.read_bytes(), object_pairs_hook=_unique)
         geometry = data.pop("geometry") if fixture is not None else None
-        if set(data) != ({"v1", "v2"} if baseline else {"v2"}):
+        if set(data) != {"v2"}:
             raise ValueError("unexpected result")
         validate(data["v2"])
         if fixture is not None:
@@ -87,8 +81,6 @@ def capture(root, part, *, baseline=False, fixture=None):
             body, = data["v2"]["bodies"]
             shape_checks.verify(fixture, geometry, body)
             return identity, {"body": body, "geometry": geometry}
-        if baseline:
-            compare(data["v2"], data["v1"])
         return identity, data["v2"]
 
 
@@ -96,11 +88,10 @@ def main():
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--part", required=True, type=Path)
-    parser.add_argument("--compare-v1", action="store_true")
     args = parser.parse_args()
     try:
-        identity, report = capture(args.root, args.part, baseline=args.compare_v1)
-        print(json.dumps(dict(sha256=identity[-1], compared=args.compare_v1,
+        identity, report = capture(args.root, args.part)
+        print(json.dumps(dict(sha256=identity[-1], compared=False,
                               result=select(report, {})), allow_nan=False))
         return 0
     except Exception as exc:

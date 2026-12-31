@@ -108,8 +108,15 @@ class SnapshotStore:
         return row
 
 
-    def stage(self, store, folder):
+    def discover(self, folder):
+        """Validate a local candidate without executing, staging or approving it."""
+        meta, _, digest = self.codec.read_candidate(folder)
+        return {"meta": meta, "digest": digest, "untrusted": True}
+
+    def stage(self, store, folder, *, if_digest=None):
         meta, body, digest = self.codec.read_candidate(folder)
+        if if_digest is not None and digest != if_digest:
+            raise ValueError("candidate changed")
         name = meta["name"]
         with self._open(store, "rwc") as db:
             db.execute("INSERT OR IGNORE INTO routes VALUES(?,NULL,NULL,0)", (name,))
@@ -128,9 +135,10 @@ class SnapshotStore:
             return {"meta": meta, "digest": digest, "text": body.decode("utf-8-sig"), "untrusted": True}
 
 
-    def enable(self, store, name, digest):
+    def enable(self, store, name, digest, *, if_event=None):
         with self._open(store, "rw") as db:
             active, previous, enabled = self._route(db, name)
+            self._revision(db, name, if_event)
             self._snapshot(db, name, digest, staged=True)
             if not enabled and db.execute("SELECT count(*) FROM routes WHERE enabled=1").fetchone()[0] >= 128:
                 raise ValueError("catalog limit")
@@ -142,9 +150,56 @@ class SnapshotStore:
             _event(db, "enable", name, digest)
 
 
-    def rollback(self, store, name):
+    @staticmethod
+    def _revision(db, name, expected=None):
+        # Events survive removal. An old operator request must not affect a
+        # restaged component, even if it has the same name and content.
+        event, = db.execute("SELECT max(id) FROM events WHERE name=?", (name,)).fetchone()
+        if (type(event) is not int or event <= 0 or
+                (expected is not None and (type(expected) is not int or expected != event))):
+            raise ValueError("plugin revision changed")
+        return event
+
+    def inventory(self, store, after=None):
+        """Page through installed snapshots, including staged and disabled ones."""
+        name, digest = "", ""
+        if after is not None:
+            _check(after, r"[a-z][a-z0-9-]{0,47}@[0-9a-f]{64}")
+            name, digest = after.split("@")
+        page = {"items": [], "next": None, "untrusted": True}
+        with self._open(store) as db:
+            if db is None:
+                return page
+            rows = db.execute(
+                "SELECT name,digest,approved FROM snapshots WHERE (name,digest) > (?,?) "
+                "ORDER BY name,digest LIMIT 33", (name, digest))
+            current = None
+            for index, (name, digest, approved) in enumerate(rows):
+                if index == 32:
+                    last = page["items"][-1]
+                    page["next"] = last["name"] + "@" + last["digest"]
+                    break
+                if current != name:
+                    active, previous, enabled = self._route(db, name)
+                    event = self._revision(db, name)
+                    current = name
+                meta, _ = self._snapshot(db, name, digest, staged=True)
+                if digest == active:
+                    state = "enabled" if enabled else "disabled"
+                elif digest == previous:
+                    state = "previous"
+                else:
+                    state = "retained" if approved else "staged"
+                if not approved and state != "staged":
+                    raise ValueError("invalid route")
+                page["items"].append(dict(name=name, digest=digest, version=meta["version"],
+                                          state=state, event=event, license=meta["license"]))
+        return page
+
+    def rollback(self, store, name, *, if_event=None):
         with self._open(store, "rw") as db:
             active, previous, enabled = self._route(db, name)
+            self._revision(db, name, if_event)
             if not enabled or not previous or previous == active:
                 raise ValueError("no prior active version")
             self._snapshot(db, name, previous)
@@ -152,16 +207,18 @@ class SnapshotStore:
             _event(db, "rollback", name, previous)
 
 
-    def disable(self, store, name):
+    def disable(self, store, name, *, if_event=None):
         with self._open(store, "rw") as db:
             active, _, _ = self._route(db, name)
+            self._revision(db, name, if_event)
             db.execute("UPDATE routes SET enabled=0 WHERE name=?", (name,))
             _event(db, "disable", name, active)
 
 
-    def remove(self, store, name):
+    def remove(self, store, name, *, if_event=None):
         with self._open(store, "rw") as db:
             active, _, enabled = self._route(db, name)
+            self._revision(db, name, if_event)
             if enabled:
                 raise ValueError("disable before removing")
             db.execute("DELETE FROM routes WHERE name=?", (name,))

@@ -102,25 +102,8 @@ def declarations():
 
 
 async def serve(snapshot):
-    from mcp import types
-    from mcp.server import Server
-    from mcp.server.stdio import stdio_server
-    server = Server("nxak-saved-inspection")
-
-    @server.list_tools()
-    async def listing():
-        return [types.Tool(name=name, description=desc, inputSchema=spec)
-                for name, (desc, spec) in declarations().items()]
-
-    @server.call_tool()
-    async def call(name, arguments):
-        data = snapshot.query(name, arguments)
-        return types.CallToolResult(
-            content=[types.TextContent(type="text", text=json.dumps(data, allow_nan=False))],
-            structuredContent=data, _meta={"nxak/source": "saved_part", "nxak/sha256": snapshot.identity[-1]})
-
-    async with stdio_server() as (reader, writer):
-        await server.run(reader, writer, server.create_initialization_options())
+    from optional_mcp import inspection_server as transport
+    return await transport(snapshot, declarations)
 
 
 def main():
@@ -132,7 +115,8 @@ def main():
     args = cli.parse_args()
     try:
         if args.action == "serve":
-            import mcp.server.stdio  # Check optional transport before acquiring an NX license.
+            from optional_mcp import require_stdio
+            require_stdio()  # Check transport before acquiring an NX license.
         snapshot = Snapshot(args.root, args.part, args.sha256)
         if args.action == "serve":
             asyncio.run(serve(snapshot))

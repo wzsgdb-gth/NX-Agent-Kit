@@ -80,3 +80,25 @@ name 和 description 必填。省略 version 时按 0.0.0 管理，以摘要区�
 - 资源按路径排序，作为 JSON 对象附在正文末尾。inspect 审核所有文本，启用后沿用原有分页读取方式。任何资源内容或文件名变化均需要新摘要审批，回退会同时恢复旧资源。运行中不会重新读取来源目录。
 
 自测命令为 py -3.12 -I -S -B -m unittest discover -s . -p "test_skill*.py"。
+
+## 07.69.0 候选发现、升级与卸载
+
+管理端可用 Python 3.12 标准库独立运行。以下命令从当前工具目录执行。先建立单独的本机存储目录。替换示例路径并核实第三方来源和授权。
+
+~~~powershell
+$store = 'D:/NXAK/extensions/skills'
+$folder = 'D:/NXAK/candidates/flange-review'
+$admin = '.\skill_admin.py'
+$c = python -I -S -B $admin --store $store discover $folder | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or !$c.ok) { throw 'Invalid candidate' }
+python -I -S -B $admin --store $store stage $folder --if-digest $c.digest
+if ($LASTEXITCODE -ne 0) { throw 'Review candidate again' }
+python -I -S -B $admin --store $store inspect $c.meta.name $c.digest
+python -I -S -B $admin --store $store inventory
+~~~
+
+discover 只读指定候选，检查格式和摘要。stage 在候选变动时拒绝写库。新快照默认未批准。完整审阅 inspect 的内容，核对来源、权限及依赖后再单独操作。inventory 每页最多 32 个快照，传入 --after 和上一页的 next 继续。清单按照快照区分暂存 staged、启用 enabled、停用 disabled、可回退版本 previous 和历史留存 retained。多页读取期间状态可能变化。
+
+在同一管理命令后追加 enable 名称 摘要 --if-event 事件号 才能启用。事件号取 inventory 结果中该名称的 event。每次变更后重新查询。rollback、disable、remove 均支持 名称 --if-event 事件号。若出现变化，先核对新状态再决定，禁止自动重试。卸载前先停用并等待已接收任务结束。remove 删除同名插件全部本地安装快照，保留事件记录和原始候选。只有已授权的宿主才能在后续请求时看到变更。授权固定到旧摘要时需要重新生成授权配置。
+
+使用统一入口时，命令前缀可换为 python -I -S -B ../../v2/plugins.py --root D:/NXAK/extensions skill。首次使用先运行 plugins.py --root D:/NXAK/extensions init。独立管理命令与统一入口必须指向同一插件目录。元数据和输出均属于不可信输入。

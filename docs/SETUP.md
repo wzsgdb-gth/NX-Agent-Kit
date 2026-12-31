@@ -24,7 +24,7 @@
 
 ### Python 环境分工
 
-- 核心服务用安装器生成的虚拟环境，遵循 [requirements.txt](../requirements.txt)。
+- 核心服务用安装器生成的虚拟环境，遵循 [requirements.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/requirements.txt)。
 - NX 自带 Python 在 NX 内执行 Journal，勿向其中安装外部服务依赖。
 - [可选的外部 MCP 管理器](../tools/mcp-manager/README.md) 使用独立虚拟环境及不同版本的 MCP SDK。仅查看清单时不必安装它。各后端依赖另行隔离。
 

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
@@ -12,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 import audit_workbuddy_inputs as audit
+import nxak_contracts
 
 
 class AuditTests(unittest.TestCase):
@@ -107,12 +109,20 @@ print(json.dumps(audit_workbuddy_inputs.run(Path(sys.argv[1]), Path(sys.argv[3])
         self.assertEqual(tools["nx_status"]["matching_paths"][:3],
                          ["native", "workbuddy_runtime", "release_mcp"])
         for name in ("nx_measure", "nx_roller_conveyor_plan", "nx_sorting_cycle_plan"):
-            self.assertIn("standalone_adapter", tools[name]["matching_paths"])
+            # V2 preserves names and defaults but declares stricter bounds.
+            self.assertNotIn("standalone_adapter", tools[name]["matching_paths"])
+            change = tools[name]["differences"]["standalone_adapter"]
+            self.assertEqual(change["status"], "same_fields_only")
+            self.assertFalse(change["structure"]["equal"])
+            self.assertTrue(change["structure"]["changed_fields"])
+            self.assertEqual(change["structure"]["default_changes"], [])
 
     def test_reject_non_catalog(self):
+        file = Path(self.enterContext(TemporaryDirectory())) / "single.json"
+        file.write_bytes(json.dumps(nxak_contracts.measurement()).encode())
         proc = subprocess.run(
             [sys.executable, "-I", "-B", str(HERE / "audit_workbuddy_inputs.py"),
-             "--package", str(ROOT), "--catalog", str(HERE / "measure.json")],
+             "--package", str(ROOT), "--catalog", str(file)],
             capture_output=True, timeout=60)
         self.assertEqual(proc.returncode, 2)
         self.assertEqual(proc.stdout, b"")

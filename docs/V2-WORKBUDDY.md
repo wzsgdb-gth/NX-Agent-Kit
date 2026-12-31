@@ -1,6 +1,6 @@
-# WorkBuddy 本机插件 0.7.68 · V2 Beta 2
+# WorkBuddy 本机插件 0.7.69 · 本地开发版
 
-下载并核对 [Beta 2 完整包](../README.md)，解压到全新的本机纯英文目录，例如 D:/NXAK/beta2/engine。运行 01-安装V2.cmd 和 02-检查V2.cmd。请保留根目录的 engine.zip，无需二次解压。源码用户可在仓库根目录运行 py -3.12 -I -B tools/preview7/build_beta2.py dist，再解压生成的安装包。
+源码用户在仓库根目录运行 py -3.12 -I -B tools/preview7/build_candidate.py dist，将生成的开发包解压到全新的本机纯英文目录，例如 D:/NXAK/dev769/engine。运行 01-安装V2.cmd 和 02-检查V2.cmd。请保留根目录的 engine.zip，无需二次解压。已发布的 Beta 2 请按[对应安装说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/docs/V2-WORKBUDDY.md)操作。
 
 在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。首次创建专用任务目录，输出目录 plugin 必须尚不存在。
 
@@ -9,7 +9,7 @@ $engine = (Get-Location).Path
 $base = Split-Path $engine -Parent
 $nx = 'D:\Program Files\Siemens\NX1872'
 New-Item -ItemType Directory -Path "$base\background-home" -ErrorAction Stop
-& .\v2\.venv\Scripts\python.exe -I -B .\tools\preview7\workbuddy_plugin768.py --package $engine --archive "$engine\engine.zip" --root $nx --out "$base\plugin"
+& .\v2\.venv\Scripts\python.exe -I -B .\tools\preview7\workbuddy_plugin769.py --package $engine --archive "$engine\engine.zip" --root $nx --out "$base\plugin"
 ~~~
 
 1. 成功时 API、运行时、后台、动态连接器应分别报告 7、45、7、7 个工具。输出的 nx-agent-kit-v2 目录与 ZIP 仅供当前电脑使用。通过所在版本 WorkBuddy 的本地插件注册流程添加该目录，再在「发现 → 我的」中启用。若当前版本没有本地注册入口，请使用主页的通用 MCP 配置。生成器不修改客户端，不会接管旧服务或授予权限。

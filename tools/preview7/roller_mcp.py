@@ -13,11 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import route
 
 
-async def serve(store, allow_v1):
+async def serve(store):
     server = Server("nxak-roller")
     pinned = {"v2": route.digest("v2")}
-    if allow_v1:
-        pinned["v1"] = route.digest("v1")
 
     @server.list_tools()
     async def listing():
@@ -28,7 +26,7 @@ async def serve(store, allow_v1):
         if name != route.NAME:
             raise ValueError("unknown tool")
         try:
-            engine, reply = route.invoke(store, arguments, allow_v1, pinned=pinned)
+            engine, reply = route.invoke(store, arguments, pinned=pinned)
         except Exception:
             raise ValueError("route unavailable, inspect local configuration") from None
         data = reply["result"] if reply["ok"] else reply["error"]
@@ -45,8 +43,5 @@ async def serve(store, allow_v1):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--store", type=Path)
-    parser.add_argument("--allow-v1", action="store_true")
     args = parser.parse_args()
-    if args.allow_v1 and args.store is None:
-        parser.error("legacy access requires explicit store")
-    asyncio.run(serve(args.store, args.allow_v1))
+    asyncio.run(serve(args.store))

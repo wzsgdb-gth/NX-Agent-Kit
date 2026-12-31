@@ -1,4 +1,18 @@
-# 07.34 标准库核心包
+# 07.69.0 标准库核心包
+
+从源码根目录用 Python 3.12 运行。下列命令既不装 pip 包，也不需要 UG、旧版目录或插件库。使用新的本机目录。验证通过后可将 core.zip 与 core.zip.sha256 一起保存，单独解压 core.zip 即可使用离线入口。
+
+~~~powershell
+$out = Join-Path $env:LOCALAPPDATA 'NXAK-07690-check'
+New-Item -ItemType Directory -Path $out -ErrorAction Stop
+python -I -S -B v2/core_bundle.py build "$out/core.zip"
+python -I -S -B licensing/check_core_independence.py "$out/core.zip"
+python -I -S -B v2/core_bundle.py check "$out/core.zip" --report "$out/check.json"
+~~~
+
+离线包支持计划校验、状态与回执检查等控制逻辑。MCP 服务、全部环境检查和完整后台提交需要对应适配器，不能用精简包代替完整试用包。正式接入 UG 时仍需官方运行环境和许可。已批准的 MCP 和 Skill 使用独立插件宿主，停用宿主不改变核心安装。
+
+## 历史功能
 
 核心包保留控制流程、版本管理、只读桥与预览桥的编译输入、NX 后台适配和实体测量。插件宿主、原生 MCP 角色服务、V1 目录及客户端配置不随包分发。可选插件宿主由独立的 plugins.zip 分发，使用同级 nxak-plugins 安装库。使用 Windows 外部 Python 3.12，无需 pip 安装。实际建模仍需本机 NX 和对应许可，实时桥编译还需 .NET Framework 编译器。
 

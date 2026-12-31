@@ -79,3 +79,50 @@ class Program(unittest.TestCase):
             store.enable(self.root, "volume", broken)
         self.assertEqual(store.catalog(self.root)[0]["digest"], self.old)
         self.assertIsNone(self.invoke(self.old))
+
+    def test_discover_does_not_launch_or_stage(self):
+        from unittest.mock import patch
+        events = store.history(self.root)
+        self.script.write_bytes(b"raise RuntimeError('not approved')")
+        with patch.object(mcp_worker, "probe", side_effect=AssertionError):
+            candidate = store.discover(self.folder)
+            self.assertTrue(candidate["untrusted"])
+            self.assertNotEqual(candidate["digest"], self.old)
+            self.assertEqual(candidate["meta"]["tool"], self.tool)
+            self.assertEqual(store.history(self.root), events)
+            self.script.write_bytes(b"raise RuntimeError('changed')")
+            with self.assertRaises(ValueError):
+                store.stage(self.root, self.folder, if_digest=candidate["digest"])
+            self.assertEqual(store.history(self.root), events)
+            self.assertEqual(store.inventory(self.root)["items"][0]["digest"], self.old)
+
+    def test_operator_cli_guarded_removal(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        import registry_admin
+
+        def run(*argv, expected=0):
+            out = StringIO()
+            with redirect_stdout(out):
+                self.assertEqual(registry_admin.main(store, argv, directory=self.root), expected)
+            return json.loads(out.getvalue())
+
+        revision = run("discover", str(self.folder))["digest"]
+        self.assertEqual(revision, self.old)
+        before = str(run("inventory")["items"][0]["event"])
+        self.assertTrue(run("disable", "volume", "--if-event", before)["ok"])
+        self.assertEqual(run("list")["items"], [])
+        from unittest.mock import patch
+        with patch.object(mcp_worker, "probe", side_effect=AssertionError):
+            self.assertFalse(run("enable", "volume", revision, "--if-event", before, expected=2)["ok"])
+        # Simulate a concurrent operator decision during a successful handshake.
+        with patch.object(mcp_worker, "probe", side_effect=lambda *a, **kw: store.disable(self.root, "volume")):
+            self.assertFalse(run("enable", "volume", revision, expected=2)["ok"])
+        self.assertEqual(run("list")["items"], [])
+        result = run("stage", str(self.folder), "--if-digest", revision)
+        self.assertFalse(result["approved_by_stage"])
+        self.assertFalse(run("remove", "volume", "--if-event", before, expected=2)["ok"])
+        current = str(run("inventory")["items"][0]["event"])
+        self.assertTrue(run("remove", "volume", "--if-event", current)["ok"])
+        self.assertEqual(run("inventory")["items"], [])
+        self.assertTrue(self.script.is_file())

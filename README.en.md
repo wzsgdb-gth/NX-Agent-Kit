@@ -1,12 +1,14 @@
 # NX-Agent-Kit V2
 
+**07.69.0 development branch** — Build the [standalone core](v2/CORE_BUNDLE.md) and [optional extension host](v2/PLUGINS.md) separately. See the [audit](docs/CORE-INDEPENDENCE-0769.md). The following downloads refer to Beta 2.
+
 > Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
 
 Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
 
 **[Download V2 Beta 2 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/NX-Agent-Kit-v2.0.0-beta.2.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2) · [简体中文](README.md) · [Return to V1](#return-to-v1)
 
-[Optional local WorkBuddy plugin](docs/V2-WORKBUDDY.md)
+[Optional local WorkBuddy plugin](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/docs/V2-WORKBUDDY.md)
 
 **Beta 2 · 0.7.68** adds NX session selection, a one-use read-only bridge launcher, keyed pulleys and chamfered hole arrays. The optional WorkBuddy plugin now has four connectors. Selecting a session does not authorize foreground writes.
 
