@@ -52,12 +52,16 @@ class Audit(unittest.TestCase):
             audit.run(self.home, "stop", key)
 
     def test_serial_measurement_failure_stops_dispatch(self):
+        # Bind preview and dispatch to the same inert file. Submission remains mocked.
+        runner = self.home / "NXBIN" / "run_journal.exe"
+        runner.parent.mkdir()
+        runner.write_bytes(b"offline fixture")
+        self.enterContext(patch.object(audit.batch.background, "runner", return_value=runner))
         key = audit.run(self.home, "serial")["fingerprint"]
         def finish(task, request, job):
             job["artifact_sha256"] = "a"*64
             return "completed"
         with patch.object(audit.batch.sys, "platform", "win32"), \
-                patch.object(audit.batch.background, "runner"), \
                 patch.object(audit.batch, "submit", return_value="b"*32) as send, \
                 patch.object(audit.batch, "wait_for_job", side_effect=finish), \
                 patch.object(audit, "item", side_effect=ValueError), self.assertRaises(ValueError):

@@ -621,6 +621,46 @@ WorkBuddy 对话验收仍未通过。用户反馈 strictMcpConfig 跳过插件�
 
 诊断中的 last_read_calls 反映本次安装后各工具最近一次可识别的 MCP 成功标志，可以来自不同会话。client_call_verified 只表示三项都有成功回执，仍须核对返回数据。初始目录计数与后续调用分别保留，目录不全时退出码仍为 2。遇到 starting 时先等服务就绪，再按完整连接器和工具名只读检索，不重试提交。本机实测未消除首次目录暂时为零的现象。未验证所有写入工具或其他客户端版本，不切换 V1。
 
+### 07.65 V1 替换盘点与三入口迁移演练（2026-12-31）
+
+核查范围为本机 V1 1.0.0 运行时清单、独立 V2 源码、已核验的 07.60 引擎和 0.7.64 插件。开发目录旧 MVP 不代表当前用户安装。静态清单与仓库 docs/tools.json 的 SHA-256 一致。以下统计分开记录默认能力、可选接口和行为验证。
+
+| 检查 | 实测结果 | 限制 |
+|---|---|---|
+| 默认离线输入 | API 7/7，运行时 7/7 | API 单独统计，运行时 7 项已含在 126 项内 |
+| 运行时 126 项 | 85 项统一适配入口匹配，另 11 项在其他入口匹配，30 项输入有差异 | 仅比较注册的输入结构，动态菜单和输出另验 |
+| 真实配置副本 | 7 + 40 + 7 个工具定义，51 个不同名称 | 只列目录，修改冲突被拒绝，回滚两次后原字节保留 |
+| 两个 V1 任务库 | 用户入口无历史任务，插件入口一项成功且记录已重开 | 仅为本次快照。切换前重新扫描，保留历史查询 |
+| V2 法兰 | 已有 PRT、保存回执和重开几何报告一致 | 沿用既有证据，未新建或重开零件 |
+
+#### 后续优先顺序
+
+1. 先验收常用任务行为。V1 长方体的 succeeded 包括重开验证，V2 的 completed 只表示保存。nx_background_submit、nx_background_status 和 nx_background_result 在两个 V2 连接器重复，必须绑定原连接器、安装、任务库和任务号。禁止跨入口查同名任务或在状态未知时重发。独立后台检查另需 nx_background_inspect。旧任务继续从原库读取。
+2. 前台六种基本体只支持 create 且无目标实体，不能把同名输入当作布尔编辑通过。阶梯轴前后台长度键分别为 len 和 l。文件另存、交换格式、绑定工作件与撤销范围应逐项核对。审批中不得映射为成功。
+3. 对 30 项输入差异按以下分组处理。先核对用户工作流和实机可用性，再决定补齐或保留独立入口。禁止据此自动删除旧能力。
+
+| 组别 | 数量 | 工具 |
+|---|---:|---|
+| 草图 | 2 | nx_sketch_add_constraint、nx_sketch_add_dimension |
+| 曲面及阵列 | 4 | nx_loft、nx_thicken、nx_pattern、nx_mirror_body |
+| 带轮 | 1 | nx_vpulley，需核对轮毂、键槽与孔，毛坯不等价 |
+| 兼容与撤销 | 7 | nx_legacy_chamfer、nx_legacy_extrude、nx_legacy_hole、nx_legacy_revolve、nx_legacy_shell、nx_legacy_undo、nx_undo |
+| 运动 | 5 | nx_motion_driver、nx_motion_joint、nx_motion_link、nx_motion_setup、nx_motion_solve |
+| 旧 Python 处理器待确认 | 7 | nx_create_diameter_dimension、nx_create_dimension、nx_create_projected_view、nx_create_radius_dimension、nx_create_roughness、nx_create_title_block、nx_delete_annotation |
+| 默认禁用 | 4 | nx_batch、nx_exec、nx_gui_script、nx_script_execute，保持限制 |
+
+前五组合计 19 项。后两组共 11 项先复核旧版范围。分类基于本机 V1 的 adaptive.py、session_probe.py、nx_bridge.py、nx_ext.py 和 legacy_tools.py 静态检查，未逐项执行。完整清单中有 14 项未确认同名处理器，nx_shell 受探测限制。它们与输入差异有重叠，不另行累加。
+
+#### 复测
+
+使用受管 V2 Python 在仓库根目录运行 tools/preview7 下的脚本，建议指定 -I -B。
+
+- replacement_inventory.py --full 列出逐项差异。可用 --catalog 指向已安装的 V1 docs/tools.json，基准摘要变化时停止核对。
+- replacement_jobs.py --user <用户工作区> --plugin <插件工作区> 检查两处 NX_MCP_WORKSPACE 的 background_tasks。只读取任务记录，遇到未知或未完成状态返回 2。check_fixture 仅核对两个固定测试样例，不能证明任意模型正确。
+- rehearse_three_roles.py --source <用户配置> --package <受管引擎> --root <UG目录> --archive <受信压缩包> 在临时副本演练。省略 archive 时不启动 stdio。演练仅覆盖用户配置文件内部冲突，不合并已安装插件的动态服务。正式插件已提供 nxak2-background，实际迁移时避免重复注册。
+
+本轮未改真实客户端、V1 或系统设置。旧版发布门槛仍绑定历史包，不能直接授权当前版本切换。
+
 ### 插件生命周期
 
 1. 收录时只登记来源、版本、权利人、许可证、摘要、能力及依赖。默认关闭，不自动安装或执行代码。
