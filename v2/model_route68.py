@@ -1,13 +1,13 @@
 """Opt-in background modeling bound to a live selection, never to an open part."""
 from dataclasses import dataclass
 from pathlib import Path
-import re
 
 from pydantic import StrictFloat, StrictStr
 
 import background
 import bridge_route68
 import serve
+from job_ledger69 import Attempt, Ledger
 
 
 @dataclass(frozen=True)
@@ -22,19 +22,26 @@ class Target:
         return dict(reply, model_version=self.version, model_fingerprint=self.fingerprint,
                     model_epoch=self.epoch, retry_allowed=False)
 
-    def check_installation(self):
-        rows = bridge_route68.model.dispatch.compat_inventory.scan([self.root])
+    @classmethod
+    def restore(cls, attempt):
+        return cls(Path(attempt.root), attempt.fingerprint, attempt.version, attempt.runner, attempt.epoch)
+
+    def check_installation(self, roots):
+        # Never use a restored path to choose an executable. First require
+        # membership in this server's configured or independently discovered roots.
+        rows = [r for r in bridge_route68.model.dispatch.compat_inventory.scan(roots)
+                if Path(r["root"]) == self.root]
         if (len(rows) != 1 or rows[0]["fingerprint"] != self.fingerprint
                 or rows[0]["version"] != self.version or Path(rows[0]["root"]) != self.root
                 or background.runner_binding(background.runner(self.root)) != self.runner):
             raise ValueError("original_model_installation_changed")
 
 
-def _submit_fn(target=None):
+def _submit_fn(target=None, before_launch=None):
     """Use the real background menu, including its shape enum and strict recipe checks."""
     menu = serve.StrictMenu("nxak_model_recipes")
     background.register(menu, target.root if target else None,
-                        expected_runner=target.runner if target else None)
+                        expected_runner=target.runner if target else None, before_launch=before_launch)
     return menu._tool_manager.get_tool("nx_background_submit").fn
 
 
@@ -45,8 +52,7 @@ class Models:
         self.active = active
         self.pending = pending
         self.target = None
-        self.attempts = {}
-        self.jobs = {}
+        self.ledger = Ledger(background.job_home())
 
     def select(self, report):
         """Called under the host's selection lock. A missing runner still allows read-only use."""
@@ -68,7 +74,24 @@ class Models:
         self.target = target
         report["model_ready"] = True
 
-    def submit(self, epoch, args):
+    @staticmethod
+    def _request(args):
+        dims = ("length", "width", "height")
+        if args["shape"] == "box":
+            if args["params"] is not None:
+                raise ValueError("box uses length, width and height")
+            for key, fallback in zip(dims, (40., 30., 20.)):
+                if args[key] is None:
+                    args[key] = fallback
+            data = {key[0]: args[key] for key in dims}
+        else:
+            if any(args[key] is not None for key in dims):
+                raise ValueError("non-box shapes use params only")
+            data = dict(shape=args["shape"], params=args["params"])
+        background.shapes.recipe(data)
+        return data
+
+    def submit(self, epoch, args, request_id=None):
         current = self.active()
         target = self.target
         if (not current or not target or epoch != target.epoch or current[0]["epoch"] != epoch
@@ -80,33 +103,81 @@ class Models:
         if (pins["fingerprint"] != target.fingerprint
                 or Path(report["installation"]["root"]) != target.root):
             raise ValueError("rescan_changed_target")
-        if args["shape"] == "box" and args["params"] is None:
-            for field, default in (("length", 40), ("width", 30), ("height", 20)):
-                if args[field] is None:
-                    args[field] = float(default)
-        attempt = epoch, background.shapes.digest(args)
-        if attempt in self.attempts:
-            key = self.attempts[attempt]
-            if key is None:
-                raise ValueError("uncertain_or_rejected_submission_do_not_replay")
-            return dict(target.describe(background.status(key)), duplicate=True)
-        submit = _submit_fn(target)
+        # Reject invalid arguments before claiming an ID. Both this path and
+        # the actual launcher use the same strict recipe validator.
+        request = self._request(args)
+        expected = background.shapes.digest(request)
+        attempt = Attempt.make(target, request, request_id)
+        bound = None
+
+        def before_launch(key, digest):
+            nonlocal bound
+            # Waiting on another process's durable transaction can outlive
+            # the NX selection. Re-scan immediately before binding the worker.
+            self.sessions.refresh(self.roots, **selectors, pending=self.pending())
+            if (bound is not None or digest != expected or self.pending() is not False
+                    or not self.sessions.current(report)):
+                raise ValueError("changed_model_submission_do_not_replay")
+            self._check_home()
+            actual = background.shapes.read_json(background.folder(key) / "request.json")
+            if background.shapes.digest(actual) != digest:
+                raise ValueError("changed_model_request_do_not_replay")
+            bound = self.ledger.bind(attempt, key, digest)
+
+        submit = _submit_fn(target, before_launch)
         if self.pending() is not False or not self.sessions.current(report):
             raise ValueError("selection_changed_or_pending_review")
-        # Mark before entering the launch path. A lost response must not trigger another job.
-        self.attempts[attempt] = None
+        self._check_home()
+        if background.runner_binding(background.runner(target.root)) != target.runner:
+            raise ValueError("runner_changed_reselect")
+        old = self.ledger.reserve(attempt)
+        if old is not None:
+            status = self.read(old)
+            if status["state"] in ("failed", "interrupted", "unknown"):
+                raise ValueError("uncertain_or_rejected_submission_do_not_replay")
+            return dict(status, duplicate=True)
         reply = submit(**args)
-        key = reply["task_id"]
-        if type(key) is not str or not re.fullmatch("[a-f0-9]{32}", key) or key in self.jobs:
+        if bound is None or reply.get("task_id") != bound.task_id:
             raise ValueError("invalid_receipt_do_not_replay")
-        self.jobs[key] = target
-        self.attempts[attempt] = key
         return target.describe(reply)
 
-    def lookup(self, key):
-        if key not in self.jobs:
-            raise ValueError("unknown_task_for_this_agent")
-        return self.jobs[key]
+    def _check_home(self):
+        if self.ledger.home != background.job_home():
+            raise ValueError("changed_model_job_home")
+
+    def read(self, item, details=False):
+        self._check_home()
+        target = Target.restore(item)
+        if item.task_id is None:
+            return target.describe(dict(state="unknown", task_id=None,
+                                        next_action="review_unconfirmed_reservation"))
+        try:
+            path = background.folder(item.task_id)
+            data = background.shapes.read_json(path / "request.json")
+            if background.shapes.digest(data) != item.request_sha:
+                raise ValueError("changed_model_request_do_not_replay")
+            result = background.status(item.task_id, details)
+        except (OSError, TypeError, KeyError, OverflowError, RecursionError) as exc:
+            raise ValueError("review_model_job_files_do_not_replay") from exc
+        if details and result["state"] == "completed":
+            saved = result["dimensions_mm"]
+            if result["shape"] != "box":
+                saved = dict(shape=result["shape"], params=saved)
+            if (result.get("artifact_integrity") != "matched"
+                    or background.shapes.digest(saved) != item.request_sha):
+                raise ValueError("changed_model_receipt_do_not_replay")
+        return target.describe(result)
+
+    def recent(self):
+        self._check_home()
+        rows = []
+        for item in self.ledger.recent():
+            try:
+                rows.append(self.read(item))
+            except (OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                rows.append(Target.restore(item).describe(dict(
+                    task_id=item.task_id, state="unknown", next_action="review_job_files")))
+        return dict(tasks=rows, limit=20, retry_allowed=False)
 
 
 def register(server, roots, sessions, lock, active, pending):
@@ -118,38 +189,46 @@ def register(server, roots, sessions, lock, active, pending):
     def nxak_model_submit(
         epoch: StrictStr, shape: Shape = "box", params: dict[str, object] | None = None,
         length: StrictFloat | None = None, width: StrictFloat | None = None,
-        height: StrictFloat | None = None,
+        height: StrictFloat | None = None, request_id: StrictStr | None = None,
     ) -> dict[str, object]:
         with lock:
             return models.submit(epoch, dict(shape=shape, params=params, length=length,
-                                             width=width, height=height))
+                                             width=width, height=height), request_id)
 
     nxak_model_submit.__doc__ = (
-        "Require the current nxak_live_select epoch. Identical inputs within an epoch reuse "
-        "the original task. Never retry an uncertain launch. " + template.__doc__)
+        "Require the current nxak_live_select epoch. A request_id (1..96 ASCII letters, digits, ._-; "
+        "start with a letter or digit) identifies one intent in this jobs home across restarts. "
+        "Without an ID, identical inputs on this installation reuse the original task. "
+        "Use a new ID only for a deliberately new job. Never replay uncertain writes. " + template.__doc__)
     server.add_tool(nxak_model_submit)
 
     @server.tool()
-    def nxak_model_status(task_id: StrictStr) -> dict[str, object]:
-        """Check one task submitted by this same agent process, even after switching."""
+    def nxak_model_status(
+        task_id: StrictStr | None = None, request_id: StrictStr | None = None,
+    ) -> dict[str, object]:
+        """Recover status by task_id or request_id across restarts. Omit both to list 20 recent tasks."""
         with lock:
-            return models.lookup(task_id).describe(background.status(task_id))
+            if task_id is None and request_id is None:
+                return models.recent()
+            return models.read(models.ledger.lookup(task_id=task_id, request_id=request_id))
 
     @server.tool()
     def nxak_model_result(task_id: StrictStr) -> dict[str, object]:
         """Read the original task and check its saved artifact, without launching NX."""
         with lock:
-            return models.lookup(task_id).describe(background.status(task_id, True))
+            return models.read(models.ledger.lookup(task_id=task_id), True)
 
     @server.tool()
     def nxak_model_inspect(task_id: StrictStr) -> dict[str, object]:
         """Reopen a verified copy in a separate licensed process of the original installation."""
         from p9.inspect_job import inspect_job
         with lock:
-            target = models.lookup(task_id)
-            target.check_installation()
+            item = models.ledger.lookup(task_id=task_id)
+            models.read(item, True)
+            target = Target.restore(item)
+            target.check_installation(roots)
             result = inspect_job(target.root, task_id)
-            target.check_installation()
+            target.check_installation(roots)
             return target.describe(result)
 
     return models

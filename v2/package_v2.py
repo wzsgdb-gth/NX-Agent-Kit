@@ -79,6 +79,7 @@ V2_FILES = [
     "background_journal.py",
     "auto_setup69.py",
     "tests/test_auto_setup69.py",
+    "job_ledger69.py",
     "background_shapes.py",
     "compound69.py",
     "COMPOUND.md",

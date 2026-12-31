@@ -85,6 +85,8 @@ class DynamicModel(TestCase):
         tool = next(t for t in asyncio.run(self.menu.list_tools()) if t.name == "nxak_model_submit")
         self.assertEqual(orig.inputSchema["properties"]["shape"], tool.inputSchema["properties"]["shape"])
         self.assertIn("keyed_pulley", tool.inputSchema["properties"]["shape"]["enum"])
+        self.assertIn("compound", tool.inputSchema["properties"]["shape"]["enum"])
+        self.assertIn("request_id", tool.inputSchema["properties"])
         for name in ("result", "inspect", "status"):
             with self.assertRaises(ValueError):
                 self.tool(name)("b"*32)
@@ -127,3 +129,206 @@ class DynamicModel(TestCase):
         with self.assertRaisesRegex(ValueError, "do_not_replay"):
             self.tool("submit")(self.first["epoch"])
         self.launch.assert_called_once()
+
+    def restart(self, roots=None):
+        from live_agent68 import create
+        self.menu = create(roots or [], models=True)
+        select = self.menu._tool_manager.get_tool("nxak_live_select").fn
+        return select
+
+    def test_mcp_status_lookup_and_implicit_numeric_normalization(self):
+        def call(name, args):
+            return asyncio.run(self.menu.call_tool("nxak_model_" + name, args))[1]
+        args = dict(epoch=self.first["epoch"], shape="sphere", params={"d": 14.})
+        key = call("submit", args)["task_id"]
+        select = self.restart()
+        self.assertEqual(call("status", {})["tasks"][0]["task_id"], key)
+        args.update(epoch=select(pid=11)["epoch"], params={"d": 14})
+        self.assertTrue(call("submit", args)["duplicate"])
+        args["request_id"] = "explicit-1"
+        new = call("submit", args)
+        self.assertEqual(call("status", dict(request_id="explicit-1"))["task_id"], new["task_id"])
+        self.assertEqual(self.launch.call_count, 2)
+
+    def test_process_change_while_waiting_for_claim(self):
+        reserve = self.models.ledger.reserve
+        def change(attempt):
+            result = reserve(attempt)
+            self.procs[0]["started"] = "10000"
+            return result
+        with patch.object(self.models.ledger, "reserve", side_effect=change):
+            with self.assertRaisesRegex(ValueError, "do_not_replay"):
+                self.tool("submit")(self.first["epoch"])
+        self.launch.assert_not_called()
+
+    def test_recover_original_without_select_or_nx(self):
+        import json
+        task = self.tool("submit")(self.first["epoch"], request_id="drawing-1")
+        key = task["task_id"]
+        folder = bg.folder(key)
+        data = bg.shapes.read_json(folder / "request.json")
+        (folder / "block.prt").write_bytes(b"local fixture")
+        (folder / "saved.json").write_text(json.dumps({"request": data}), encoding="utf8")
+        bg.write(folder, "completed", shape="box", dimensions_mm=data,
+                 artifact_sha256=bg.artifact(folder, "block.prt"))
+        self.procs.clear()
+        self.restart()
+        self.assertEqual(self.tool("status")(request_id="drawing-1")["task_id"], key)
+        self.assertEqual(self.tool("status")()["tasks"][0]["task_id"], key)
+        result = self.tool("result")(key)
+        self.assertEqual(result["model_epoch"], self.first["epoch"])
+        self.assertEqual(result["model_version"], "1872")
+        self.assertEqual(result["artifact_integrity"], "matched")
+        (folder / "block.prt").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "artifact changed"):
+            self.tool("result")(key)
+        self.launch.assert_called_once()
+
+    def test_restarted_default_and_explicit_idempotency(self):
+        first = self.tool("submit")(self.first["epoch"])
+        select = self.restart()
+        epoch = select(pid=11)["epoch"]
+        self.assertNotEqual(epoch, first["model_epoch"])
+        other = self.tool("submit")(epoch, length=40, width=30, height=20)
+        self.assertTrue(other["duplicate"])
+        self.assertEqual(other["task_id"], first["task_id"])
+        second = self.tool("submit")(epoch, request_id="another-order")
+        self.assertNotEqual(second["task_id"], first["task_id"])
+        select = self.restart()
+        epoch = select(pid=11)["epoch"]
+        self.assertTrue(self.tool("submit")(epoch, request_id="another-order")["duplicate"])
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.tool("submit")(epoch, request_id="another-order", height=42.)
+        with self.assertRaisesRegex(ValueError, "conflict"):
+            self.tool("submit")(select(pid=12)["epoch"], request_id="another-order")
+        self.assertEqual(self.launch.call_count, 2)
+
+    def test_invalid_input_does_not_claim_id(self):
+        epoch = self.first["epoch"]
+        for invalid in ("", "a/b", "x" * 97):
+            with self.assertRaises(ValueError):
+                self.tool("submit")(epoch, request_id=invalid)
+        with self.assertRaises(ValueError):
+            self.tool("submit")(epoch, request_id="correctable", width=-5.)
+        self.assertEqual(self.tool("status")()["tasks"], [])
+        self.tool("submit")(epoch, request_id="correctable")
+        self.launch.assert_called_once()
+
+    def test_failed_start_recoverable_but_not_replayable(self):
+        self.launch.side_effect = OSError()
+        with self.assertRaises(OSError):
+            self.tool("submit")(self.first["epoch"], request_id="broken")
+        select = self.restart()
+        status = self.tool("status")(request_id="broken")
+        self.assertEqual(status["stage"], "launch")
+        self.assertEqual(status["state"], "failed")
+        with self.assertRaisesRegex(ValueError, "do_not_replay"):
+            self.tool("submit")(select(pid=11)["epoch"], request_id="broken")
+        self.launch.assert_called_once()
+
+    def test_callback_failure_prevents_launch_forever(self):
+        with patch.object(self.models.ledger, "bind", side_effect=OSError("write failed")):
+            with self.assertRaises(OSError):
+                self.tool("submit")(self.first["epoch"], request_id="unbound")
+        select = self.restart()
+        status = self.tool("status")(request_id="unbound")
+        self.assertIsNone(status["task_id"])
+        self.assertEqual(status["state"], "unknown")
+        self.assertFalse(status["retry_allowed"])
+        with self.assertRaisesRegex(ValueError, "do_not_replay"):
+            self.tool("submit")(select(pid=11)["epoch"], request_id="unbound")
+        self.launch.assert_not_called()
+
+    def test_job_bound_before_worker_and_lost_response(self):
+        def launched(cmd, **kw):
+            row = self.models.ledger.lookup(request_id="lost")
+            self.assertEqual(row.task_id, cmd[6])
+            raise RuntimeError("lost response")
+        self.launch.side_effect = launched
+        with self.assertRaisesRegex(RuntimeError, "lost response"):
+            self.tool("submit")(self.first["epoch"], request_id="lost")
+        select = self.restart()
+        status = self.tool("status")(request_id="lost")
+        self.assertEqual(status["task_id"], self.launch.call_args.args[0][6])
+        duplicate = self.tool("submit")(select(pid=11)["epoch"], request_id="lost")
+        self.assertTrue(duplicate["duplicate"])
+        self.launch.assert_called_once()
+
+    def test_mismatch_on_disk_does_not_allow_second_worker(self):
+        key = self.tool("submit")(self.first["epoch"])["task_id"]
+        (bg.folder(key) / "request.json").write_bytes(b'{"l":2,"w":2,"h":2}')
+        select = self.restart()
+        with self.assertRaisesRegex(ValueError, "changed_model_request"):
+            self.tool("status")(key)
+        self.assertEqual(self.tool("status")()["tasks"][0]["state"], "unknown")
+        with self.assertRaisesRegex(ValueError, "changed_model_request"):
+            self.tool("submit")(select(pid=11)["epoch"])
+        self.launch.assert_called_once()
+
+    def test_recovered_inspection_respects_configured_roots(self):
+        key = self.tool("submit")(self.first["epoch"])["task_id"]
+        self.restart([self.home / "2612"])
+        self.assertEqual(self.tool("status")(key)["model_version"], "1872")
+        with patch("p9.inspect_job.inspect_job") as inspect:
+            with self.assertRaisesRegex(ValueError, "installation_changed"):
+                self.tool("inspect")(key)
+            inspect.assert_not_called()
+        self.launch.assert_called_once()
+
+    def test_corrupt_or_removed_ledger_rejects_launch(self):
+        import sqlite3
+        from contextlib import closing
+        key = self.tool("submit")(self.first["epoch"])["task_id"]
+        path = self.models.ledger.path
+        with closing(sqlite3.connect(path)) as db:
+            db.execute("UPDATE attempts SET version='wrong-version'")
+            db.commit()
+        self.restart()
+        with self.assertRaisesRegex(ValueError, "changed_model_ledger"):
+            self.tool("status")(key)
+        path.unlink()
+        select = self.restart()
+        with self.assertRaisesRegex(ValueError, "do_not_replay"):
+            self.tool("submit")(select(pid=11)["epoch"])
+        self.launch.assert_called_once()
+
+
+class ConcurrentLedger(TestCase):
+    def test_two_real_processes_one_claim(self):
+        import subprocess
+        from job_ledger69 import Ledger
+        script = """
+import sys
+sys.path.insert(0, sys.argv[1])
+from pathlib import Path
+from types import SimpleNamespace
+from job_ledger69 import Attempt, Ledger
+from uuid import uuid4
+home = Path(sys.argv[2])
+target = SimpleNamespace(root=home, fingerprint="a"*64, version="test", runner="b"*64, epoch=uuid4().hex)
+ledger = Ledger(home)
+item = Attempt.make(target, {"shape":"box"}, "shared")
+try:
+    old = ledger.reserve(item)
+except ValueError as exc:
+    if "do_not_replay" not in str(exc):
+        raise
+    print("busy")
+else:
+    if old:
+        print("duplicate")
+    else:
+        ledger.bind(item, "3"*32, "c"*64)
+        print("owner")
+"""
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            command = [sys.executable, "-I", "-S", "-B", "-c", script,
+                       str(Path(__file__).resolve().parents[1]), str(home)]
+            with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as a, \
+                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as b:
+                outputs = [p.communicate(timeout=25)[0].strip() for p in (a, b)]
+                self.assertEqual((a.returncode, b.returncode), (0, 0))
+            self.assertEqual(outputs.count("owner"), 1)
+            self.assertEqual(Ledger(home).lookup(request_id="shared").task_id, "3" * 32)
+            self.assertEqual(len(Ledger(home).recent()), 1)

@@ -351,6 +351,7 @@
     "v2/history_binding.py",
     "v2/history_review.py",
     "v2/history_sources.py",
+    "v2/job_ledger69.py",
     "v2/live_agent68.py",
     "v2/loader68.py",
     "v2/local_adapters.py",
