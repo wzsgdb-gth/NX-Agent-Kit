@@ -127,6 +127,8 @@ def run(package, catalog):
         extra["queries"] = True
     if (code / "workbuddy_edit.py").is_file():
         extra["edit"] = True
+    if (code / "sketch_constraints66.py").is_file():
+        extra["constraints"] = True
     runtime = workbuddy_runtime.create(code, live=True, background=False, gui=False, **extra)
     menus = dict(native=native, workbuddy_runtime=registered(runtime),
                  release_mcp=registered(release_mcp.create(code)),

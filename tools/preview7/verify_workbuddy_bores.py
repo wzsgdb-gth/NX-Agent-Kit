@@ -106,6 +106,14 @@ class Bore:
     def initial(self, tools):
         return sorted(set(tools) - self.dynamic)
 
+    def arguments(self, body):
+        args = dict(body_id=body["id"], center=dict(x=10, y=6), hole_diameter=4, hole_depth=5)
+        if self.flat:
+            args.update(counterbore_diameter=8, counterbore_depth=2)
+        else:
+            args.update(countersink_diameter=8, countersink_angle=90)
+        return args
+
     async def stage(self, client, folder, proc):
         from core_migration import read_catalog
         from migration_schema import compare
@@ -128,11 +136,7 @@ class Bore:
             listing = await call(client, "nx_list_bodies")
             body, = listing["objects"]
             require(listing["status"] == "success" and body["kind"] == "body", "missing test solid")
-            args = dict(body_id=body["id"], center=dict(x=10, y=6), hole_diameter=4, hole_depth=5)
-            if self.flat:
-                args.update(counterbore_diameter=8, counterbore_depth=2)
-            else:
-                args.update(countersink_diameter=8, countersink_angle=90)
+            args = self.arguments(body)
             response = await client.call_tool(self.tool, args)
             require(not response.isError and response.structuredContent["kind"] == self.kind
                     and response.structuredContent["state"] == "pending_manual_review"
@@ -167,7 +171,7 @@ class Bore:
     def readback(self, capture, v2, root, source, digest):
         # Reuse the independent file hashes, fresh session and AP214 importer.
         # Only replace the single-cylinder probe and its expected measurements.
-        text = replace_once(step.JOURNAL, "import workshop", "import workshop\n" + PROBE)
+        text = replace_once(step.JOURNAL, "import workshop", "import workshop\n" + getattr(self, "probe", PROBE))
         start = text.index("    if __TUBE__ or __PLATE__:")
         stop = text.index("    result = dict(measurement=", start)
         text = text[:start] + "    row.update(bore_data(body))\n" + text[stop:]

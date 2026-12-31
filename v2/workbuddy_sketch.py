@@ -11,6 +11,7 @@ if __name__ == "__main__":
 from pydantic import Field, StrictBool, StrictFloat
 
 import release_mcp
+import sketch_constraints66 as rules
 from release_mcp import Point2D
 from task_journal import arc_profile
 
@@ -23,6 +24,8 @@ Points = frozenset("start end center corner1 corner2 axis_start axis_end".split(
 
 class SketchMenu(release_mcp.ReleaseMenu):
     async def call_tool(self, name, arguments):
+        if name in rules.NAMES:
+            rules.validate_inputs(name, arguments)
         # FastMCP may decode JSON in strings before Pydantic sees the input.
         for key, value in (arguments or {}).items():
             if key in Numeric and (type(value) not in (float, int) or not math.isfinite(value)):
@@ -36,7 +39,7 @@ def _same(a, b):
     return math.dist(a, b) <= 1e-8
 
 
-def create(root):
+def create(root, *, constraints=False):
     roles = {}
     base = release_mcp.create(root, file_session=True, sketch_roles=roles)
     app = SketchMenu("nxak_v2_workbuddy_sketch")
@@ -73,12 +76,15 @@ def create(root):
 
     @app.tool()
     def nx_sketch_status(sketch: str | None = None) -> dict[str, object]:
-        """Read local draft geometry by explicit ID. No native tags or degrees of freedom."""
+        """Read the local draft by explicit ID. When enabled, refresh temporary line_tags and circle_tags. No native tags or DOF."""
         result = native("nx_sketch_status")(explicit(sketch))
         if sketch in pending:
             arc, _, radius_added = pending[sketch]
             result.update(pending_arc=arc, radius_added=radius_added)
-        return result
+        return issue(result) if constraints else result
+
+    if constraints:
+        issue = rules.register(app, native, ready)
 
     def begin(key, center, radius, start, end):
         state = nx_sketch_status(ready(key))
@@ -187,7 +193,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--only", action="append")
+    parser.add_argument("--constraints", action="store_true")
     args = parser.parse_args()
-    app = create(args.root)
+    app = create(args.root, constraints=args.constraints)
     release_mcp.serve.restrict(app, args.only)
     app.run(transport="stdio")

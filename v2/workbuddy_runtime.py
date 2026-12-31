@@ -337,12 +337,12 @@ class Runtime(serve.BoundMenu):
         return result
 
 
-def register_model(app):
+def register_model(app, *, constraints=False):
     import workbuddy_sketch
     import workbuddy_shapes
     import task_journal
 
-    drafts = workbuddy_sketch.create(app.root)
+    drafts = workbuddy_sketch.create(app.root, constraints=constraints)
     app.tracker = drafts.file_session
     shapes = serve.StrictMenu("nxak_model_shapes")
     shapes.expected = app.expected
@@ -508,12 +508,14 @@ def register_edit(app):
     import workbuddy_mirror66
     import workbuddy_hole66
     import workbuddy_pattern66
-    for module in (workbuddy_mirror66, workbuddy_hole66, workbuddy_pattern66):
+    import workbuddy_cut66
+    import workbuddy_surface66
+    additions = (workbuddy_mirror66, workbuddy_hole66, workbuddy_pattern66, workbuddy_cut66, workbuddy_surface66)
+    for module in additions:
         module.register(service, app.root, app)
     import workbuddy_selection as selection
     selection.register(app, service, resolve_selection)
-    for module in (adapter, workbuddy_copy, workbuddy_mirror66, workbuddy_hole66,
-                   workbuddy_pattern66, *selection.ADAPTERS):
+    for module in (adapter, workbuddy_copy, *additions, *selection.ADAPTERS):
         for name in module.NAMES:
             if name in app.edit_validators:
                 raise ValueError("duplicate edit validator")
@@ -528,7 +530,7 @@ def register_edit(app):
     app.inspect_names |= app.edit_names
     app.names |= {"nx_params"}
     app.inspect_names |= {"nx_params"}
-    app.needs_body |= app.edit_names - workbuddy_pattern66.NAMES - {"nx_view", "nx_set_attribute", "nx_datum_plane", "nx_set_param"}
+    app.needs_body |= app.edit_names - workbuddy_pattern66.NAMES - workbuddy_surface66.NAMES - {"nx_view", "nx_set_attribute", "nx_datum_plane", "nx_set_param"}
 
 
 def register_live(app):
@@ -603,7 +605,9 @@ def register_live(app):
 
 
 def create(root, *, background=False, gui=False, live=False, inspect=False, model=False,
-           edit=False, queries=False, v1_results=False):
+           edit=False, queries=False, v1_results=False, constraints=False):
+    if constraints and not model:
+        raise ValueError('--constraints requires --model')
     if edit and not (live and inspect and model):
         raise ValueError("--edit requires --live --inspect --model")
     if queries and not (live and inspect):
@@ -633,7 +637,7 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
         app.needs_body |= workbuddy_queries.NEEDS_BODY
         app.names |= app.queries
     if model:
-        register_model(app)
+        register_model(app, constraints=constraints)
     if edit:
         register_edit(app)
     if edit or queries:
@@ -729,6 +733,7 @@ if __name__ == "__main__":
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--model", action="store_true")
+    parser.add_argument("--constraints", action="store_true")
     parser.add_argument("--edit", action="store_true")
     parser.add_argument("--queries", action="store_true")
     parser.add_argument("--v1-results", action="store_true",
@@ -737,6 +742,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     server = create(args.root, background=args.background, gui=args.gui, live=args.live,
                     inspect=args.inspect, model=args.model, edit=args.edit, queries=args.queries,
-                    v1_results=args.v1_results)
+                    v1_results=args.v1_results, constraints=args.constraints)
     serve.restrict(server, args.only)
     server.run(transport="stdio")

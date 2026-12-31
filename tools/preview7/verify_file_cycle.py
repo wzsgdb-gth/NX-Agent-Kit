@@ -256,7 +256,7 @@ SESSION_CALLS = (
 )
 
 
-async def make_draft(client, tube):
+async def make_draft(client, tube, constraints=False):
     async def call(name, **kw):
         reply = await client.call_tool(name, kw)
         if reply.isError or reply.structuredContent.get("model_modified") is not False:
@@ -267,15 +267,31 @@ async def make_draft(client, tube):
         await call("nx_sketch_rectangle", sketch_id=key, corner1=dict(x=0,y=3), corner2=dict(x=20,y=6))
         await call("nx_finish_sketch", sketch_id=key)
         return dict(sketch_id=key, axis_start=dict(x=0,y=0), axis_end=dict(x=20,y=0))
-    points = [dict(x=x,y=y) for x,y in ((0,0), (20,0), (20,12), (0,12), (0,0))]
-    for start, end in zip(points, points[1:]):
-        await call("nx_sketch_line", sketch_id=key, start=start, end=end)
+    if constraints:
+        points = [dict(x=x, y=y) for x, y in ((0, 0), (18, 1), (19, 10), (0, 10), (0, 0))]
+        for start, end in zip(points, points[1:]):
+            await call("nx_sketch_line", sketch_id=key, start=start, end=end)
+        state = await call("nx_sketch_status", sketch=key)
+        for index, kind in enumerate(("horizontal", "vertical", "horizontal", "vertical")):
+            state = await call("nx_sketch_add_constraint", sketch=key, kind=kind,
+                               ref1=state["line_tags"][index])
+        if state["vertices"] != [dict(x=x, y=y) for x, y in ((0, 0), (18, 0), (18, 10), (0, 10))]:
+            raise ValueError("draft alignment not applied")
+        for index, kind, value in ((0, "horizontal", 20), (1, "vertical", 12)):
+            state = await call("nx_sketch_add_dimension", sketch=key, kind=kind,
+                               ref1=state["line_tags"][index], value=value)
+        if state["vertices"][2] != dict(x=20, y=12):
+            raise ValueError("draft dimensions not applied")
+    else:
+        points = [dict(x=x,y=y) for x,y in ((0,0), (20,0), (20,12), (0,12), (0,0))]
+        for start, end in zip(points, points[1:]):
+            await call("nx_sketch_line", sketch_id=key, start=start, end=end)
     await call("nx_sketch_circle", sketch_id=key, center=dict(x=10,y=6), diameter=4)
     await call("nx_finish_sketch", sketch_id=key)
     return dict(sketch_id=key, distance=5)
 
 
-async def session_client(v2, root, folder, token, proc, sketch, tube, integrated, shaft, edit=None):
+async def session_client(v2, root, folder, token, proc, sketch, tube, integrated, shaft, edit=None, constraints=False):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -301,6 +317,9 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
             extra = {"nx_create_sketch", "nx_sketch_rectangle", "nx_finish_sketch"}
     if integrated:
         args = ["-I", "-B", str(v2 / "workbuddy_runtime.py"), "--root", str(root), "--model"]
+        if constraints:
+            args.append("--constraints")
+            extra.update({"nx_sketch_add_constraint", "nx_sketch_status", "nx_sketch_add_dimension"})
         extra.add("nx_task_status")
         if shaft:
             calls.insert(1, ("nx_shaft", {"segments":[{"d":20,"len":10},{"d":12,"len":20}]}))
@@ -324,7 +343,7 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
                     or pending.exists()):
                 raise RuntimeError("not an empty private queue")
             if name in ("nx_extrude", "nx_revolve"):
-                arguments = await make_draft(client, tube)
+                arguments = await make_draft(client, tube, constraints)
             if edit and hasattr(edit, "stage_named") and name in edit.dynamic:
                 response = await edit.stage_named(name, client, folder, proc)
             elif edit and name == getattr(edit, "tool", "nx_hole"):
@@ -371,10 +390,10 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
     return len(ids)
 
 
-def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit=None):
+def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit=None, constraints=False):
     async def drive(proc):
         async with asyncio.timeout(180):
-            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube, integrated, shaft, edit)
+            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube, integrated, shaft, edit, constraints)
 
     with (folder / "runner.log").open("x+b") as log:
         with subprocess.Popen(
@@ -398,7 +417,9 @@ def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated
                 raise RuntimeError(log.read()) from exc
 
 
-def run(package, root, session=False, *, step_check=None, sketch=False, tube=False, integrated=False, shaft=False, edit=None):
+def run(package, root, session=False, *, step_check=None, sketch=False, tube=False, integrated=False, shaft=False, edit=None, constraints=False):
+    if constraints and not (session and integrated and sketch):
+        raise ValueError("dimensions require integrated plate fixture")
     if edit and (not integrated or not session or tube or sketch or shaft):
         raise ValueError("only the private integrated box supports editing")
     if (integrated and not session) or (shaft and (not integrated or sketch or tube)):
@@ -437,7 +458,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             raise RuntimeError("runner changed")
         count = 0
         if session:
-            count = session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit)
+            count = session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft, edit, constraints)
         else:
             proc = subprocess.run(
                 [str(runner), str(journal)], cwd=folder, env=env,

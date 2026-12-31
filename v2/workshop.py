@@ -912,18 +912,19 @@ def surface(ops, nx, part, k, p, expected):
             types = nx.Features.ThroughCurvesBuilder.BodyPreferenceTypes
             b.BodyPreference = types.Solid if p["body"] == "solid" else types.Sheet
             for row in p["profiles"]:
-                pos = nx.Point3d(row["x"], row["y"], row["z"])
+                x, y, z, radius = (float(row[key]) for key in ("x", "y", "z", "r"))
+                pos = nx.Point3d(x, y, z)
                 arc = part.Curves.CreateArc(
                     pos,
                     nx.Vector3d(1.0, 0.0, 0.0),
                     nx.Vector3d(0.0, 1.0, 0.0),
-                    row["r"],
+                    radius,
                     0.0,
                     2 * math.pi,
                 )
                 section = part.Sections.CreateSection(0.001, 0.001, 0.5)
                 rule = part.ScRuleFactory.CreateRuleCurveDumb([arc])
-                seed = nx.Point3d(row["x"] + row["r"], row["y"], row["z"])
+                seed = nx.Point3d(x + radius, y, z)
                 section.AddToSection(
                     [rule],
                     arc,
@@ -948,6 +949,7 @@ def surface(ops, nx, part, k, p, expected):
                 [part.ScRuleFactory.CreateRuleFaceDumb(list(target.GetFaces()))], False
             )
             b.FirstOffset.RightHandSide = ops.length(p["thickness"])
+            b.Tolerance = 0.01
             b.SecondOffset.RightHandSide = "0"
             b.ReverseDirection = p["reverse"]
             b.CommitFeature()

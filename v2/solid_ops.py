@@ -40,11 +40,66 @@ def axis(values):
     return [x / size for x in direction]
 
 
+def _hole_centers(params, bounds_mm, circular):
+    # Both standalone MCP checks and the NX-side journal use this validator.
+    required = {"target", "x", "y", "count", "d"}
+    required.update(("pcd", "start_angle") if circular else ("dx", "dy"))
+    if type(params) is not dict or set(params) != required:
+        raise ValueError("invalid hole-pattern fields")
+    tag(params["target"])
+    x, y = scalar(params["x"]), scalar(params["y"])
+    count, d = params["count"], scalar(params["d"], 0.01)
+    if type(count) is not int or not 2 <= count <= 32:
+        raise ValueError("expected 2..32 holes")
+    if circular:
+        radius = scalar(params["pcd"], 0.01) / 2
+        start = scalar(params["start_angle"])
+        if abs(start) > 360:
+            raise ValueError("start angle must be in [-360, 360]")
+        angles = (math.radians(start + i * 360 / count) for i in range(count))
+        points = [(x + radius * math.cos(a), y + radius * math.sin(a)) for a in angles]
+    else:
+        dx, dy = scalar(params["dx"]), scalar(params["dy"])
+        points = [(x + i * dx, y + i * dy) for i in range(count)]
+    limits = (-100000, -100000, 100000, 100000)
+    if bounds_mm is not None:
+        if type(bounds_mm) not in (list, tuple) or len(bounds_mm) != 6:
+            raise ValueError("missing measured bounds")
+        left, bottom, low, right, top, high = map(scalar, bounds_mm)
+        scalar(high - low, 0.01)
+        limits = (left, bottom, right, top)
+    left, bottom, right, top = limits
+    for i, (u, v) in enumerate(points):
+        if min(u - left, right - u, v - bottom, top - v) <= d / 2 + 0.01:
+            raise ValueError("hole outside bounds or too close to boundary")
+        if any(math.hypot(u - a, v - b) <= d + 0.01 for a, b in points[:i]):
+            raise ValueError("overlapping or nearly touching holes")
+    return points
+
+
+def circular_points(params, bounds_mm=None):
+    """Counterclockwise from +X in the XY plane, full circle without duplicate endpoint."""
+    return _hole_centers(params, bounds_mm, True)
+
+
+def linear_points(params, bounds_mm=None):
+    """The first XY center is included in count."""
+    return _hole_centers(params, bounds_mm, False)
+
+
+THROUGH = {"circular_through": circular_points, "linear_through": linear_points}
+
+
 def validate(job):
     if set(job) != {"op", "kind", "params", "snapshot"} or job["op"] != "solid":
         raise ValueError("bad solid task")
     k = job["kind"]
     p = job["params"]
+    if k in THROUGH:
+        THROUGH[k](p)
+        if not isinstance(job["snapshot"], str) or not re.fullmatch("[0-9a-f]{64}", job["snapshot"]):
+            raise ValueError("missing selection snapshot")
+        return
     fields = {
         "linear": "target axis count spacing reverse",
         "circular": "target center axis count angle reverse",
@@ -231,6 +286,10 @@ def check(nx, session, job):
         for field in ("target", "tool"):
             if field in p and p[field] not in selection:
                 raise ValueError("missing solid")
+        if job["kind"] in THROUGH:
+            if len(selection) >= 32:
+                raise ValueError("leave space for one cutter")
+            THROUGH[job["kind"]](p, measure(uf, selection[p["target"]])["bounds_mm"])
         if job["kind"] == "unite_many" and not set(p["tools"]) <= selection.keys():
             raise ValueError("missing union tool")
         if job["kind"] in COPIES and len(selection) + p.get("count", 2) - 1 > 32:
@@ -340,6 +399,43 @@ def finish_edges(nx, part, selected_edges, k, size):
         b.CommitFeature()
 
 
+def _cut_through_pattern(nx, part, uf, before, original, kind, params):
+    """All cutters are inside the single outer task_journal.execute undo scope."""
+    key = params["target"]
+    bounds = original["bounds_mm"]
+    points = THROUGH[kind](params, bounds)
+    h = bounds[5] - bounds[2]
+    d = params["d"]
+    removed = math.pi * d * d * h / 4
+    area_delta = math.pi * d * (h - d / 2)
+    other = set(before) - {key}
+    untouched = snapshot(part, uf, {t: before[t] for t in other})
+    current = before
+    previous = original
+    for x, y in points:
+        create(nx, part, "cylinder", dict(origin=[x, y, bounds[5]], dir=[0, 0, -1], d=d, h=h))
+        tmp = bodies(part)
+        if not before.keys() < tmp.keys() or len(tmp) != len(before) + 1:
+            raise RuntimeError("missing pattern cutter")
+        cutter = tmp[next(iter(tmp.keys() - before.keys()))]
+        combine(nx, part, current[key], cutter, "subtract")
+        current = bodies(part)
+        if current.keys() != before.keys():
+            raise RuntimeError("cut did not preserve the target and consume its tool")
+        reading = measure(uf, current[key])
+        # Bounding boxes alone cannot detect existing voids or clipped rim cuts.
+        if (not math.isclose(previous["volume_mm3"] - reading["volume_mm3"],
+                             removed, rel_tol=1e-5, abs_tol=1e-9)
+                or not math.isclose(reading["area_mm2"] - previous["area_mm2"],
+                                    area_delta, rel_tol=1e-5, abs_tol=1e-6)
+                or reading["face_count"] != previous["face_count"] + 1
+                or reading["edge_count"] != previous["edge_count"] + 2):
+            raise RuntimeError("expected one complete, isolated through hole")
+        previous = reading
+    if snapshot(part, uf, {t: current[t] for t in other}) != untouched:
+        raise RuntimeError("pattern changed other solids")
+
+
 def apply(nx, session, job):
     check(nx, session, job)
     part = session.Parts.Work
@@ -359,6 +455,9 @@ def apply(nx, session, job):
         return
     target = before[p["target"]]
     original = measure(uf, target)
+    if k in THROUGH:
+        _cut_through_pattern(nx, part, uf, before, original, k, p)
+        return
     old = original["volume_mm3"]
     if k in COPIES:
         duplicate(nx, part, uf, target, k, p)
