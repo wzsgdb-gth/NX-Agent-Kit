@@ -2,7 +2,7 @@
 
 **Build parts in Siemens NX with your AI agent.** Connect to a local NX installation over MCP. Watch features take shape in an interactive session or generate and verify PRT files in the background.
 
-**[Download for Windows · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [Quick start](#first-run) · [Drawing setup](v2/DRAWING771.md) · [Tested configurations](#beta-coverage) · [简体中文](README.md)
+**[Install with your agent](#install-with-your-agent)** · **[Download for Windows · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [Quick start](#first-run) · [Drawing setup](v2/DRAWING771.md) · [Tested configurations](#beta-coverage) · [简体中文](README.md)
 
 ![Kart-shaped part in NX with extrusions, cylinders, unions and subtractions in the feature tree](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
@@ -15,6 +15,28 @@ The feature tree on the left shows how the body, wheels and holes took shape. Th
 | Test the installation | [Build a test block](#verify-a-test-part) and verify its volume, file digest and saved geometry |
 | Model from a drawing | Configure the [drawing service](v2/DRAWING771.md) separately and review the plan in NX |
 | Add specialized tools | Browse the [community catalog](community/README.md), [optional extensions](docs/EXTERNAL-SKILLS.md) and [plugin isolation guide](v2/PLUGINS.md) |
+
+## Install with your agent
+
+Copy the entire prompt into a local agent such as Codex or WorkBuddy. You may need to select an NX version or approve client access. Prefer [manual setup](#first-run)?
+
+~~~text
+Install NX-Agent-Kit V2 on this Windows PC and connect it to the current MCP client.
+From https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5
+download NX-Agent-Kit-v2.0.0-beta.5.zip and SHA256SUMS.txt. Verify SHA-256 and
+stop on mismatch. Extract the full archive to a fresh permanent writable ASCII path.
+Preserve older installs and settings. Read 00-使用说明.txt and README.en.md and review
+the scripts. Reuse Python 3.12 with Tcl/Tk. Ask me if missing.
+Run .\01-安装V2.cmd --no-pause from the extracted root. Stop on failure.
+From v2 run .\.venv\Scripts\python.exe -I -B auto_setup69.py --menu
+to generate and verify the compact MCP profile. Ask me to choose between multiple
+NX versions. If none is found, report it and stop.
+Check Selected UG and Profile. Back up the client settings, then merge only the new
+V2 services. Ask before replacing any entry. If import requires me, give the profile
+path and next steps. Report setup checks, NX version, MCP handshake and actual client
+calls separately. Mark unverified steps. Do not launch or modify NX, change licenses,
+create models or run V1 installers.
+~~~
 
 ## First run
 

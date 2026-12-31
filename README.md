@@ -2,7 +2,7 @@
 
 **让 AI Agent 在 Siemens NX（UG）里建模。** 通过 MCP 连接本机 NX，在前台看零件逐步成形，或在后台生成并校验 PRT 文件。
 
-**[下载 Windows 版 · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [快速安装](#第一次使用) · [图纸建模](v2/DRAWING771.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
+**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [快速安装](#第一次使用) · [图纸建模](v2/DRAWING771.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
 
 ![NX 中的卡丁车造型零件，左侧模型历史记录显示拉伸、圆柱、合并和减去等特征](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
@@ -15,6 +15,25 @@
 | 先验证安装 | [用一块测试件验证](#用一块测试件验证)，检查体积、文件摘要和重开结果 |
 | 让 Agent 看图建模 | 单独配置[图纸服务](v2/DRAWING771.md)，在 UG 内审阅计划并确认执行 |
 | 扩展专业能力 | 浏览[社区扩展目录](community/README.md)、[可选 Skill 与知识库](docs/EXTERNAL-SKILLS.md)，了解[插件隔离范围](v2/PLUGINS.md) |
+
+## 一键安装提示词
+
+点击下方代码块右上角的复制按钮，把整段发给能操作本机的 Agent（如 Codex、WorkBuddy）。多版本选择和客户端授权可能需要你确认。也可以[手动安装](#第一次使用)。
+
+~~~text
+请在我的 Windows 电脑上安装 NX-Agent-Kit V2，并接入当前 Agent 的 MCP 客户端。
+从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5
+下载 NX-Agent-Kit-v2.0.0-beta.5.zip 和 SHA256SUMS.txt。核对 SHA-256，
+不匹配就停止。完整解压到新的固定、可写、纯英文目录，保留旧版和已有配置。
+阅读 00-使用说明.txt 和 README.md，审阅安装脚本。复用带 Tcl/Tk 的 Python 3.12，
+缺少时先告诉我。在解压目录运行 .\01-安装V2.cmd --no-pause，失败就停止并报告。
+进入 v2 目录，运行 .\.venv\Scripts\python.exe -I -B auto_setup69.py --menu
+生成并验证精简 MCP 配置。多个 UG 版本让我选，未找到 UG 就报告，不猜路径。
+核对 Selected UG 和 Profile，备份当前客户端配置，仅合并新生成的 V2 服务。
+如有同名冲突先问我。无法直接导入时，告诉我配置路径和剩余步骤。
+分别报告安装自检、UG 版本、MCP 握手、客户端实际调用结果。未验证项明确标出。
+不要启动或修改 UG，不改许可，不建模，不运行 V1 安装脚本。
+~~~
 
 ## 第一次使用
 
