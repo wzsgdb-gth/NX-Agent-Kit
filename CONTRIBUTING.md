@@ -2,6 +2,8 @@
 
 维护者专注于核心框架、版本识别、执行与恢复、安装及插件接口。专业工具、知识库与自定义流程由社区作者自行开发、发布和维护。
 
+UG 版本适配可以先在本机运行 [local_adapters.py 的 share 命令](v2/LOCAL_ADAPTERS.md#自愿分享-ug-适配)，复查现场并预览脱敏投稿，可附独立 Python 仓库的固定提交链接。
+
 ## 分享自己的扩展
 
 1. 将独立实现放在自己的仓库，写明适用版本、依赖、许可、安装与停用方法。参考 [V2 插件接口](v2/PLUGINS.md)、[本机 Python stdio MCP 结构](tools/hot-plugins/sample-volume/)和[文本 Skill 结构](tools/hot-plugins/sample-flange/)。只参考接口和格式，注意[各组件许可](LICENSE-SCOPE.json)及[代码复用限制](LICENSE-PERSONAL.md)。

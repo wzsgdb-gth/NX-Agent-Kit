@@ -1,10 +1,12 @@
 import contextlib
 import io
 import json
+import subprocess
 import sys
+import shutil
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
 
 import adapt
@@ -81,6 +83,76 @@ class Profiles(TestCase):
         self.cli("record", version, "success")
         self.assertEqual(self.cli("enable", version)["active"], version)
         return version
+
+    @patch("adapt.dc_mcp._build", return_value="1872.1500.0.0")
+    @patch("local_adapters.webbrowser.open", return_value=True)
+    def test_share(self, browser, build):
+        from urllib.parse import parse_qs, urlsplit
+
+        self.cli("share", fail=True)
+        self.activate("--guide")
+        self.live["private_log"] = "sensitive"
+        preview = self.cli("share")
+        for value in (str(self.home), self.live["installation_id"], "sensitive"):
+            self.assertNotIn(value, str(preview))
+        self.assertFalse(preview["execution_verified"])
+        digest = preview["preview_sha256"]
+        source = "https://github.com/example/adapter/commit/" + "a" * 40
+        self.cli("share", "--source", source + "?private", fail=True)
+        self.cli("share", "--source", source, "--open", digest, fail=True)
+        self.live["work_part"] = False
+        self.cli("share", "--open", digest, fail=True)
+        self.live["work_part"] = True
+        browser.assert_not_called()
+        self.cli("share", "--open", digest)
+        browser.assert_called_once()
+        url = urlsplit(browser.call_args.args[0])
+        self.assertEqual(url.netloc, "github.com")
+        self.assertEqual(url.path, "/wzsgdb-gth/NX-Agent-Kit/issues/new")
+        self.assertEqual(parse_qs(url.query)["body"], [preview["body"]])
+        self.cli("record", 1, "failure")
+        self.cli("share", "--open", digest, fail=True)
+        browser.assert_called_once()
+
+    @patch("adapt.dc_mcp._build", return_value="1872.1500.0.0")
+    @patch("local_adapters.webbrowser.open", return_value=True)
+    @skipUnless(shutil.which("git"), "Git required")
+    def test_source_review(self, browser, build):
+        self.activate()
+        repo = self.home / "example"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args], env=adapters.git_environment()).decode().strip()
+
+        def commit():
+            git("add", ".")
+            git("-c", "user.name=test", "-c", "user.email=test@example.org",
+                "-c", "commit.gpgsign=false", "commit", "-qm", "test")
+            return ["--repo", repo, "--source",
+                    "https://github.com/example/adapter/commit/" + git("rev-parse", "HEAD")]
+
+        git("init", "-q")
+        code = repo / "adapter.py"
+        code.write_text("raise AssertionError('never execute')", encoding="utf8")
+        self.cli("share", *commit(), fail=True)
+        (repo / "LICENSE").write_text("Example", encoding="utf8")
+        good = commit()
+        result = self.cli("share", *good)
+        self.assertNotIn("never execute", str(result))
+        self.assertNotIn(str(repo), str(result))
+        self.cli("share", *good, "--open", "wrong", fail=True)
+        code.write_text("def broken(", encoding="utf8")
+        self.cli("share", *commit(), fail=True)
+        self.cli("share", *good, "--open", result["preview_sha256"], fail=True)
+        code.write_text("pass", encoding="utf8")
+        (repo / "private.prt").write_bytes(b"part")
+        self.cli("share", *commit(), fail=True)
+        browser.assert_not_called()
+
+    def test_share_unknown_build(self):
+        self.activate()
+        self.cli("share", fail=True)
 
     def test_versions_and_profile(self):
         self.assertEqual(self.activate(), 1)
