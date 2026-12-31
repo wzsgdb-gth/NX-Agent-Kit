@@ -11,6 +11,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 import release_mcp
+import task_journal as tasks
 import serve
 from engineering import installation_id
 
@@ -107,6 +108,51 @@ class Release(unittest.IsolatedAsyncioTestCase):
             for name, args in (("nx_save_part", {}), ("nx_close_part", {"save": False})):
                 self.assertTrue((await c.call_tool(name, args)).isError)
                 self.assertFalse(self.pending.exists())
+
+    async def test_follow_file_completion(self):
+        async with self.client("--file-session") as c, self.mock_home():
+            self.assertTrue((await c.call_tool("nx_save_part", {})).isError)
+            opened = await self.stage(c, "nx_open_part", path=self.part.name)
+            self.assertTrue(opened["track_file"])
+            self.assertTrue((await c.call_tool("nx_save_part", {})).isError)
+            def complete(data, op):
+                proof = dict(operation=op, installation_id=installation_id(self.root),
+                             work_id=[123, "7"], snapshot="a" * 64,
+                             binding=tasks.file_binding(dict(op="save", path=self.part.name)))
+                receipt = tasks.receipt(data["id"])
+                receipt.parent.mkdir(exist_ok=True)
+                receipt.write_text(json.dumps(dict(state="completed", completed_file=proof)))
+            complete(opened, "open")
+            saved = await self.stage(c, "nx_save_part")
+            self.assertEqual(saved["bound_work"]["id"], [123, "7"])
+            self.part.write_bytes(b"saved data")
+            complete(saved, "save")
+            step = await self.stage(c, "nx_export_step", path="test.step")
+            self.assertEqual(step["job"]["snapshot"], "a" * 64)
+            self.assertEqual(step["bound_work"]["id"], [123, "7"])
+            close = await self.stage(c, "nx_close_part")
+            self.assertEqual(close["job"]["op"], "save_close")
+            complete(close, "save_close")
+            self.assertTrue((await c.call_tool("nx_save_part", {})).isError)
+
+    @asynccontextmanager
+    async def mock_home(self):
+        with patch.object(Path, "home", return_value=self.home):
+            yield
+
+    async def test_stale_and_failed_receipts(self):
+        async with self.client("--file-session", "--part", "input.prt") as c:
+            data = await self.stage(c, "nx_close_part")
+            receipt = self.pending.parent / "receipts" / (data["id"] + ".json")
+            receipt.parent.mkdir()
+            for state in ("failed", "review_or_execution", "completed"):
+                receipt.write_text(json.dumps(dict(state=state)))
+                self.assertTrue((await c.call_tool("nx_save_part", {})).isError)
+                self.assertFalse(self.pending.exists())
+            receipt.write_text(json.dumps(dict(state="cancelled")))
+            self.part.write_bytes(b"changed")
+            self.assertTrue((await c.call_tool("nx_close_part", {})).isError)
+            self.assertFalse(self.pending.exists())
 
     async def test_export_selection(self):
         async with self.client("--snapshot", "a" * 64, "--only", "nx_export_step") as c:

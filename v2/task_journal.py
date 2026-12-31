@@ -60,7 +60,7 @@ def part_path(name):
     return path
 
 
-FILE_OPS = ("new", "open", "save", "close")
+FILE_OPS = ("new", "open", "save", "close", "save_close")
 
 
 def file_binding(job):
@@ -306,7 +306,7 @@ def validate(job):
         load_component(workshop=True).validate(job)
     elif op == "solid":
         load_component().validate(job)
-    elif op in ("new", "open", "save", "close") and set(job) == {"op", "path"}:
+    elif op in FILE_OPS and set(job) == {"op", "path"}:
         part_path(job["path"])
     elif op == "revolve" and set(job) == {
         "op",
@@ -336,6 +336,27 @@ def validate(job):
 
 
 bound_installation = ContextVar("nxak_installation", default=None)
+bound_work = ContextVar("nxak_work", default=None)
+
+
+def work_id(session):
+    part = session.Parts.Work
+    if part is None or session.Parts.Display is None or session.Parts.Display.Tag != part.Tag:
+        raise ValueError("expected the displayed work part")
+    return [os.getpid(), str(part.Tag)]
+
+
+def verify_work(data, session):
+    if "bound_work" not in data:
+        return
+    target = data["bound_work"]
+    name = target["name"]
+    part = session.Parts.Work
+    if (part is None or not part.FullPath or Path(part.FullPath) != part_path(name)
+            or (target["id"] is not None and work_id(session) != target["id"])
+            or file_binding(dict(op="save", path=name)) != target["binding"]):
+        raise ValueError("file session target changed")
+
 
 
 def verify_installation(data):
@@ -343,7 +364,7 @@ def verify_installation(data):
         load_component(engineering=True).require_installation(data["installation_id"])
 
 
-def stage(job, *, approval=None, expected_file=None):
+def stage(job, *, approval=None, expected_file=None, track_file=False):
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -355,6 +376,12 @@ def stage(job, *, approval=None, expected_file=None):
         raise ValueError("bound test part changed, recheck and restart")
     if bound_installation.get() is not None:
         payload["installation_id"] = bound_installation.get()
+    if bound_work.get() is not None:
+        payload["bound_work"] = bound_work.get()
+    if track_file:
+        if job["op"] not in FILE_OPS or "installation_id" not in payload:
+            raise ValueError("file session requires a bound installation")
+        payload["track_file"] = True
     evidence = None
     if approval is not None:
         grant, raw = approval
@@ -534,7 +561,7 @@ def check_part(nx, session, job):
             or any(True for _ in part.Bodies)
         ):
             raise ValueError("use a metric test part without bodies")
-    elif job["op"] in ("save", "close"):
+    elif job["op"] in ("save", "close", "save_close"):
         if (
             part is None
             or not part.FullPath
@@ -551,6 +578,13 @@ def check_part(nx, session, job):
         return None
     if session.Parts.Display.Tag != part.Tag:
         raise ValueError("display and work part differ")
+    if job["op"] == "save_close":
+        if (
+            part.ComponentAssembly.RootComponent is not None
+            or [obj.Tag for obj in session.Parts] != [part.Tag]
+            or part.PartUnits != nx.BasePart.Units.Millimeters
+        ):
+            raise ValueError("save and close only one standalone metric test part")
     if job["op"] == "close":
         path = part_path(job["path"])
         if (
@@ -603,6 +637,8 @@ def task_status(key):
     info = {"task_id": key, "state": state}
     if state == "failed" and isinstance(result.get("failed_item"), int):
         info["failed_item"] = result["failed_item"]
+    if state == "failed" and result.get("save_completed") is True:
+        info.update(save_completed=True, close_verified=False, manual_review=True)
     if state == "completed" and "verified_steps" in result:
         info["verified_steps"] = result["verified_steps"]
     return info
@@ -627,11 +663,15 @@ def run(nx, session, approve, preview=None):
         json.dump({"state": "review_or_execution"}, f)
     path.unlink()
 
-    def finish(state, failed_item=None):
+    def finish(state, failed_item=None, completed_file=None):
         temp = target.with_suffix(".tmp")
         with temp.open("x", encoding="utf8") as f:
             info = {"state": state}
             job = data["job"]
+            if state == "failed" and data.get("_save_completed") is True:
+                info["save_completed"] = True
+            if completed_file is not None:
+                info["completed_file"] = completed_file
             if (
                 job.get("op") == "production"
                 and job.get("kind") == "script"
@@ -646,15 +686,38 @@ def run(nx, session, approve, preview=None):
     if not 0 <= time.time() - data["created"] <= 900:
         finish("expired")
         raise ValueError("expired ticket")
+    data.pop("_save_completed", None)
+    completed_file = None
     try:
         done = execute(nx, session, approve, data, preview)
+        if done is True and data.get("track_file") is True:
+            job = data["job"]
+            op = job["op"]
+            completed_file = dict(operation=op, installation_id=data["installation_id"])
+            if op in ("new", "open", "save"):
+                check_part(nx, session, dict(op="save", path=job["path"]))
+                binding = file_binding(dict(op="save", path=job["path"]))
+                if op != "new" and not binding["exists"]:
+                    raise RuntimeError("missing completed file")
+                if op == "open" and binding != dict(data["file_binding"], operation="save"):
+                    raise RuntimeError("opened file changed")
+                completed_file["binding"] = binding
+                completed_file["work_id"] = work_id(session)
+                if op in ("open", "save"):
+                    try:
+                        report = load_component().inspect(nx, session, "nx_measure")
+                        if report["bodies"]:
+                            completed_file["snapshot"] = report["snapshot"]
+                    except Exception:
+                        # A completed save stays completed if optional STEP data is unavailable.
+                        completed_file["snapshot_unavailable"] = True
     except Exception as exc:
         finish("failed", getattr(exc, "batch_index", None))
         raise
     if done in ("rolled_back", "review_unavailable", "rollback_uncertain"):
         finish(done)
         return False
-    finish("completed" if done else "cancelled")
+    finish("completed" if done else "cancelled", completed_file=completed_file)
     return done
 
 
@@ -666,6 +729,7 @@ def execute(nx, session, approve, data, preview=None):
             "preview supports only standalone modeling and engineering jobs"
         )
     verify_file_binding(data)
+    verify_work(data, session)
     tag = check_part(nx, session, job)
     if not approve(job):
         return False
@@ -675,6 +739,7 @@ def execute(nx, session, approve, data, preview=None):
     if tag != check_part(nx, session, job):
         raise RuntimeError("work part changed")
     verify_file_binding(data)
+    verify_work(data, session)
     op = job["op"]
     if op in ("extrude", "revolve", "solid", "workshop", "production", "engineering"):
         preview_part = session.Parts.Work.Tag if preview is not None else None
@@ -720,7 +785,29 @@ def execute(nx, session, approve, data, preview=None):
                 return "rolled_back"
     else:
         dest = part_path(job["path"])
-        if op == "close":
+        if op in ("save", "save_close"):
+            status = session.Parts.Work.Save(
+                nx.BasePart.SaveComponents.FalseValue, nx.BasePart.CloseAfterSave.FalseValue
+            )
+            try:
+                if status.NumberUnsavedParts:
+                    raise RuntimeError("part was not saved")
+                if op == "save_close":
+                    data["_save_completed"] = True
+            finally:
+                status.Dispose()
+            if op == "save":
+                return True
+            # A saved file cannot be rolled back by a failed close. Recheck the
+            # active part and stop on any uncertainty, without retrying Save.
+            verify_installation(data)
+            if not 0 <= time.time() - data["created"] <= 900:
+                raise ValueError("review expired after save")
+            tag_after = check_part(nx, session, dict(op="close", path=job["path"]))
+            if tag_after[0] != tag:
+                raise RuntimeError("work part changed after save")
+            tag = tag_after
+        if op in ("close", "save_close"):
             part = session.Parts.Work
             part.Close(
                 nx.BasePart.CloseWholeTree.FalseValue,
@@ -737,16 +824,6 @@ def execute(nx, session, approve, data, preview=None):
             try:
                 if status.NumberUnloadedParts:
                     raise RuntimeError("part load incomplete")
-            finally:
-                status.Dispose()
-        else:
-            status = session.Parts.Work.Save(
-                nx.BasePart.SaveComponents.FalseValue,
-                nx.BasePart.CloseAfterSave.FalseValue,
-            )
-            try:
-                if status.NumberUnsavedParts:
-                    raise RuntimeError("part was not saved")
             finally:
                 status.Dispose()
     return True
@@ -850,7 +927,9 @@ def main(preview=None):
         else:
             heading = job["op"].upper() + " " + str(part_path(job["path"]))
             details = [
-                "Save changes to this file?"
+                "Save this test file, then close it? A failed close will not undo the save."
+                if job["op"] == "save_close"
+                else "Save changes to this file?"
                 if job["op"] == "save"
                 else "Close this saved test part without saving?"
                 if job["op"] == "close"

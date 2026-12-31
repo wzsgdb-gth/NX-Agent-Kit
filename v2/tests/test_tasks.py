@@ -372,7 +372,7 @@ class Tasks(TestCase):
         self.assertEqual(tj.task_status(key)["state"], "review_unavailable")
         self.ex.CommitFeature.assert_called_once()
 
-    def close_task(self):
+    def close_task(self, operation="close"):
         from unittest.mock import MagicMock
 
         tj.workspace().mkdir(exist_ok=True, parents=True)
@@ -385,7 +385,77 @@ class Tasks(TestCase):
         self.loaded = [self.part]
         self.session.Parts.__iter__.return_value = self.loaded
         self.part.Close.side_effect = lambda *_: self.loaded.clear()
-        return tj.stage({"op": "close", "path": "saved.prt"})["task_id"]
+        return tj.stage({"op": operation, "path": "saved.prt"})["task_id"]
+
+    def test_save_close_partial_receipt(self):
+        key = self.close_task("save_close")
+        self.part.Save.return_value.NumberUnsavedParts = 0
+        self.part.Close.side_effect = RuntimeError("part locked")
+        with self.assertRaisesRegex(RuntimeError, "locked"):
+            self.execute()
+        self.part.Save.assert_called_once()
+        self.assertEqual(tj.task_status(key), dict(
+            task_id=key, state="failed", save_completed=True,
+            close_verified=False, manual_review=True,
+        ))
+
+    def test_save_close_unsaved(self):
+        key = self.close_task("save_close")
+        self.part.Save.return_value.NumberUnsavedParts = 1
+        with self.assertRaisesRegex(RuntimeError, "not saved"):
+            self.execute()
+        self.part.Close.assert_not_called()
+        self.assertNotIn("save_completed", tj.task_status(key))
+
+    def test_save_close_modified_after_save(self):
+        key = self.close_task("save_close")
+        self.part.Save.return_value.NumberUnsavedParts = 0
+        self.part.IsModified = True
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.part.Close.assert_not_called()
+        self.assertTrue(tj.task_status(key)["save_completed"])
+
+    def test_save_close_refuses_second_part(self):
+        self.close_task("save_close")
+        self.loaded.append(SimpleNamespace(Tag=9))
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.part.Save.assert_not_called()
+        self.part.Close.assert_not_called()
+
+    def test_save_close_rejects_cancel(self):
+        key = self.close_task("save_close")
+        self.assertFalse(self.execute(lambda _: False))
+        self.assertEqual(tj.task_status(key)["state"], "cancelled")
+        self.part.Save.assert_not_called()
+        self.part.Close.assert_not_called()
+
+    def test_work_identity_changed_after_review(self):
+        key = self.close_task("save_close")
+        data = json.loads(tj.ticket().read_bytes())
+        data["bound_work"] = dict(
+            id=[os.getpid(), "1"], name="saved.prt",
+            binding=tj.file_binding(dict(op="save", path="saved.prt"))
+        )
+        tj.ticket().write_text(json.dumps(data), encoding="utf8")
+        def change(_):
+            data = self.part
+            data.FullPath = str(tj.part_path("other.prt"))
+            return True
+        self.rejected_file(key, change)
+
+    def test_prior_process_binding_rejected(self):
+        key = self.close_task("save_close")
+        data = json.loads(tj.ticket().read_bytes())
+        data["bound_work"] = dict(
+            id=[os.getpid() + 1, "1"], name="saved.prt",
+            binding=tj.file_binding(dict(op="save", path="saved.prt"))
+        )
+        tj.ticket().write_text(json.dumps(data), encoding="utf8")
+        approve = Mock(return_value=True)
+        self.rejected_file(key, approve)
+        approve.assert_not_called()
 
     def test_preview_rejects_close_without_consuming(self):
         key = self.close_task()

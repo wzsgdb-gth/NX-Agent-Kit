@@ -1,6 +1,8 @@
 """Opt-in MVP-001.1 inputs with V2 outputs, isolated drafts and manual review."""
 import argparse
+import json
 from pathlib import Path
+from contextlib import contextmanager
 import sys
 from typing import Annotated, Literal
 
@@ -33,17 +35,87 @@ class Point2D(XY):
     """Keep the original input reference name while retaining strict XY validation."""
 
 
-def create(root, part=None, snapshot=None):
+class FileSession:
+    """Follow only confirmed file actions issued by this MCP process."""
+
+    def __init__(self, installation, part, binding):
+        self.installation = installation
+        self.part = part
+        self.binding = binding
+        self.work_id = self.snapshot = None
+        self.pending = None
+
+    def refresh(self):
+        if self.pending is None:
+            return
+        key, operation, name = self.pending
+        receipt = tasks.receipt(key)
+        if not receipt.is_file():
+            raise ValueError("await the previous file task, do not retry writes")
+        if receipt.is_symlink() or receipt.stat().st_size > 32768:
+            raise ValueError("invalid file receipt")
+        result = json.loads(receipt.read_bytes())
+        if result["state"] in ("cancelled", "expired"):
+            self.pending = None
+            return
+        proof = result.get("completed_file")
+        if (result["state"] != "completed" or not isinstance(proof, dict)
+                or proof.get("installation_id") != self.installation
+                or proof.get("operation") != operation):
+            raise ValueError("file outcome unverified, inspect NX and the receipt before restart")
+        if operation in ("close", "save_close"):
+            self.part = self.binding = self.work_id = self.snapshot = None
+        else:
+            actual = tasks.file_binding(dict(op="save", path=name))
+            if actual != proof.get("binding"):
+                raise ValueError("completed file changed, check NX before restart")
+            identity = proof.get("work_id")
+            if (not isinstance(identity, list) or len(identity) != 2
+                    or type(identity[0]) is not int or identity[0] <= 0
+                    or not isinstance(identity[1], str) or not identity[1].isdigit()):
+                raise ValueError("missing NX work identity")
+            self.part, self.binding = name, actual
+            self.work_id, self.snapshot = identity, proof.get("snapshot")
+        self.pending = None
+
+    @contextmanager
+    def selected(self):
+        self.refresh()
+        if self.binding is None:
+            raise ValueError("complete a new/open task or explicitly bind --part first")
+        if self.binding != tasks.file_binding(dict(op="save", path=self.part)):
+            raise ValueError("file changed, inspect the work part before restart")
+        token = tasks.bound_work.set(dict(name=self.part, binding=self.binding, id=self.work_id))
+        try:
+            yield
+        finally:
+            tasks.bound_work.reset(token)
+
+    def stage(self, op, name=None):
+        if op in ("new", "open"):
+            self.refresh()
+            result = tasks.stage(dict(op=op, path=name), track_file=True)
+        else:
+            with self.selected():
+                name = self.part
+                result = tasks.stage(dict(op=op, path=name), track_file=True,
+                                     expected_file=dict(self.binding, operation=op))
+        self.pending = result["task_id"], op, name
+        return result
+
+
+def create(root, part=None, snapshot=None, file_session=False):
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("select an NX installation directory")
-    if part is not None and snapshot is not None:
+    if (part is not None or file_session) and snapshot is not None:
         raise ValueError("bind a filename or a STEP snapshot in separate processes")
     if snapshot is not None and not DIGEST.fullmatch(snapshot):
         raise ValueError("expected nx_measure snapshot")
     binding = tasks.file_binding(dict(op="save", path=part)) if part is not None else None
     app = ReleaseMenu("nxak_v2_mvp001_1")
     app.expected = serve.installation_id(root)
+    tracker = FileSession(app.expected, part, binding) if file_session else None
     roles = {}
 
     def native(role, name):
@@ -58,12 +130,13 @@ def create(root, part=None, snapshot=None):
     for role, name in (
         ("runtime", "nx_status"), ("session", "nx_release"),
         ("inspect", "nx_list_bodies"), ("geometry", "nx_check_body"),
-        ("files", "nx_open_part"), ("sketch", "nx_finish_sketch"),
+        ("sketch", "nx_finish_sketch"),
     ):
         tool = native(role, name)
         app.add_tool(tool.fn, name=name, description=tool.description)
 
     new = native("files", "nx_create_part").fn
+    open_part = native("files", "nx_open_part").fn
     sketch = native("sketch", "nx_create_sketch").fn
     rectangle = native("sketch", "nx_sketch_rectangle").fn
     extrude = native("sketch", "nx_extrude").fn
@@ -74,9 +147,16 @@ def create(root, part=None, snapshot=None):
         """Stage a new metric test .prt for review. Inch requests are rejected."""
         if units != "mm":
             raise ValueError("only mm is supported, no automatic unit conversion")
-        return new(path, units)
+        return tracker.stage("new", path) if tracker else new(path, units)
+
+    @app.tool()
+    def nx_open_part(path: str) -> dict[str, object]:
+        """Stage opening a test .prt. File sessions bind only after a confirmed open."""
+        return tracker.stage("open", path) if tracker else open_part(path)
 
     def bound_task(op):
+        if tracker:
+            return tracker.stage(op)
         if binding is None:
             raise ValueError("restart with --part and an explicit test .prt filename")
         expected = dict(binding, operation=op)
@@ -84,12 +164,14 @@ def create(root, part=None, snapshot=None):
 
     @app.tool()
     def nx_save_part() -> dict[str, object]:
-        """Stage save for the startup-bound test filename only. Review in NX."""
+        """Stage save for the explicitly bound or confirmed test filename only. Review in NX."""
         return bound_task("save")
 
     @app.tool()
     def nx_close_part(save: StrictBool = True) -> dict[str, object]:
-        """Only explicit false on a bound, saved, unmodified test part. No discard."""
+        """File session: review save then close. False requires a saved, clean part. No discard."""
+        if save is True and tracker:
+            return bound_task("save_close")
         if save is not False:
             raise ValueError("save first, verify the receipt and rebind before close(save=false)")
         return bound_task("close")
@@ -97,6 +179,11 @@ def create(root, part=None, snapshot=None):
     @app.tool()
     def nx_export_step(path: str) -> dict[str, object]:
         """Stage a new STEP export using the independently supplied live snapshot."""
+        if tracker:
+            with tracker.selected():
+                if not tracker.snapshot:
+                    raise ValueError("complete a metric open or save with measurable solids first")
+                return export(path, tracker.snapshot)
         if snapshot is None:
             raise ValueError("restart with --snapshot from nx_measure for the selected part")
         return export(path, snapshot)
@@ -129,6 +216,9 @@ def create(root, part=None, snapshot=None):
         """Stage an independent extrusion for review. No subtraction or target body."""
         if operation != "create" or target_body_id is not None:
             raise ValueError("only create without a target body is supported")
+        if tracker:
+            with tracker.selected():
+                return extrude(sketch_id, distance, reverse, start_offset)
         return extrude(sketch_id, distance, reverse, start_offset)
 
     return app
@@ -160,16 +250,17 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--part")
+    parser.add_argument("--file-session", action="store_true",
+                        help="track confirmed file receipts and allow reviewed save then close")
     parser.add_argument("--snapshot")
     parser.add_argument("--only", action="append")
     parser.add_argument("--check-inputs", type=Path)
     args = parser.parse_args()
-    if args.check_inputs and (args.only or args.part is not None or args.snapshot is not None):
+    if args.check_inputs and (args.file_session or args.only or args.part is not None or args.snapshot is not None):
         parser.error("check the complete menu without file or snapshot bindings")
-    server = create(args.root, args.part, args.snapshot)
+    server = create(args.root, args.part, args.snapshot, args.file_session)
     if args.check_inputs:
         import asyncio
-        import json
 
         try:
             report = asyncio.run(check_inputs(server, args.check_inputs))

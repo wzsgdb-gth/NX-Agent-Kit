@@ -1,0 +1,368 @@
+"""07.39 developer-only, fixed synthetic file cycle in a new NX process.
+
+No input parts, user-selected output paths or command payloads. With --session
+an isolated release MCP child and a new NX instance exchange only synthetic
+tickets and receipts in a temporary home. No foreground queue is touched.
+"""
+import argparse
+import ast
+import asyncio
+import hashlib
+import json
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+
+
+JOURNAL = r"""
+import json
+import math
+import os
+from pathlib import Path
+import sys
+import time
+from unittest.mock import patch
+
+import NXOpen
+import NXOpen.Features
+import NXOpen.UF
+
+folder = Path(__file__).resolve().parent
+if os.environ.pop("NXAK_FILE_CYCLE", "") != "__RUN_ID__":
+    raise RuntimeError("isolated file cycle only")
+sys.path.insert(0, str(folder))
+import engineering
+import solid_ops
+import task_journal as tasks
+import workshop
+
+
+def run_staged(folder, index, expected, fixed, session):
+    import hashlib
+    import re
+
+    label = "__RUN_ID__-%d" % index
+    directory = folder / ".nxak-v2"
+    ticket = directory / (label + ".task")
+    message = folder / (label + ".sent")
+    if tasks.ticket() != directory / "pending-task.json" or directory.resolve() != directory:
+        raise RuntimeError("unexpected task directory")
+    (folder / (label + ".ready")).touch(exist_ok=False)
+    deadline = time.monotonic() + 45
+    while not message.exists():
+        if time.monotonic() >= deadline or (folder / "stop").exists():
+            raise RuntimeError("test client stopped")
+        time.sleep(0.05)
+    if (ticket.resolve() != ticket or ticket.is_symlink() or not ticket.is_file()
+            or ticket.stat().st_nlink != 1 or ticket.stat().st_size > 32768):
+        raise RuntimeError("unexpected synthetic ticket")
+    raw = ticket.read_bytes()
+    msg = json.loads(message.read_bytes())
+    key = msg["id"]
+    if (msg["label"] != label or not re.fullmatch("[0-9a-f]{32}", key)
+            or hashlib.sha256(raw).hexdigest() != msg["sha256"]):
+        raise RuntimeError("wrong synthetic task id or content")
+    data = json.loads(raw)
+    if not isinstance(data.get("created"), (float, int)):
+        raise RuntimeError("missing creation timestamp")
+    wanted = dict(id=key, job=expected, created=data["created"],
+                  installation_id=engineering.installation_id())
+    if expected["op"] in tasks.FILE_OPS:
+        wanted.update(file_binding=tasks.file_binding(expected), track_file=True)
+    if expected["op"] not in ("new", "open"):
+        binding = tasks.file_binding(dict(op="save", path="cycle.prt"))
+        wanted["bound_work"] = dict(name="cycle.prt", binding=binding, id=tasks.work_id(session))
+    if (not wanted["installation_id"] or data != wanted
+            or not 0 <= time.time() - data["created"] <= 90):
+        raise RuntimeError("unexpected synthetic job at index %d" % index)
+    receipt = directory / "receipts" / (key + ".json")
+    if receipt.resolve() != receipt or receipt.exists() or tasks.receipt(key) != receipt:
+        raise RuntimeError("unexpected receipt path")
+
+    def review(candidate):
+        return (tasks.ticket() == ticket and not ticket.exists()
+                and tasks.receipt(key) == receipt
+                and tasks.task_status(key)["state"] == "review_or_execution"
+                and fixed(candidate))
+
+    # Rename was done by the client, before the signal. This never opens a
+    # conventional pending-task.json, even if an unrelated writer appears.
+    with patch.object(tasks, "ticket", return_value=ticket):
+        if tasks.run(NXOpen, session, review) is not True:
+            raise RuntimeError("synthetic action rejected")
+    if tasks.task_status(key)["state"] != "completed":
+        raise RuntimeError("missing completed receipt")
+    (folder / (label + ".done")).touch(exist_ok=False)
+
+
+def cycle():
+    session = NXOpen.Session.GetSession()
+    parts = session.Parts
+    workspace = folder / ".nxak-v2" / "test-parts"
+    if tasks.workspace() != workspace or workspace.parent.exists():
+        raise RuntimeError("expected an unused test workspace")
+    workspace.parent.mkdir(mode=0o700)  # normally created by external stage()
+    source = workspace / "cycle.prt"
+    step = workspace / "cycle.step"
+    steps = []
+
+    def empty():
+        if parts.Work is not None or parts.Display is not None or list(parts):
+            raise RuntimeError("expected empty session")
+
+    def sole():
+        part = parts.Work
+        if (part is None or parts.Display is None or parts.Display.Tag != part.Tag
+                or [p.Tag for p in parts] != [part.Tag]
+                or part.PartUnits != NXOpen.BasePart.Units.Millimeters
+                or part.ComponentAssembly.RootComponent is not None
+                or Path(part.FullPath) != source or source.resolve() != source):
+            raise RuntimeError("wrong synthetic work part")
+        return part
+
+    def perform(action):
+        if action in ("new", "open"):
+            empty()
+        else:
+            sole()
+        if action == "export_step":
+            if workshop.step_path(step.name) != step or step.exists():
+                raise RuntimeError("wrong STEP destination")
+            state = solid_ops.inspect(NXOpen, session, "nx_measure")["snapshot"]
+            job = dict(op="workshop", kind=action, params=dict(path=step.name), snapshot=state)
+        else:
+            if action not in ("new", "save", "open", "close", "save_close"):
+                raise RuntimeError("unknown file operation")
+            job = dict(op=action, path=source.name)
+        data = dict(job=job, created=time.time(), installation_id=engineering.installation_id())
+        if action != "export_step":
+            data["file_binding"] = tasks.file_binding(job)
+        expected = json.loads(json.dumps(job))
+
+        def fixed(candidate):
+            if action in ("new", "open"):
+                empty()
+            else:
+                sole()
+            return candidate == expected and tasks.workspace() == workspace
+
+        if __FILE_SESSION__:
+            run_staged(folder, len(steps), expected, fixed, session)
+        elif tasks.execute(NXOpen, session, fixed, data) is not True:
+            raise RuntimeError("file action failed")
+        if action in ("close", "save_close"):
+            empty()
+        else:
+            sole()
+        steps.append(action)
+
+    def measured():
+        part = sole()
+        if len(list(part.Bodies)) != 1:
+            raise RuntimeError("expected one body")
+        report = solid_ops.inspect(NXOpen, session, "nx_measure")["bodies"]
+        if len(report) != 1:
+            raise RuntimeError("expected one solid")
+        row = report[0]
+        bounds = [0, 0, 0, 20, 12, 5]
+        if (row["face_count"] != 6 or row["edge_count"] != 12
+                or not math.isclose(row["volume_mm3"], 1200, abs_tol=0.001)
+                or not math.isclose(row["area_mm2"], 800, abs_tol=0.001)
+                or len(row["bounds_mm"]) != 6
+                or not all(math.isclose(a, b, abs_tol=0.001)
+                           for a, b in zip(row["bounds_mm"], bounds))):
+            raise RuntimeError("unexpected solid geometry")
+        del row["id"]
+        return row
+
+    perform("new")
+    solid_ops.create(NXOpen, sole(), "box", dict(origin=[0, 0, 0], l=20, w=12, h=5))
+    initial = measured()
+    perform("save")
+    saved = workshop._export_source(NXOpen, session, workspace)[2]
+    perform("close")
+    perform("open")
+    reopened = measured()
+    if workshop._export_source(NXOpen, session, workspace)[2] != saved:
+        raise RuntimeError("saved part changed on reopen")
+    perform("export_step")
+    digest = workshop.step_digest(step)
+    if workshop._export_source(NXOpen, session, workspace)[2] != saved:
+        raise RuntimeError("saved part changed on export")
+    perform("save_close")
+    perform("open")
+    measured()
+    saved = workshop._export_source(NXOpen, session, workspace)[2]
+    perform("close")
+    return dict(operations=steps, before_save=initial, after_reopen=reopened,
+                prt_sha256=saved[1], step_sha256=digest, empty_after_close=True)
+
+
+with patch.object(Path, "home", return_value=folder):
+    result = cycle()
+with (folder / "checked.json").open("x", encoding="ascii") as stream:
+    json.dump(result, stream, allow_nan=False)
+"""
+
+
+SESSION_CALLS = (
+    ("nx_create_part", {"path": "cycle.prt"}),
+    ("nx_save_part", {}),
+    ("nx_close_part", {"save": False}),
+    ("nx_open_part", {"path": "cycle.prt"}),
+    ("nx_export_step", {"path": "cycle.step"}),
+    ("nx_close_part", {}),
+    ("nx_open_part", {"path": "cycle.prt"}),
+    ("nx_close_part", {"save": False}),
+)
+
+
+async def session_client(v2, root, folder, token, proc):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    async def wait(path):
+        while not path.exists():
+            if proc.poll() is not None and not path.exists():
+                raise RuntimeError("runner stopped at " + path.suffix)
+            await asyncio.sleep(0.05)
+
+    home = folder / ".nxak-v2"
+    pending = home / "pending-task.json"
+    await wait(folder / (token + "-0.ready"))
+    env = dict.fromkeys(("USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP"),
+                        str(folder))
+    args = ["-I", "-B", str(v2 / "release_mcp.py"), "--root", str(root), "--file-session"]
+    tools = sorted(set(name for name, _ in SESSION_CALLS))
+    for name in tools:
+        args.extend(["--only", name])
+    cfg = StdioServerParameters(command=sys.executable, args=args, env=env, cwd=folder)
+    ids = set()
+    async with stdio_client(cfg) as streams, ClientSession(*streams) as client:
+        await client.initialize()
+        if sorted(t.name for t in (await client.list_tools()).tools) != tools:
+            raise RuntimeError("wrong file menu")
+        for index, (name, arguments) in enumerate(SESSION_CALLS):
+            label = token + "-" + str(index)
+            await wait(folder / (label + ".ready"))
+            if (home.resolve() != home or not home.is_dir() or pending.is_symlink()
+                    or pending.exists()):
+                raise RuntimeError("not an empty private queue")
+            response = await client.call_tool(name, arguments)
+            if response.isError:
+                raise RuntimeError("MCP rejected %s: %s" % (name, str(response.content)[:320]))
+            info = response.structuredContent
+            key = info["task_id"]
+            if (info["state"] != "pending_manual_review" or info["model_modified"] is not False
+                    or info["journal"] != "task_journal.py" or key in ids
+                    or not re.fullmatch("[a-f0-9]{32}", key)):
+                raise RuntimeError("unexpected MCP response")
+            ids.add(key)
+            if (pending.resolve() != pending or pending.is_symlink() or not pending.is_file()
+                    or pending.stat().st_nlink != 1 or pending.stat().st_size > 32768):
+                raise RuntimeError("unexpected queue entry")
+            ticket = pending.rename(home / (label + ".task"))
+            raw = ticket.read_bytes()
+            if json.loads(raw)["id"] != key:
+                raise RuntimeError("task id mismatch")
+            msg = dict(id=key, label=label, sha256=hashlib.sha256(raw).hexdigest())
+            note = folder / (label + ".tmp")
+            with note.open("x", encoding="ascii") as stream:
+                json.dump(msg, stream)
+            note.rename(folder / (label + ".sent"))
+            await wait(folder / (label + ".done"))
+            receipt = home / "receipts" / (key + ".json")
+            if (ticket.exists() or receipt.resolve() != receipt or not receipt.is_file()
+                    or json.loads(receipt.read_bytes())["state"] != "completed"):
+                raise RuntimeError("file task completion not verified")
+    return len(ids)
+
+
+def session_run(v2, root, folder, runner, journal, env):
+    async def drive(proc):
+        async with asyncio.timeout(180):
+            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc)
+
+    with (folder / "runner.log").open("x+b") as log:
+        with subprocess.Popen(
+            [str(runner), str(journal)], cwd=folder, env=env, stdin=subprocess.DEVNULL,
+            stdout=log, stderr=subprocess.STDOUT,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        ) as proc:
+            try:
+                count = asyncio.run(drive(proc))
+                if proc.wait(timeout=30) or not (folder / "checked.json").is_file():
+                    raise RuntimeError("missing verified file cycle")
+                return count
+            except BaseException as exc:
+                (folder / "stop").touch(exist_ok=True)
+                try:
+                    proc.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                log.seek(max(0, log.seek(0, 2) - 1400))
+                raise RuntimeError(log.read()) from exc
+
+
+def run(package, root, session=False):
+    v2 = package.resolve(strict=True) / "v2"
+    root = root.resolve(strict=True)
+    sys.path.insert(0, str(v2))
+    import solid_capture as capture
+    import workshop
+
+    files = capture.files
+    runner, stamp = files._runner_stamp(root)
+    with TemporaryDirectory(prefix="nxak-cycle-") as temp:
+        folder = Path(temp).resolve()
+        for name in ("task_journal.py", "workshop.py", "solid_ops.py", "engineering.py"):
+            capture._copy(v2 / name, folder / name)
+        env = capture.nx_process.environment(root, folder)
+        env["NXAK_FILE_CYCLE"] = secrets.token_hex(16)
+        code = JOURNAL.replace("__RUN_ID__", env["NXAK_FILE_CYCLE"])
+        code = code.replace("__FILE_SESSION__", str(bool(session)))
+        ast.parse(code, feature_version=(3, 7))
+        journal = folder / "cycle.py"
+        with journal.open("x", encoding="ascii") as stream:
+            stream.write(code)
+        if files._runner_stamp(root) != (runner, stamp):
+            raise RuntimeError("runner changed")
+        count = 0
+        if session:
+            count = session_run(v2, root, folder, runner, journal, env)
+        else:
+            proc = subprocess.run(
+                [str(runner), str(journal)], cwd=folder, env=env,
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=180,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if proc.returncode or not (folder / "checked.json").is_file():
+                raise RuntimeError((proc.stdout + proc.stderr)[-1400:])
+        if files._runner_stamp(root) != (runner, stamp):
+            raise RuntimeError("runner changed")
+        result = json.loads((folder / "checked.json").read_bytes())
+        parts = folder / ".nxak-v2" / "test-parts"
+        source, step = parts / "cycle.prt", parts / "cycle.step"
+        if (result["operations"] != ["new", "save", "close", "open", "export_step", "save_close", "open", "close"]
+                or result["empty_after_close"] is not True
+                or files._snapshot(source)[-1] != result["prt_sha256"]
+                or workshop.step_digest(step) != result["step_sha256"]):
+            raise RuntimeError("unexpected cycle or artifacts")
+        solids = len(re.findall(rb"=\s*MANIFOLD_SOLID_BREP\s*[(]", step.read_bytes(), re.I))
+        if solids != 1:
+            raise RuntimeError("expected one STEP solid record, got %d" % solids)
+        return dict(result, prt_bytes=source.stat().st_size, step_bytes=step.stat().st_size,
+                    step_solid_records=solids, foreground_tickets_used=0,
+                    file_session=session, verified_session_receipts=count)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("--package", type=Path, required=True)
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--session", action="store_true")
+    print(json.dumps(run(**vars(parser.parse_args())), allow_nan=False))

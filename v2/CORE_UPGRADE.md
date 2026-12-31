@@ -135,3 +135,19 @@ V1 的非 XY 平面、草图名称和对目标实体做布尔运算不在本次�
 | nx_create_sketch、nx_sketch_rectangle、nx_finish_sketch、nx_extrude | 同进程的未命名 XY 草稿，毫米制独立拉伸。拒绝其他平面、命名、减料及目标体。 |
 
 文件、导出与拉伸仅生成 pending_manual_review。请在 NX 按原流程确认，并通过独立 files 服务的 nx_task_status 核对 task_id。未确认前不能把草稿 ID 或任务号当成 NX 实体 ID。不要自动重试写操作。--part 只绑定保存与关闭，限制可见工具请使用 --only。
+
+## 文件会话和 WorkBuddy 试用
+
+07.39 的三个独立 stdio 启动示例，均在 v2 目录执行。保留 V1 配置和已有任务。
+
+~~~powershell
+& $p -I -B release_mcp.py --root $nx --file-session
+& $p -I -B workbuddy_api.py --root $nx
+& $p -I -B workbuddy_runtime.py --root $nx --background --gui
+~~~
+
+--file-session 仅在当前服务进程内跟踪已确认的测试件。先核对上一项回执，再继续操作。打开或首次保存后可沿用回执绑定保存、关闭或导出 STEP。只在有测量依据时允许导出。关闭默认请求先保存再关闭，仍需人工确认。若 save_completed 为真而 close_verified 为假，请先在 NX 里核对工作件和磁盘文件，禁止自动重试。省略开关时仍采用上表的独立启动规则。
+
+WorkBuddy 的 nx_api 使用 dev_environment 返回的 selected_id 查询本机文档。每个进程独立建索引，搜索最多 25 项，示例与排错提示仅使用 V2 资料。nx_runtime 默认关闭后台提交和窗口工具。--background 允许在已绑定的 NX 上提交长方体，使用 V2 任务号核对回执。completed 仅表明保存完成，须另行重开检查几何。--gui 需安装窗口依赖。取消打开对话框须在同一会话中先观察到唯一的前台目标，30 秒内复核并由本人确认。
+
+两个 WorkBuddy 入口仅面向离线菜单。未迁移历史任务、用户记录或在线工具集。请勿将输入声明匹配作为替换客户端的依据。
