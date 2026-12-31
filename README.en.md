@@ -1,14 +1,24 @@
 # NX-Agent-Kit V2
 
-[Community catalog](community/README.md) · [Optional plugin isolation](v2/PLUGINS.md) · [Share an NX adapter](v2/LOCAL_ADAPTERS.md)
+**Build parts in Siemens NX with your AI agent.** Connect to a local NX installation over MCP. Watch features take shape in an interactive session or generate and verify PRT files in the background.
 
-**Beta 5 · 0.7.72** connects a local agent to Siemens NX over MCP. Choose an installation, run background jobs and verify saved parts, or review a drawing plan before building in an interactive session.
+**[Download for Windows · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [Quick start](#first-run) · [Drawing setup](v2/DRAWING771.md) · [Tested configurations](#beta-coverage) · [简体中文](README.md)
 
-**[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 4 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
+![Kart-shaped part in NX with extrusions, cylinders, unions and subtractions in the feature tree](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
-[Submit an independent extension](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [Community credits](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md)
+**Interactive modeling in NX · Kart-shaped part**
+
+The feature tree on the left shows how the body, wheels and holes took shape. This drawing-based example uses estimated dimensions in parts of the cockpit and a plain bore in place of the M30 thread. Check dimensions and tolerances against the drawing before machining.
+
+| Goal | Start here |
+| --- | --- |
+| Test the installation | [Build a test block](#verify-a-test-part) and verify its volume, file digest and saved geometry |
+| Model from a drawing | Configure the [drawing service](v2/DRAWING771.md) separately and review the plan in NX |
+| Add specialized tools | Browse the [community catalog](community/README.md), [optional extensions](docs/EXTERNAL-SKILLS.md) and [plugin isolation guide](v2/PLUGINS.md) |
 
 ## First run
+
+[SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [Beta 4 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
 
 1. Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. Verify the archive checksum and extract all files to a fresh writable local ASCII path. Keep older installs and profiles separate.
 2. Run **01-安装V2.cmd**. It installs dependencies and checks the environment. Press **Y** to create a compact profile, choosing the NX installation by number if prompted. Use **N** to skip. Offline preview is option 6 in v2/Start-V2.cmd.
@@ -38,6 +48,10 @@ Expect **1,200 mm³**. After completion, check the file digest and reopen the PR
 | Clients | WorkBuddy 0.7.68 adds nxak2-live for NX selection and version-bound background jobs. The ZIP excludes machine-specific configurations. |
 
 See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/V2-DEVELOPMENT-PLAN.md). When [reporting a problem](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues), include the NX build, client version, reproduction steps and sanitized errors. Keep client files, license details, customer models and proprietary NX documents private. Cloud agents may receive prompts and tool output.
+
+## Community
+
+[Share an NX adapter](v2/LOCAL_ADAPTERS.md) · [Submit an independent extension](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [Community credits](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md)
 
 ## Return to V1
 

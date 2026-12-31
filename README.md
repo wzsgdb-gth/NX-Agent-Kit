@@ -1,14 +1,24 @@
 # NX-Agent-Kit V2
 
-[社区扩展目录](community/README.md) · [可选插件与隔离范围](v2/PLUGINS.md) · [自愿分享 UG 适配](v2/LOCAL_ADAPTERS.md)
+**让 AI Agent 在 Siemens NX（UG）里建模。** 通过 MCP 连接本机 NX，在前台看零件逐步成形，或在后台生成并校验 PRT 文件。
 
-**Beta 5 · 0.7.72**　用本机 AI Agent 连接 Siemens NX（UG），选择目标版本，在后台创建并重开测试件，或经本人确认在前台分步建模。核心负责版本、执行与校验。专业 Skill、知识库和第三方 MCP 由用户按需选择。
+**[下载 Windows 版 · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [快速安装](#第一次使用) · [图纸建模](v2/DRAWING771.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
 
-**[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
+![NX 中的卡丁车造型零件，左侧模型历史记录显示拉伸、圆柱、合并和减去等特征](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
-**社区共建**　[提交 MCP、Skill 或知识库](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [贡献者名单](CONTRIBUTORS.md) · [开发指南](CONTRIBUTING.md)
+**前台建模实录 · 卡丁车造型零件**
+
+左侧特征树记录了车身拉伸、轮毂成形和开孔等操作。这个示例按工程图分步构建，座舱局部尺寸采用估算，M30 螺纹简化为光孔。加工前仍需对照原图复核尺寸和公差。
+
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 先验证安装 | [用一块测试件验证](#用一块测试件验证)，检查体积、文件摘要和重开结果 |
+| 让 Agent 看图建模 | 单独配置[图纸服务](v2/DRAWING771.md)，在 UG 内审阅计划并确认执行 |
+| 扩展专业能力 | 浏览[社区扩展目录](community/README.md)、[可选 Skill 与知识库](docs/EXTERNAL-SKILLS.md)，了解[插件隔离范围](v2/PLUGINS.md) |
 
 ## 第一次使用
+
+[SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/SHA256SUMS.txt) · [回退到 Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）及可用的 Python 依赖源。真实建模还需要相应 UG 安装和许可。使用支持本机 stdio MCP 的客户端。
 
@@ -44,6 +54,10 @@
 | 客户端 | NX Agent Kit 0.7.68 在 WorkBuddy 新增 nxak2-live。已实测从 1872 切换至 2612，旧引用随切换失效。通用包不携带个人配置。 |
 
 详见[开发与实测记录](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/V2-DEVELOPMENT-PLAN.md)。[反馈问题](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues)时请附 NX Build、客户端版本、复现步骤和脱敏后的错误。不要上传本机配置、许可信息、客户模型或专有 NX 文档。使用云端 Agent 时，提示词和工具输出可能离开本机。
+
+## 社区共建
+
+[自愿分享 UG 适配](v2/LOCAL_ADAPTERS.md) · [提交 MCP、Skill 或知识库](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [贡献者名单](CONTRIBUTORS.md) · [开发指南](CONTRIBUTING.md)
 
 ## 回退到 V1
 
