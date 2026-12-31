@@ -1,6 +1,7 @@
 """Additional WorkBuddy reads bound to the active Runtime and its latest body list."""
 import json
 import math
+import secrets
 
 from pydantic import StrictInt, StrictStr
 from solid_ops import tag
@@ -78,8 +79,22 @@ def measured_edges(app, body_id, snapshot):
 def register(app):
     @app.tool()
     def nx_list_features() -> dict[str, object]:
-        """Read up to 50 features. Returned tags are informational only."""
-        return objects(app, "nx_list_features", "feature")
+        """List up to 50 features. In edit mode, pass the latest cylinder id to nx_params."""
+        if "nx_set_param" not in getattr(app, "edit_names", ()):
+            return objects(app, "nx_list_features", "feature")
+        app.feature_refs.clear()
+        app.dimension_state.clear()
+        result = objects(app, "nx_list_features", "feature")
+        refs, rows = {}, []
+        for item in result["objects"]:
+            key = tag(item["id"])
+            ref = "feature_" + secrets.token_hex(16)
+            if ref in refs or key in refs.values():
+                raise ValueError("ambiguous feature listing")
+            refs[ref] = key
+            rows.append(dict(item, id=ref))
+        app.feature_refs = refs
+        return dict(result, objects=rows)
 
     @app.tool()
     def nx_list_sketches() -> dict[str, object]:

@@ -45,6 +45,9 @@ def inspect_session(session, method):
                     c for c in str(getattr(obj, "Name", "") or "") if c.isprintable()
                 )[:32],
             }
+            if method == "nx_list_features":
+                value = str(getattr(obj, "FeatureType", "") or "")
+                row["feature_type"] = "".join(c for c in value if c.isprintable())[:48]
             if method == "nx_feature_health":
                 for field, member in (
                     ("errors", "GetFeatureErrorMessages"),
@@ -105,7 +108,7 @@ def main():
             "nx_expression_values",
             "nx_list_drafting_views",
             "nx_list_dimensions",
-        ) or method.startswith(("nx_list_faces:", "nx_params:"))
+        ) or method.startswith(("nx_list_faces:", "nx_params:", "nx_dimensions:"))
         production = method == "nx_list_annotations" or method.startswith("query:")
         if (
             production
@@ -130,6 +133,9 @@ def main():
                 )
                 module = importlib.util.module_from_spec(spec)
                 spec.loader.exec_module(module)
+                if method.startswith("nx_dimensions:"):
+                    import NXOpen.Features
+                    import NXOpen.GeometricUtilities
                 if production and method.startswith("query:"):
                     import json
 

@@ -23,6 +23,7 @@ FIELDS = {
     "face_color": "target faces color",
     "view": "orient",
     "param": "target values",
+    "dimensions": "target values",
     "refresh": "sheet",
     "project": "sheet view x y",
     "sheet": "name size projection scale model_view",
@@ -309,6 +310,8 @@ def validate(job):
     elif k == "helix":
         if number(p["turns"], 0.01, 500) * p["pitch"] > 100000:
             raise ValueError("helix too long")
+    elif k == "dimensions":
+        validate_dimensions(p)
     elif k == "param":
         values = p["values"]
         if not isinstance(values, dict) or not 1 <= len(values) <= 8:
@@ -379,6 +382,175 @@ def expressions(items):
     return rows
 
 
+def _dimension_number(value):
+    number(value, 0.01, 100000)
+    if float(format(value, ".6f")) != value:
+        raise ValueError("use at most six decimal places in mm")
+    return float(value)
+
+
+def validate_dimensions(params):
+    if not isinstance(params, dict) or set(params) != {"target", "values"}:
+        raise ValueError("expected a cylinder and dimension changes")
+    tag(params["target"])
+    values = params["values"]
+    if not isinstance(values, dict) or not values or set(values) - {"d", "h"}:
+        raise ValueError("choose d and/or h, never an expression name")
+    for value in values.values():
+        _dimension_number(value)
+
+
+def _dimension_refs(items):
+    if not isinstance(items, (list, tuple)):
+        items = (items,)
+    return [item for item in items if item is not None]
+
+
+def _dimension_expression(expr, key):
+    if any(getattr(expr, field, None) is not False for field in (
+        "IsNoEdit", "IsNoUpdate", "IsRightHandSideLockedFromEdit",
+        "IsInterpartExpression", "IsMeasurementExpression",
+    )):
+        raise ValueError("cannot verify an unlocked local expression")
+    owners = _dimension_refs(expr.GetOwningFeature())
+    if (getattr(expr, "IsUserLocked", False)
+            or [str(f.Tag) for f in owners] != [key]
+            or any(str(f.Tag) != key for f in _dimension_refs(expr.GetUsingFeatures()))
+            or _dimension_refs(expr.GetReferencingExpressions())):
+        raise ValueError("shared or foreign expression")
+    unit = expr.Units
+    if unit is None or str(unit.Name).lower() not in ("millimeter", "millimetre", "mm"):
+        raise ValueError("only millimeter expressions are supported")
+    rhs = expr.RightHandSide
+    if (not isinstance(rhs, str) or len(rhs) > 100
+            or not re.fullmatch(r"\+?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)", rhs.strip())):
+        raise ValueError("only literal dimensions may be edited")
+    value = _dimension_number(float(rhs))
+    if not math.isclose(number(expr.Value), value, rel_tol=0, abs_tol=1e-9):
+        raise ValueError("dimension value and literal differ")
+    return value
+
+
+def _cylinder_geometry(measured, values, origin, direction):
+    d, h = values["d"], values["h"]
+    volume = math.pi * d * d * h / 4
+    area = math.pi * d * (h + d / 2)
+    # The extremum in each coordinate is a cap centre plus the projection
+    # of its radius onto that coordinate. Check position as well as size.
+    lower, upper = [], []
+    for start, component in zip(origin, direction):
+        end = start + h * component
+        extent = d * math.sqrt(max(0.0, 1 - component * component)) / 2
+        lower.append(min(start, end) - extent)
+        upper.append(max(start, end) + extent)
+    bounds = measured["bounds_mm"]
+    if (measured["face_count"] != 3 or len(bounds) != 6
+            or not math.isclose(measured["volume_mm3"], volume, rel_tol=1e-7, abs_tol=1e-8)
+            or not math.isclose(measured["area_mm2"], area, rel_tol=1e-7, abs_tol=1e-8)
+            or any(not math.isclose(a, b, rel_tol=0, abs_tol=1e-5)
+                   for a, b in zip(bounds, lower + upper))):
+        raise ValueError("measured solid does not match the simple cylinder")
+
+
+def _dimension_state(ops, nx, session, key):
+    part = session.Parts.Work
+    if (part is None or session.Parts.Display is None
+            or part.Tag != session.Parts.Display.Tag
+            or part.PartUnits != nx.BasePart.Units.Millimeters):
+        raise ValueError("display the metric work part")
+    feature = find(part.Features, tag(key))
+    if (str(feature.FeatureType).upper() != "CYLINDER" or feature.Suppressed
+            or _dimension_refs(feature.GetAllChildren())
+            or _dimension_refs(feature.GetParents())
+            or any(feature.GetFeatureErrorMessages() or ())
+            or any(feature.GetFeatureWarningMessages() or ())):
+        raise ValueError("select a healthy independent cylinder feature")
+    owned = [b for b in feature.GetBodies() if b is not None]
+    if (len(owned) != 1 or not owned[0].IsSolidBody
+            or [str(f.Tag) for f in owned[0].GetFeatures() if f is not None] != [key]):
+        raise ValueError("expected a cylinder that alone defines one solid")
+    body_id = tag(str(owned[0].Tag))
+    bodies = ops.bodies(part)
+    if body_id not in bodies or len(bodies) != len(list(part.Bodies)):
+        raise ValueError("expected only work-part solids")
+
+    # GetExpressions has no stable order. Only bind to persistent expressions
+    # owned by this feature, not a builder copy or a similarly named parameter.
+    expressions = [e for e in feature.GetExpressions() if e is not None]
+    by_tag = {tag(str(e.Tag)): e for e in expressions}
+    if (not 2 <= len(expressions) <= 100 or len(by_tag) != len(expressions)
+            or len({e.Name for e in expressions}) != len(expressions)):
+        raise ValueError("ambiguous feature expressions")
+    with managed(part.Features.CreateCylinderBuilder(feature)) as builder:
+        if (builder.Type != nx.Features.CylinderBuilder.Types.AxisDiameterAndHeight
+                or builder.ReverseDirection):
+            raise ValueError("expected a forward axis, diameter and height cylinder")
+        operation = builder.BooleanOption.Type
+        if operation != nx.GeometricUtilities.BooleanOperation.BooleanType.Create:
+            raise ValueError("boolean cylinders are not supported")
+        pt, vec = builder.Origin, builder.Direction
+        origin = ops.vector([pt.X, pt.Y, pt.Z])
+        direction = ops.axis([vec.X, vec.Y, vec.Z])
+        mapped = {}
+        for alias, expr in (("d", builder.Diameter), ("h", builder.Height)):
+            actual = by_tag.get(str(expr.Tag))
+            if (actual is None or actual.Name != expr.Name
+                    or not IDENT.fullmatch(actual.Name)):
+                raise ValueError("builder expression not uniquely bound to feature")
+            mapped[alias] = actual
+        if mapped["d"].Tag == mapped["h"].Tag:
+            raise ValueError("diameter and height share one expression")
+
+    values = {k: _dimension_expression(e, key) for k, e in mapped.items()}
+    uf = nx.UF.UFSession.GetUFSession()
+    target = ops.measure(uf, bodies.pop(body_id))
+    _cylinder_geometry(target, values, origin, direction)
+    other = ops.snapshot(part, uf, bodies)
+    names = {k: e.Name for k, e in mapped.items()}
+    identity = [os.getpid(), str(part.Tag), key, body_id, origin, direction, other,
+                {k: (str(e.Tag), e.Name, str(e.Units.Name)) for k, e in mapped.items()}]
+    formulas = sorted((s, e.Name, e.RightHandSide) for s, e in by_tag.items())
+    # Repeated NX 1872 UF mass queries can differ by ~1e-13.
+    # Use the native rounded geometry stamp instead of raw floating values.
+    geometry = ops.snapshot(part, uf, {body_id: owned[0]}, {body_id: target})
+    digest = stamp([identity, values, formulas, geometry])
+    report = dict(feature=key, values=values, snapshot=digest, body_id=body_id, expressions=names)
+    return report, mapped, identity, target
+
+
+def dimensions(ops, nx, session, key):
+    """Read verified d/h in millimeters for an independent cylinder."""
+    return _dimension_state(ops, nx, session, key)[0]
+
+
+def update_dimensions(ops, nx, session, job, mark):
+    """Run under task_journal's reviewed undo mark. Any failed check must propagate."""
+    if (set(job) != {"op", "kind", "params", "snapshot"}
+            or job["op"] != "workshop" or job["kind"] != "dimensions"):
+        raise ValueError("invalid dimension job")
+    params = job["params"]
+    validate_dimensions(params)
+    key = params["target"]
+    before, expressions, identity, measured = _dimension_state(ops, nx, session, key)
+    if before["snapshot"] != job["snapshot"]:
+        raise ValueError("cylinder selection changed")
+    wanted = dict(before["values"], **params["values"])
+    if wanted == before["values"]:
+        raise ValueError("no cylinder dimension would change")
+    for alias, value in params["values"].items():
+        if value != before["values"][alias]:
+            expressions[alias].RightHandSide = format(value, ".6f")
+    if session.UpdateManager.DoUpdate(mark) != 0:
+        raise RuntimeError("NX cylinder update returned errors")
+    after, _, current, result = _dimension_state(ops, nx, session, key)
+    if current != identity:
+        raise RuntimeError("cylinder binding, placement or another solid changed")
+    if after["values"] != wanted or all(
+        measured[field] == result[field] for field in ("bounds_mm", "area_mm2", "volume_mm3")
+    ):
+        raise RuntimeError("cylinder update not confirmed by geometry and expression readback")
+
+
 def feature_data(part, key):
     feature = find(part.Features, tag(key))
     data = expressions(feature.GetExpressions())
@@ -427,6 +599,8 @@ def read(ops, nx, session, method):
         or part.PartUnits != nx.BasePart.Units.Millimeters
     ):
         raise ValueError("select a displayed metric part")
+    if method.startswith("nx_dimensions:"):
+        return dimensions(ops, nx, session, method.split(":", 1)[1])
     if method.startswith("nx_params:"):
         return feature_data(part, method.split(":", 1)[1])
     if method == "nx_expression_values":
@@ -521,6 +695,11 @@ def check(ops, nx, session, job):
                 raise ValueError(
                     "place the view inside a sheet with fewer than 50 views"
                 )
+    elif k == "dimensions":
+        report = dimensions(ops, nx, session, p["target"])
+        if all(report["values"][key] == value for key, value in p["values"].items()):
+            raise ValueError("no cylinder dimension changed")
+        state = report["snapshot"]
     elif k == "param":
         report = feature_data(part, p["target"])
         state = report["snapshot"]
@@ -893,6 +1072,8 @@ def apply(ops, nx, session, job, mark):
             b.PitchLaw.Value.RightHandSide = ops.length(p["pitch"])
             if b.CommitFeature() is None:
                 raise RuntimeError("helix was not created")
+    elif k == "dimensions":
+        update_dimensions(ops, nx, session, job, mark)
     elif k == "param":
         items = {e.Name: e for e in find(part.Features, p["target"]).GetExpressions()}
         for name, val in p["values"].items():

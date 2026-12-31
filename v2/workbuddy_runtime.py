@@ -77,6 +77,8 @@ class Runtime(serve.BoundMenu):
         self.multi = frozenset()
         self.edge_sets = {}
         self.face_refs = {}
+        self.feature_refs = {}
+        self.dimension_state = {}
         self.plane_refs = {}
         self.edit_validators = {}
         self.attribute_snapshot = None
@@ -101,6 +103,8 @@ class Runtime(serve.BoundMenu):
         self.numeric_refs.clear()
         self.edge_sets.clear()
         self.face_refs.clear()
+        self.feature_refs.clear()
+        self.dimension_state.clear()
         self.plane_refs.clear()
         self.attribute_snapshot = None
         self.selection = None
@@ -186,6 +190,8 @@ class Runtime(serve.BoundMenu):
         if self.live and LIST in blocked:
             for name in self.needs_body | {CHECK}:
                 blocked.setdefault(name, "requires nx_list_bodies")
+        if "nx_list_features" in blocked and "nx_params" in self.names:
+            blocked.setdefault("nx_params", "requires nx_list_features")
         if "nx_list_edges" in blocked:
             for name in self.edit_names.intersection({"nx_edge_blend", "nx_chamfer"}):
                 blocked.setdefault(name, "requires nx_list_edges")
@@ -193,6 +199,7 @@ class Runtime(serve.BoundMenu):
                             ("nx_list_faces", "nx_move_face"),
                             ("nx_list_faces", "nx_delete_face"),
                             ("nx_list_planes", "nx_trim"),
+                            ("nx_params", "nx_set_param"),
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:
                 blocked.setdefault(write, "requires " + read)
@@ -219,6 +226,9 @@ class Runtime(serve.BoundMenu):
             for field in ("label", "filename"):
                 if field in args and type(args[field]) is not str:
                     raise ValueError("expected a simple part name")
+        if name == "nx_params":
+            import workbuddy_parameters
+            workbuddy_parameters.validate_inputs(name, args)
         if name in self.multi:
             import workbuddy_multi
             workbuddy_multi.validate_inputs(name, args)
@@ -439,7 +449,9 @@ def register_edit(app):
         app.model[tool.name] = service
     app.names |= app.edit_names
     app.inspect_names |= app.edit_names
-    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute", "nx_datum_plane"}
+    app.names |= {"nx_params"}
+    app.inspect_names |= {"nx_params"}
+    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute", "nx_datum_plane", "nx_set_param"}
 
 
 def register_live(app):

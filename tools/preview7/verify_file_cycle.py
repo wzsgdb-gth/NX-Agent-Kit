@@ -29,6 +29,7 @@ from unittest.mock import patch
 
 import NXOpen
 import NXOpen.Features
+import NXOpen.GeometricUtilities
 import NXOpen.UF
 
 folder = Path(__file__).resolve().parent

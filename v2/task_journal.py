@@ -832,6 +832,7 @@ def execute(nx, session, approve, data, preview=None):
 def main(preview=None):
     import NXOpen
     import NXOpen.Features
+    import NXOpen.GeometricUtilities
     import NXOpen.UF
 
     session = NXOpen.Session.GetSession()
@@ -880,6 +881,8 @@ def main(preview=None):
                 if key != "profiles"
             ]
             details += [str(row) for row in job["params"].get("profiles", [])]
+            if job["kind"] == "dimensions":
+                details.insert(0, "Update cylinder dimensions in mm: d = diameter, h = height.")
             if job["kind"] in ("import_step", "export_step"):
                 details.append(
                     str(load_component(workshop=True).step_path(job["params"]["path"]))

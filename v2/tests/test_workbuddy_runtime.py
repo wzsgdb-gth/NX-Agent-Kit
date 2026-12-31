@@ -315,6 +315,12 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.z = 2
 
         def current(path, method, expected, *, pinned):
+            if method == "nx_list_features":
+                obj = dict(id="132", kind="feature", name="Stock", feature_type="CYLINDER", part_id="43")
+                return dict(result=dict(status="success", objects=[obj], message=""))
+            if method == "nx_dimensions:132":
+                return dict(result=dict(feature="132", values=dict(d=10.0,h=10.0),
+                                        snapshot=self.stamp, body_id="77", expressions=dict(d="p3",h="p4")))
             if method == "nx_list_planes":
                 plane = dict(tag="51", normal=[0,0,1], origin=[0,0,self.z])
                 return dict(result=dict(planes=[plane], partial=False))
@@ -331,6 +337,59 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.transport.side_effect = current
         await app.list_tools()
         return app
+
+    async def test_parameter_menu_dependencies(self):
+        for selection, visible in [
+            (["nx_params", "nx_set_param"], set()),
+            (["nx_list_features", "nx_set_param"], {"nx_list_features"}),
+            (["nx_list_features", "nx_params"], {"nx_list_features", "nx_params"}),
+        ]:
+            app = await self.display_app(selection)
+            self.assertEqual({t.name for t in await app.list_tools()}, visible)
+        basic = self.live_app(inspect=True)
+        self.assertFalse({"nx_params", "nx_set_param"} & {t.name for t in await basic.list_tools()})
+
+    async def test_dimension_edits_use_fresh_feature_and_verified_work(self):
+        import task_journal as tasks
+
+        app = await self.display_app(["nx_list_features", "nx_params", "nx_set_param"])
+        async def listing():
+            row, = (await self.call(app, "nx_list_features"))["objects"]
+            self.assertEqual(row["feature_type"], "CYLINDER")
+            self.assertNotEqual(row["id"], "132")
+            return row["id"]
+        async def update(key):
+            return await self.call(app, "nx_set_param", feature=key, values={"d":12})
+        old = await listing()
+        with self.assertRaises(Exception):
+            await update(old)
+        values = await self.call(app, "nx_params", feature=old)
+        self.assertEqual(values["values"], {"d":10,"h":10})
+        self.assertEqual(values["feature"], old)
+        current = await listing()
+        for bad in (old, "132", current):
+            with self.assertRaises(Exception):
+                await update(bad)
+        await self.call(app, "nx_params", feature=current)
+        self.stamp = "d"*64
+        with self.assertRaises(Exception):
+            await update(current)
+        self.assertFalse(tasks.ticket().exists())
+        await self.call(app, "nx_params", feature=current)
+        self.pid = 88
+        with self.assertRaisesRegex(Exception, "bound work part"):
+            await update(current)
+        self.pid = 77
+        current = await listing()
+        await self.call(app, "nx_params", feature=current)
+        self.assertFalse(tasks.ticket().exists())
+        await update(current)
+        ticket = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(ticket["bound_work"]["id"], [77,"43"])
+        self.assertEqual(ticket["job"], dict(op="workshop", kind="dimensions",
+                         params=dict(target="132", values=dict(d=12)), snapshot="d"*64))
+        self.assertFalse(app.feature_refs)
+        self.assertFalse(app.dimension_state)
 
     async def test_trim_plane_selection_expires_and_revalidates(self):
         import task_journal as tasks

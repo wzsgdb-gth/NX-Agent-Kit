@@ -5,10 +5,11 @@ import secrets
 from solid_ops import tag, vector, axis
 import workbuddy_display
 import workbuddy_attribute
+import workbuddy_parameters
 import workbuddy_datum
 import workbuddy_direct
 
-ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct)
+ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct, workbuddy_parameters)
 
 
 def planes(app):
@@ -145,5 +146,6 @@ def register(app, service, select):
 
     workbuddy_direct.register(service, app.root, faces, bodies)
     workbuddy_datum.register(service, app.root, work, trim)
+    workbuddy_parameters.register(app, service, app.root, work)
     workbuddy_display.register(service, app.root, resolve, faces, work)
     workbuddy_attribute.register(service, app.root, attributes)
