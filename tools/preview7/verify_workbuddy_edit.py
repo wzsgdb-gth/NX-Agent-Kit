@@ -96,19 +96,20 @@ DYNAMIC = {"nx_list_bodies", "nx_release", "nx_hole", "nx_list_edges",
            "nx_expressions", "nx_measure_distance", "nx_select_topology"}
 
 
-def configure(args, calls, extra):
+def configure(args, calls, extra, *, tool="nx_hole"):
     require(calls[1] == ("nx_box", dict(l=20, w=12, h=5, center=True, origin=[10, 6, 2.5])),
             "expected a centered box")
     args.extend(["--live", "--inspect", "--edit", "--queries"])
-    calls.insert(2, ("nx_hole", {}))
-    extra.update(DYNAMIC | {"nx_status"})
+    calls.insert(2, (tool, {}))
+    extra.update((DYNAMIC - {"nx_hole"}) | {tool, "nx_status"})
 
 
 def initial(tools):
-    return sorted(set(tools) - DYNAMIC)
+    return sorted(set(tools) - DYNAMIC - {"nx_legacy_hole"})
 
 
-async def stage(client, folder, proc, *, blind=False):
+async def stage(client, folder, proc, *, blind=False, tool="nx_hole"):
+    dynamic = (DYNAMIC - {"nx_hole"}) | {tool}
     from core_migration import read_catalog
     from migration_schema import compare
 
@@ -124,9 +125,9 @@ async def stage(client, folder, proc, *, blind=False):
     async with asyncio.timeout(20):
         menu = await client.list_tools()
         schemas = {tool.name: tool.inputSchema for tool in menu.tools}
-        require(not menu.nextCursor and DYNAMIC <= schemas.keys(), "missing live edit menu")
+        require(not menu.nextCursor and dynamic <= schemas.keys(), "missing live edit menu")
         catalog, _ = read_catalog(HERE.parents[1] / "docs/tools.json")
-        require(compare(catalog["nx_hole"], schemas["nx_hole"])["equal"], "hole input mismatch")
+        require(compare(catalog[tool], schemas[tool])["equal"], "hole input mismatch")
         status = await call(client, "nx_status")
         require(status["connected"] is True and status["work_part"] is True, "no test part")
         listing = await call(client, "nx_list_bodies")
@@ -152,8 +153,13 @@ async def stage(client, folder, proc, *, blind=False):
         (folder / "query-report.json").write_text(json.dumps(dict(
             distance_mm=measured["distance_mm"], top_edges=selected["count"],
             numeric_expressions=len(numeric), evaluated=True)))
-        response = await client.call_tool("nx_hole", dict(
-            body_id=body["id"], center=dict(x=10, y=6), diameter=4, depth=2 if blind else 5))
+        if tool == "nx_legacy_hole":
+            args = dict(target=key, origin=[10, 6, 0], d=4, type="blind" if blind else "through")
+            if blind:
+                args["depth"] = 2
+        else:
+            args = dict(body_id=key, center=dict(x=10, y=6), diameter=4, depth=2 if blind else 5)
+        response = await client.call_tool(tool, args)
         require(not response.isError and response.structuredContent["state"] == "pending_manual_review"
                 and response.structuredContent["model_modified"] is False and pending.is_file()
                 and state.exists(), "edit was not staged during live inspection")
@@ -164,7 +170,7 @@ async def stage(client, folder, proc, *, blind=False):
             require(proc.poll() is None, "NX stopped before release")
             await asyncio.sleep(0.02)
         offline = await client.list_tools()
-        require(not offline.nextCursor and not DYNAMIC.intersection(t.name for t in offline.tools),
+        require(not offline.nextCursor and not dynamic.intersection(t.name for t in offline.tools),
                 "edit still available after release")
     # The caller validates the pending receipt, renames and hashes the private
     # ticket, then signals the waiting Journal. No write can run before release.
@@ -177,9 +183,10 @@ def readback(capture, v2, root, source, digest, *, blind=False):
     return report
 
 
-def run(package, root, blind=False):
-    hooks = SimpleNamespace(configure=configure, initial=initial,
-                            journal=partial(journal, blind=blind), stage=partial(stage, blind=blind))
+def run(package, root, blind=False, legacy=False):
+    tool = "nx_legacy_hole" if legacy else "nx_hole"
+    hooks = SimpleNamespace(tool=tool, configure=partial(configure, tool=tool), initial=initial,
+                            journal=partial(journal, blind=blind), stage=partial(stage, blind=blind, tool=tool))
     result = cycle.run(package, root, session=True, integrated=True, edit=hooks,
                        step_check=partial(readback, blind=blind))
     require(result["verified_session_receipts"] == result["mcp_status_pairs"] == 10,
@@ -195,4 +202,5 @@ if __name__ == "__main__":
     for name in ("package", "root"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--blind", action="store_true", help="check a 2 mm deep hole from the lower face")
+    parser.add_argument("--legacy", action="store_true")
     print(json.dumps(run(**vars(parser.parse_args())), allow_nan=False))

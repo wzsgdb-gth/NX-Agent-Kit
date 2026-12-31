@@ -205,10 +205,13 @@ class Runtime(serve.BoundMenu):
                             ("nx_params", "nx_set_param"),
                             ("nx_list_faces", "nx_shell"),
                             ("nx_edges", "nx_fillet"),
+                            ("nx_edges", "nx_legacy_chamfer"),
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:
                 blocked.setdefault(write, "requires " + read)
         if self.v1_results:
+            if "nx_mirror_body" in self.edit_names:
+                blocked["nx_mirror_body"] = "numeric body tags are unavailable with --v1-results"
             for name in self.multi & {"nx_min_distance", "nx_interference"}:
                 blocked[name] = "numeric body tags are unavailable with --v1-results"
         if OBSERVE in blocked:
@@ -244,6 +247,10 @@ class Runtime(serve.BoundMenu):
         if name in self.multi:
             import workbuddy_multi
             workbuddy_multi.validate_inputs(name, args)
+        if name == "nx_pattern_plan":
+            # Planning never claims a modeling session or stages a ticket.
+            self.edit_validators[name](name, args)
+            return await self.model[name].call_tool(name, args)
         if name in self.model:
             async with self.write_lock:
                 return await self.call_model(name, args)
@@ -498,9 +505,15 @@ def register_edit(app):
     adapter.register(service, app.root, resolve)
     import workbuddy_copy
     workbuddy_copy.register(service, app.root, resolve)
+    import workbuddy_mirror66
+    import workbuddy_hole66
+    import workbuddy_pattern66
+    for module in (workbuddy_mirror66, workbuddy_hole66, workbuddy_pattern66):
+        module.register(service, app.root, app)
     import workbuddy_selection as selection
     selection.register(app, service, resolve_selection)
-    for module in (adapter, workbuddy_copy, *selection.ADAPTERS):
+    for module in (adapter, workbuddy_copy, workbuddy_mirror66, workbuddy_hole66,
+                   workbuddy_pattern66, *selection.ADAPTERS):
         for name in module.NAMES:
             if name in app.edit_validators:
                 raise ValueError("duplicate edit validator")
@@ -515,7 +528,7 @@ def register_edit(app):
     app.inspect_names |= app.edit_names
     app.names |= {"nx_params"}
     app.inspect_names |= {"nx_params"}
-    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute", "nx_datum_plane", "nx_set_param"}
+    app.needs_body |= app.edit_names - workbuddy_pattern66.NAMES - {"nx_view", "nx_set_attribute", "nx_datum_plane", "nx_set_param"}
 
 
 def register_live(app):

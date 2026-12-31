@@ -147,8 +147,8 @@ def register(app):
     @app.tool()
     def nx_edges(body: StrictStr | None = None, limit: StrictInt = 60) -> dict[str, object]:
         """Rank measured edges by length in mm. Latest listed solids only, 80 per body, limit 1..80."""
-        issue_refs = ("nx_fillet" in getattr(app, "edit_names", ())
-                      and (app.selected is None or "nx_fillet" in app.selected))
+        consumers = {"nx_fillet", "nx_legacy_chamfer"}.intersection(getattr(app, "edit_names", ()))
+        issue_refs = bool(consumers and (app.selected is None or consumers.intersection(app.selected)))
         if issue_refs:
             app.fillet_refs.clear()
             if not app.selection:

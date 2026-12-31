@@ -10,18 +10,20 @@ from workshop import DIGEST
 
 
 FILLET = "nx_fillet"
-NAMES = frozenset((FILLET,))
+CHAMFER = "nx_legacy_chamfer"
+NAMES = frozenset((FILLET, CHAMFER))
 
 
 def validate_inputs(name, args):
-    if name != FILLET or type(args) is not dict or set(args) != {"edges", "r"}:
-        raise ValueError("expected edges and r only")
+    key = "r" if name == FILLET else "offset"
+    if name not in NAMES or type(args) is not dict or set(args) != {"edges", key}:
+        raise ValueError("expected explicit edges and a single size")
     edges = args["edges"]
     if (type(edges) is not list or not 1 <= len(edges) <= 32
             or any(type(ref) is not str or not ref.strip() for ref in edges)
             or len(set(edges)) != len(edges)):
         raise ValueError("select 1..32 distinct edge references from the latest nx_edges")
-    scalar(args["r"], 0.01)
+    scalar(args[key], 0.01)
 
 
 def remember_edges(app, rows):
@@ -67,12 +69,20 @@ def _match(fresh, target, stamp, selected):
 def register(app, service, root, select):
     """select is the same live and file-bound context manager used by WorkBuddy edits."""
     native = serve.create("edit", root, None)
-    blend = native._tool_manager.get_tool("nx_edge_blend").fn
+    operations = {FILLET: "nx_edge_blend", CHAMFER: "nx_chamfer"}
 
     @service.tool()
     def nx_fillet(edges: list[StrictStr], r: StrictFloat) -> dict[str, object]:
         """Stage a constant radius in mm on 1..32 latest nx_edges tags of one solid. Manual review."""
-        validate_inputs(FILLET, dict(edges=edges, r=r))
+        return finish(FILLET, edges, r)
+
+    @service.tool()
+    def nx_legacy_chamfer(edges: list[StrictStr], offset: StrictFloat) -> dict[str, object]:
+        """Review an equal-distance chamfer in mm on 1..32 current nx_edges tags of one solid."""
+        return finish(CHAMFER, edges, offset)
+
+    def finish(name, edges, size):
+        validate_inputs(name, {"edges": edges, "r" if name == FILLET else "offset": size})
         if any(ref not in app.fillet_refs for ref in edges):
             raise ValueError("use tag strings from the latest nx_edges, not native tags or indices")
         selected = [app.fillet_refs[ref] for ref in edges]
@@ -90,4 +100,4 @@ def register(app, service, root, select):
                 raise ValueError("edges changed; refresh nx_list_bodies and nx_edges")
             # V2 solid_ops.finish uses the body's native zero-based edge order,
             # not the length-ranked order shown to the caller.
-            return blend(target, r, [row[2] for row in selected], snapshot=stamp)
+            return native._tool_manager.get_tool(operations[name]).fn(target, size, [row[2] for row in selected], snapshot=stamp)

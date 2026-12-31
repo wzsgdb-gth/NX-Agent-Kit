@@ -92,7 +92,7 @@ COPY = r"""
 """
 
 
-def journal(template):
+def journal(template, *, mirror=False):
     ready = '    (folder / (label + ".ready")).touch(exist_ok=False)'
     listen = replace_once(LISTEN, '== "hole"', '== "linear"')
     text = replace_once(template, ready, ready + listen)
@@ -103,10 +103,15 @@ def journal(template):
     text = replace_once(text, "params=dict(origin=[0,0,0],l=20,w=12,h=5)",
                         "params=dict(origin=[0,0,0],l=10,w=12,h=5)")
     text = replace_once(text, "    initial = measured()", COPY + "    initial = measured()")
+    if mirror:
+        text = replace_once(text, '== "linear"', '== "mirror"')
+        text = replace_once(text, 'kind="linear"', 'kind="mirror"')
+        text = replace_once(text, 'axis="X", count=2, spacing=12, reverse=False', 'plane="YZ", shift=11')
+        text = replace_once(text, 'steps.append("linear")', 'steps.append("mirror")')
     return replace_once(text, "return dict(operations=steps,", "return dict(original=original, operations=steps,")
 
 
-def configure(args, calls, extra):
+def configure(args, calls, extra, *, tool=tool, dynamic=dynamic):
     require(calls[1] == ("nx_box", dict(l=20, w=12, h=5, center=True, origin=[10, 6, 2.5])),
             "unexpected cycle fixture")
     args.extend(["--live", "--inspect", "--edit"])
@@ -115,11 +120,11 @@ def configure(args, calls, extra):
     extra.update(dynamic | {"nx_status"})
 
 
-def initial(tools):
+def initial(tools, *, dynamic=dynamic):
     return sorted(set(tools) - dynamic)
 
 
-async def stage(client, folder, proc):
+async def stage(client, folder, proc, *, tool=tool, dynamic=dynamic):
     home = folder / ".nxak-v2"
     state = home / "live-default.json"
     async with asyncio.timeout(10):
@@ -141,8 +146,16 @@ async def stage(client, folder, proc):
         require(abs(source["volume_mm3"] - 600) < 0.001 and all(
             abs(a-b) < 0.001 for a,b in zip(source["bbox_mm"], [0, 0, 0, 10, 12, 5], strict=True)),
             "wrong source block")
-        response = await client.call_tool(tool, dict(body_id=body["id"], direction="X",
-                                                     count=2, spacing=12, reverse=False))
+        if tool == "nx_mirror_body":
+            args = dict(body_tag=body["tag"], plane_origin=[11, 0, 0], plane_normal=[-1, 0, 0])
+        else:
+            plan = await call(client, "nx_pattern_plan", count=2, type="linear", step=[12, 0, 0],
+                              shape=dict(kind="box", l=10, w=12, h=5))
+            require(plan["state"] == "plan_only" and not plan["submitted"]
+                    and plan["copy"]["tool"] == tool and plan["origins_mm"] == [[0,0,0],[12,0,0]]
+                    and not (home / "pending-task.json").exists(), "invalid copy plan")
+            args = dict(body_id=body["id"], **plan["copy"]["arguments"])
+        response = await client.call_tool(tool, args)
         require(not response.isError and response.structuredContent["state"] == "pending_manual_review"
                 and response.structuredContent["model_modified"] is False
                 and (home / "pending-task.json").is_file() and state.exists(), "copy not staged")
@@ -188,14 +201,23 @@ def readback(capture, v2, root, source, digest):
         return step.readback(capture, v2, root, source, digest, reference=False)
 
 
-def run(package, root):
-    result = cycle.run(package, root, session=True, integrated=True, edit=sys.modules[__name__],
+def run(package, root, mirror=False):
+    from functools import partial
+    from types import SimpleNamespace
+    name = "nx_mirror_body" if mirror else tool
+    menu = (dynamic - {tool}) | {name} if mirror else dynamic | {"nx_pattern_plan"}
+    hooks = SimpleNamespace(tool=name, step_records=step_records, kind="mirror" if mirror else kind,
+                            configure=partial(configure, tool=name, dynamic=menu),
+                            initial=partial(initial, dynamic=menu),
+                            journal=partial(journal, mirror=mirror),
+                            stage=partial(stage, tool=name, dynamic=menu))
+    result = cycle.run(package, root, session=True, integrated=True, edit=hooks,
                        step_check=readback)
     require(result["verified_session_receipts"] == result["mcp_status_pairs"] == 10
             and result["step_solid_records"] == step_records, "missing receipts or STEP solids")
     check(result["before_save"])
     check(result["after_reopen"])
-    return dict(result, live_bound_linear=True, released_before_execution=True,
+    return dict(result, live_bound_linear=not mirror, live_bound_mirror=mirror, released_before_execution=True,
                 foreground_verified=False, cutover_allowed=False)
 
 
@@ -203,4 +225,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--mirror", action="store_true")
     print(json.dumps(run(**vars(parser.parse_args())), allow_nan=False))

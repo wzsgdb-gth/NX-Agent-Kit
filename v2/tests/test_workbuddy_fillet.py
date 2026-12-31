@@ -88,6 +88,20 @@ class FilletTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["job"], dict(op="solid", kind="blend", snapshot=self.stamp,
                                            params=dict(target="11", indices=[2, 0], size=1.25)))
 
+    async def test_legacy_chamfer_checks_current_edges_and_size(self):
+        first, other, last = self.refs
+        for edges, size in (([first, other], 1), ([first, first], 1), (["73"], 1), ([first], 0)):
+            with self.assertRaises((ValueError, ToolError)):
+                await self.service.call_tool("nx_legacy_chamfer", dict(edges=edges, offset=size))
+            self.assertFalse(self.ticket.exists())
+        _, receipt = await self.service.call_tool("nx_legacy_chamfer", dict(edges=[first, last], offset=1))
+        self.assertEqual(receipt["state"], "pending_manual_review")
+        self.assertFalse(receipt["model_modified"])
+        data = json.loads(self.ticket.read_bytes())
+        self.assertEqual(data["bound_work"], self.work)
+        self.assertEqual(data["job"], dict(op="solid", kind="chamfer", snapshot=self.stamp,
+                                           params=dict(target="11", indices=[2, 0], size=1)))
+
     async def test_only_latest_visible_edges(self):
         new, = fillet.remember_edges(self.app, self.ranked[:1])
         self.assertEqual(set(self.app.fillet_refs), {new["tag"]})

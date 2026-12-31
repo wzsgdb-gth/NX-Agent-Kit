@@ -23,7 +23,11 @@ class Replacement(unittest.TestCase):
         self.assertEqual(len(data["offline_api_matches"]), 7)
         self.assertEqual(len(data["offline_runtime_matches"]), 7)
         self.assertEqual(data["runtime_catalog"], 126)
-        self.assertGreaterEqual(data["matching_inputs"], 96)
+        self.assertGreaterEqual(data["matching_inputs"], 99)
+        for name in ("nx_legacy_chamfer", "nx_legacy_hole", "nx_mirror_body"):
+            self.assertIn("workbuddy_runtime", data["tools"][name]["matching_inputs"])
+            self.assertTrue(data["tools"][name]["semantic_review"])
+        self.assertIn("nx_pattern", data["unmatched_inputs"])
         self.assertFalse(data["behavior_verified"] or data["cutover_allowed"])
         self.assertEqual(data["tools"]["nx_box"]["semantic_review"], "create_only_no_target")
         self.assertEqual(data["tools"]["nx_exec"]["scope"], "disabled_by_default")

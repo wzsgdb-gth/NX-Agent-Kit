@@ -609,6 +609,12 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(any(m.startswith("query:") for m in self.methods))
 
     async def test_fillet_requires_latest_visible_edge(self):
+        await self._check_edge_finish(False)
+
+    async def test_chamfer_without_fillet_requires_latest_visible_edge(self):
+        await self._check_edge_finish(True)
+
+    async def _check_edge_finish(self, chamfer):
         import task_journal as tasks
 
         with self.assertRaises(ValueError):
@@ -641,7 +647,12 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         async def choose(ref):
             return (await self.call(app, "nx_edges", body=ref))["edges"][0]["tag"]
 
+        if chamfer:
+            app.selected = app.names - {"nx_fillet"}
+
         async def fillet(key):
+            if chamfer:
+                return await self.call(app, "nx_legacy_chamfer", edges=[key], offset=1)
             return await self.call(app, "nx_fillet", edges=[key], r=1)
 
         ref = await select()
@@ -666,7 +677,7 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         result = await fillet(await choose(await select()))
         self.assertEqual(result["state"], "pending_manual_review")
         data = json.loads(tasks.ticket().read_bytes())
-        self.assertEqual(data["job"]["kind"], "blend")
+        self.assertEqual(data["job"]["kind"], "chamfer" if chamfer else "blend")
         self.assertEqual(data["job"]["params"], dict(target="77", indices=[0], size=1))
         self.assertFalse(app.fillet_refs)
 
