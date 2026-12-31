@@ -9,6 +9,7 @@ import sys
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
+import dc_mcp
 import api_diagnostics
 import doctor
 import nx_process
@@ -36,34 +37,123 @@ def installed(path):
     )
 
 
+_PRODUCT = re.compile(r"(?:NX|Designcenter)[ _-]*(\d+(?:\.\d+)*)", re.IGNORECASE)
+
+
+def _windows_roots(reg):
+    """Read only product install locations, in both Windows registry views."""
+    for hive in (reg.HKEY_LOCAL_MACHINE, reg.HKEY_CURRENT_USER):
+        for view in (reg.KEY_WOW64_64KEY, reg.KEY_WOW64_32KEY):
+            access = reg.KEY_READ | view
+            try:
+                with reg.OpenKey(hive, r"SOFTWARE\Siemens", 0, access) as vendor:
+                    for i in range(reg.QueryInfoKey(vendor)[0]):
+                        try:
+                            name = reg.EnumKey(vendor, i)
+                            if not _PRODUCT.fullmatch(name):
+                                continue
+                            with reg.OpenKey(vendor, name, 0, access) as product:
+                                for field in ("UGII_BASE_DIR", "INSTALLDIR"):
+                                    try:
+                                        value, kind = reg.QueryValueEx(product, field)
+                                        if not isinstance(value, str):
+                                            continue
+                                        if kind == reg.REG_EXPAND_SZ:
+                                            value = reg.ExpandEnvironmentStrings(value)
+                                        elif kind != reg.REG_SZ:
+                                            continue
+                                        yield value
+                                    except (OSError, ValueError):
+                                        continue
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+
+def _registry_roots():
+    if os.name == "nt":
+        import winreg
+        yield from _windows_roots(winreg)
+
+
+def _local_path(value):
+    if not value:
+        return None
+    path = Path(os.fspath(value).strip().strip('"'))
+    if (not path.is_absolute() or str(path).startswith(("//", "\\"))
+            or ".." in path.parts or "\0" in str(path)):
+        return None
+    if os.name == "nt":
+        import ctypes
+        if (":" in str(path)[len(path.drive):]
+                or ctypes.windll.kernel32.GetDriveTypeW(path.anchor) not in (2, 3, 5, 6)):
+            return None
+    return path
+
+
+def _automatic_candidates(env, registry):
+    for value in (env.get("UGII_BASE_DIR"), env.get("UGII_ROOT_DIR"), *registry):
+        path = _local_path(value)
+        if path:
+            yield path.parent if path.name.upper() in ("NXBIN", "UGII") else path
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
+        base = _local_path(env.get(var))
+        if base:
+            try:
+                for path in (base / "Siemens").iterdir():
+                    if path.name.upper().startswith("NX") or _PRODUCT.fullmatch(path.name):
+                        yield path
+            except OSError:
+                continue
+
+
 def discover(root=None, env=None):
-    env = os.environ if env is None else env
-    candidates = []
-    if root:
-        candidates.append(Path(root))
+    """Explicit roots never fall back. Injecting an environment isolates host registry state."""
+    if root is not None:
+        candidates = [Path(root)] if root else []
+    elif env is not None:
+        candidates = _automatic_candidates(env, ())
     else:
-        for name in ("UGII_BASE_DIR", "UGII_ROOT_DIR"):
-            if env.get(name):
-                path = Path(env[name].strip('"'))
-                candidates.extend([path, path.parent])
-        for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"):
-            if env.get(var):
-                parent = Path(env[var]) / "Siemens"
-                if parent.is_dir():
-                    candidates.extend(parent.glob("NX*"))
-    return sorted({path.resolve() for path in candidates if installed(path)})
+        candidates = _automatic_candidates(os.environ, _registry_roots())
+    choices = set()
+    for path in candidates:
+        try:
+            if installed(path):
+                choices.add(path.resolve())
+        except (OSError, RuntimeError, ValueError):
+            continue
+    return sorted(choices)
 
 
 def describe(root):
     docs = {p.suffix.lower() for p in documents(root)}
-    hint = re.fullmatch(r"NX[ _-]?(\d+(?:[.]\d+)*)", root.name, re.IGNORECASE)
+    hint = _PRODUCT.fullmatch(root.name)
+    official, = dc_mcp.scan([root])
     return {
         "installation_id": identifier(root),
         "directory_version_hint": hint.group(1) if hint else None,
+        "build": official.get("build"),
+        "official_mcp": {k: v for k, v in official.items() if k not in ("installation_id", "build")},
         "runner": nx_process.runner_available(root),
         "xml": ".xml" in docs,
         "hxx": ".hxx" in docs,
     }
+
+
+def select_build(version):
+    """Use local executable version resources only. Never pick the first of several installs."""
+    if not isinstance(version, str) or not re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,6}){0,3}", version):
+        raise ValueError("expected a numeric NX release or build")
+    matches = []
+    for root in discover():
+        row, = dc_mcp.scan([root])
+        build = row.get("build")
+        if build and (build == version or build.startswith(version + ".")):
+            matches.append(root)
+    if len(matches) != 1:
+        raise ValueError("expected one matching binary build, use --root to disambiguate")
+    return matches[0]
 
 
 def report(root=None, live=False, diagnose_role=None, compare_root=None):
@@ -172,7 +262,9 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--root", type=Path)
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--root", type=Path)
+    selection.add_argument("--version", help="select a unique local executable build, e.g. 2612 or 2612.1700")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--write", type=Path)
     parser.add_argument(
@@ -241,6 +333,7 @@ def main():
             or any(
                 (
                     args.root,
+                    args.version,
                     args.live,
                     args.write,
                     args.check,
@@ -268,6 +361,8 @@ def main():
     result = {}
     failed = False
     try:
+        if args.version is not None:
+            args.root = select_build(args.version)
         result = report(
             args.root,
             args.live or bool(args.enable),

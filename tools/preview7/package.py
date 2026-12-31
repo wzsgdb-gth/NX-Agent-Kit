@@ -39,7 +39,6 @@ for case in ("serial", "stop", "profile"):
     path = "v2/examples/" + case + "-parts.json"
     files[path] = root / path
 files["tools/preview2/runner_path.py"] = here.parent / "preview2/runner_path.py"
-files["journal_env.py"] = root / "src/journal_env.py"
 files.update({name: here.parent / "preview2" / name
               for name in ("runner_path.py", "measure_background.py", "measure_journal.py")})
 files.update({name: root / name for name in ["v2/planning.py", "LICENSE", "THIRD_PARTY_NOTICES.md"]})

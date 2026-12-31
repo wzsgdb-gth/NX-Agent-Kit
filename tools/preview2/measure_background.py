@@ -9,12 +9,23 @@ from pathlib import Path
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 
 if __package__:
     from . import runner_path
 else:
     import runner_path
+
+
+# Both the source tree and the flattened standalone preview ship the same helper.
+_here = Path(__file__).resolve().parent
+_library = _here / "v2" if (_here / "v2").is_dir() else _here.parents[1] / "v2"
+sys.path[:0] = [str(_library), str(_here)]
+try:
+    import nx_process
+finally:
+    del sys.path[:2]
 
 
 # Each nested phase inherits the approved executable without changing the
@@ -140,10 +151,14 @@ foreach ($n in 'None','All','LastSet','LastFilter','SpecifyFilter') {
     [int][Enum]::Parse($t,$n)
 }
 """
-    response = subprocess.run([str(tool), "-NoProfile", "-NonInteractive", "-Command", code],
-                              env=dict(os.environ, NXAK_ENUM_DLL=str(found[0])),
-                              stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
-                              creationflags=subprocess.CREATE_NO_WINDOW)
+    with tempfile.TemporaryDirectory(prefix="nxak-enum-") as tmp:
+        folder = Path(tmp).resolve()
+        env = nx_process.environment(root, folder)
+        env["NXAK_ENUM_DLL"] = str(found[0])
+        response = subprocess.run(
+            [str(tool), "-NoProfile", "-NonInteractive", "-Command", code],
+            env=env, cwd=folder, stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+            creationflags=subprocess.CREATE_NO_WINDOW)
     values = response.stdout.split()
     if response.returncode or len(values) != 5 or not all(v.isdigit() for v in values):
         return ""
@@ -168,9 +183,9 @@ def _measure(root, source, *, mode):
         script = Path(__file__).resolve().with_name(journal.name)
         _regular(script)
         journal.write_bytes(script.read_bytes())
-        env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
-                   NXAK_MEASURE_MODE=mode,
-                   NXAK_MEASURE_DIGEST=original[-1], NXAK_LOAD_ENUM=load_enum(root))
+        env = nx_process.environment(root, folder)
+        env.update(NXAK_MEASURE_MODE=mode, NXAK_MEASURE_DIGEST=original[-1],
+                   NXAK_LOAD_ENUM=load_enum(root))
         if _runner_stamp(root) != pinned:
             raise ValueError("runner changed before inspection")
         subprocess.run([str(exe), str(journal)], cwd=folder, env=env, check=True, timeout=120,

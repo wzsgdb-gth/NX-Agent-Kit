@@ -15,6 +15,7 @@ sys.path[:0] = [str(HERE), str(HERE.parent / "tools/preview2")]
 import binding_repair as repair
 import compat_inventory
 import runner_path
+import nx_process
 
 
 
@@ -55,8 +56,7 @@ def collect(root):
         folder = Path(tmp).resolve()
         for name in ("signature_journal.py", "binding_repair.py"):
             shutil.copyfile(HERE / name, folder / name)
-        env = dict(os.environ, UGII_BASE_DIR=str(root),
-                   UGII_ROOT_DIR=str(root / "UGII") + os.sep)
+        env = nx_process.environment(root, folder)
         subprocess.run([str(exe), str(folder / "signature_journal.py")], cwd=folder, env=env,
                        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        check=True, timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))

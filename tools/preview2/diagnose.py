@@ -1,7 +1,6 @@
 """Read-only diagnosis of independent foreground and background NX capabilities."""
 import argparse
 import json
-import os
 import tempfile
 from pathlib import Path
 import subprocess
@@ -10,6 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bridge_probe as probe
 import runner_path
+from measure_background import nx_process
 from remedies import instructions
 
 
@@ -61,10 +61,10 @@ def background_probe(root):
         exe = runner_path.select(root)
     except ValueError:
         return {"next_action": "check_runner_path"}
-    env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep)
     try:
         with tempfile.TemporaryDirectory(prefix="nxak-check-") as tmp:
-            path = Path(tmp)
+            path = Path(tmp).resolve()
+            env = nx_process.environment(root, path)
             job = path / "session_check.py"
             job.write_text(
                 "import NXOpen, os, sys, json\n"

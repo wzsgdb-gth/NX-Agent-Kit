@@ -2,13 +2,14 @@
 from collections import Counter
 import json
 import math
-import os
+import tempfile
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
 
 import background_shapes as shapes
+import nx_process
 from p9.fingerprint import geometry_fingerprint
 from p9.bore import classify_bores
 from p9.intent import resolve_selection
@@ -31,21 +32,21 @@ def _read_snapshot(root, source, digest, preview=None):
             shutil.copyfileobj(src, dst)
         if bg.artifact(folder, copy.name) != digest:
             raise ValueError("Source changed before inspection")
-        env = dict(os.environ, NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest,
-                   UGII_BASE_DIR=str(exe.parent.parent),
-                   UGII_ROOT_DIR=str(exe.parent.parent / "UGII") + os.sep)
-        journal = "topology_journal.py"
-        if preview is not None:
-            journal = "chamfer_journal.py"
-            env["NXAK_CHAMFER_PREVIEW"] = json.dumps(preview, allow_nan=False)
-        try:
-            subprocess.run(
-                [str(exe), str(Path(__file__).resolve().with_name(journal))],
-                env=env, cwd=folder, check=True, timeout=120,
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            )
-        except (OSError, subprocess.SubprocessError) as exc:
-            raise RuntimeError("NX inspection did not complete") from exc
+        with tempfile.TemporaryDirectory(dir=folder) as scratch:
+            env = nx_process.environment(exe.parent.parent, Path(scratch).resolve())
+            env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
+            journal = "topology_journal.py"
+            if preview is not None:
+                journal = "chamfer_journal.py"
+                env["NXAK_CHAMFER_PREVIEW"] = json.dumps(preview, allow_nan=False)
+            try:
+                subprocess.run(
+                    [str(exe), str(Path(__file__).resolve().with_name(journal))],
+                    env=env, cwd=folder, check=True, timeout=120,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.SubprocessError) as exc:
+                raise RuntimeError("NX inspection did not complete") from exc
         if output.is_symlink() or not output.is_file() or output.stat().st_nlink != 1:
             raise ValueError("Missing inspection result")
         with output.open("rb") as stream:

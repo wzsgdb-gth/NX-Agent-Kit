@@ -134,13 +134,8 @@ def worker(root, key, expected_digest=None, expected_runner=None):
             if shapes.digest(submitted) != expected_digest:
                 raise ValueError("request changed")
         job = Path(__file__).resolve().with_name("background_journal.py")
-        env = {
-            **os.environ,
-            "NXAK_BLOCK_JOB": key,
-            "NXAK_REQUEST_DIGEST": expected_digest or "",
-            "UGII_BASE_DIR": str(exe.parent.parent),
-            "UGII_ROOT_DIR": str(exe.parent.parent / "UGII") + os.sep,
-        }
+        env = nx_process.environment(exe.parent.parent, path)
+        env.update(NXAK_BLOCK_JOB=key, NXAK_REQUEST_DIGEST=expected_digest or "")
         stage = "runner"
         if expected_runner is not None and runner_binding(exe) != expected_runner:
             raise ValueError("journal runner changed")

@@ -11,10 +11,8 @@ import tempfile
 HERE = Path(__file__).resolve().parent
 SHARED = HERE if (HERE / "measure_background.py").is_file() else HERE.parent / "preview2"
 sys.path.insert(0, str(SHARED))
-sys.path.insert(0, str(HERE if (HERE / "journal_env.py").is_file() else HERE.parents[1] / "src"))
-from journal_env import journal_environment
 import runner_path
-from measure_background import _local, _regular, _snapshot, _unique, load_enum
+from measure_background import _local, _regular, _snapshot, _unique, load_enum, nx_process
 
 if __package__:
     from .solid_values import FIELDS, _finite, select, validate
@@ -60,12 +58,12 @@ def capture(root, part, *, baseline=False, fixture=None):
         for script in scripts:
             _regular(script)
             shutil.copyfile(script, folder / script.name)
-        env = dict(journal_environment(folder), UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
-                   NXAK_LOAD_ENUM=load_enum(root), NXAK_PRT_HASH=identity[-1],
+        env = nx_process.environment(root, folder)
+        env.update(NXAK_LOAD_ENUM=load_enum(root), NXAK_PRT_HASH=identity[-1],
                    NXAK_VERIFY_SHAPE="1" if fixture is not None else "0",
                    NXAK_COMPARE_V1="1" if baseline else "0")
         if baseline:
-            env.setdefault("NXAK_V1_ROOT", str(HERE.parents[1]))
+            env["NXAK_V1_ROOT"] = os.environ.get("NXAK_V1_ROOT", str(HERE.parents[1]))
         if runner_path.select(root) != exe or _snapshot(exe) != stamp:
             raise ValueError("runner changed")
         subprocess.run([str(exe), str(folder / "read_solids.py")], cwd=folder, env=env,

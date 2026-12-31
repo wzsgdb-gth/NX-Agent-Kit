@@ -3,7 +3,6 @@ import argparse
 import hashlib
 import json
 import math
-import os
 from pathlib import Path
 import subprocess
 import sys
@@ -11,14 +10,14 @@ import sys
 HERE = Path(__file__).resolve().parent
 if __package__:
     from . import plan, prepare, hole_check, shaft_spec
-    from .measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen
+    from .measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen, nx_process
 else:
     sys.path.insert(0, str(HERE))
     import plan
     import prepare
     import hole_check
     import shaft_spec
-    from measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen
+    from measure_background import _local, _regular, _snapshot, _runner_stamp, pinned_runner, reopen, nx_process
 
 
 def exclusive(path, data):
@@ -33,8 +32,8 @@ def launch(root, output, digest):
         src = (library if name == "solid_ops.py" else HERE) / name
         _regular(src)
         exclusive(output / name, src.read_bytes())
-    env = dict(os.environ, UGII_BASE_DIR=str(root), UGII_ROOT_DIR=str(root / "UGII") + os.sep,
-               NXAK_BUILD_DIGEST=digest, PYTHONDONTWRITEBYTECODE="1")
+    env = nx_process.environment(root, output)
+    env.update(NXAK_BUILD_DIGEST=digest, PYTHONDONTWRITEBYTECODE="1")
     with (output / "runner.log").open("xb") as log:
         runner, _ = _runner_stamp(root)
         subprocess.run([str(runner), str(output / "build_journal.py")],

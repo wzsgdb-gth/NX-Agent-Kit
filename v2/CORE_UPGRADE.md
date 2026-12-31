@@ -317,3 +317,19 @@ WorkBuddy 统一入口启用 `--model`。所有文件均使用 `~/.nxak-v2/test-
 或 `nx_export_pdf(path="part01.pdf")` 输出到测试件目录。注释位置默认 (20,20) mm。
 PDF 仅导出当前图纸，若提供 sheet_name 必须与当前名称相同，禁止覆盖文件。
 切换图纸、撤销授权或执行待审任务后应重新核对状态。保存用 `nx_save_part()`。
+
+## 双版本适配
+
+运行 `python adapt.py` 查看本机安装。用 `python adapt.py --version 2612 --background --verify` 或
+`--version 1872` 选择唯一匹配的可执行文件版本。多补丁共存时可指定 `--version 2612.1700`，
+仍有歧义时用 `--root` 指定安装目录。目录名只作提示。离线检查不证明授权或会话可用。
+
+后台 Journal 按任务隔离 NXBIN、UGII 和临时目录。未绑定 UGII_BASE_DIR、UGII_ROOT_DIR 的旧进程
+启动与 Windows 当前配置匹配的版本时，会为子进程读取已配置的 SPLM_LICENSE_SERVER。
+设置 `NXAK_KEEP_PROCESS_LICENSE=1` 可保留已有进程许可设置。不会改写系统或导出许可地址。
+
+官方 MCP 可选。用 `python dc_mcp.py --root <安装目录> --workspace <本机独立目录>` 查看配置，
+显式加 `--enable` 才生成启用配置。未自动写入客户端。开发仓库中可运行
+`python tools/preview7/verify_dc_mcp.py --package <解压目录> --root <安装目录> --status`。
+DCMCP-E002 表示需在 Designcenter 中启动 MCP 服务。握手不证明已经绑定指定工作件。
+自研后台独立运行，不依赖官方 MCP。

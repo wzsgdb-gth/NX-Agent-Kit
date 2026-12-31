@@ -42,7 +42,7 @@ if (!$Root.Count) {
     Add-NxLocation $env:UGII_ROOT_DIR 'environment'
     foreach ($hive in 'HKLM:\SOFTWARE\Siemens','HKLM:\SOFTWARE\WOW6432Node\Siemens','HKCU:\SOFTWARE\Siemens') {
         foreach ($key in (Get-ChildItem -LiteralPath $hive -ErrorAction SilentlyContinue)) {
-            if ($key.PSChildName -notmatch '^NX[ _-]*[0-9]') { continue }
+            if ($key.PSChildName -notmatch '^(?:NX|Designcenter)[ _-]*[0-9]') { continue }
             foreach ($name in 'UGII_BASE_DIR','INSTALLDIR') {
                 try { Add-NxLocation ($key.GetValue($name)) 'registry' }
                 catch { $warnings.Add('registry_unreadable') }
@@ -51,7 +51,8 @@ if (!$Root.Count) {
     }
     foreach ($folder in (@($env:ProgramFiles,$env:ProgramW6432) | Sort-Object -Unique)) {
         if (!$folder) { continue }
-        foreach ($item in (Get-ChildItem -LiteralPath "$folder\Siemens" -Directory -Filter 'NX*' -ErrorAction SilentlyContinue)) {
+        foreach ($item in (Get-ChildItem -LiteralPath "$folder\Siemens" -Directory -ErrorAction SilentlyContinue)) {
+            if ($item.Name -notmatch '^(?:NX|Designcenter[ _-]*[0-9])') { continue }
             Add-NxLocation $item.FullName 'standard'
         }
     }

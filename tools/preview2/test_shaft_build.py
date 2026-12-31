@@ -1,6 +1,7 @@
 """Offline shaft build, staged files, UF reopen and independent batch audit."""
 import json
 import math
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -20,6 +21,10 @@ import shaft_spec
 
 class ShaftBuild(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {
+            "UGII_BASE_DIR": "other", "PYTHONPATH": "other", "NXAK_CHAMFER_PREVIEW": "old",
+            "PATH": os.pathsep.join(["other/NXBIN", "other/UGII", "system"]),
+        }))
         self.raw = (HERE / "shaft.json").read_bytes()
         self.params = json.loads(self.raw)["params"]
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -35,6 +40,11 @@ class ShaftBuild(unittest.TestCase):
         self.enterContext(patch.object(measure_background, "load_enum", return_value=""))
 
     def worker(self, command, *, cwd, env, **kwargs):
+        self.assertEqual(env["UGII_BASE_DIR"], str(self.root))
+        self.assertEqual(env["PATH"].split(os.pathsep), [str(self.root / "NXBIN"), "system"])
+        self.assertNotIn("PYTHONPATH", env)
+        self.assertNotIn("NXAK_CHAMFER_PREVIEW", env)
+        self.assertEqual(Path(env["TEMP"]), cwd / "temp")
         if cwd == self.out:
             self.assertEqual(Path(command[1]).name, "build_journal.py")
             self.assertEqual((cwd / "shaft_spec.py").read_bytes(), (HERE / "shaft_spec.py").read_bytes())

@@ -58,7 +58,10 @@ class Local(TestCase):
         self.assertTrue(adapt.config(self.root, background=True))
 
     def test_discovery(self):
-        with patch.dict(os.environ, self.env, clear=True):
+        with (
+            patch.dict(os.environ, self.env, clear=True),
+            patch.object(adapt, '_registry_roots', return_value=()),
+        ):
             self.assertEqual(adapt.discover(), [self.root])
             self.assertEqual(
                 adapt.describe(self.root)["directory_version_hint"], "1872"
