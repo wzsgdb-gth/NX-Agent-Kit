@@ -201,7 +201,10 @@ class Manufacturing(TestCase):
     def test_interference(self):
         self.part.Bodies = [body(1, 1000), body(2, 900)]
         tool = self.part.AnalysisManager.CreateSimpleInterferenceObject.return_value
-        enum = self.nx.GeometricAnalysis.SimpleInterference.Result
+        interface = self.nx.GeometricAnalysis.SimpleInterference
+        enum = interface.Result
+        palette = type("FaceMethods", (), {"InterferingFaces": 11, "InterferenceSolid": 22})
+        interface.InterferenceMethod = palette
         for status, overlap, touch in [
             (enum.InterferenceExists, True, False),
             (enum.OnlyEdgesOrFacesInterfere, False, True),
@@ -216,6 +219,23 @@ class Manufacturing(TestCase):
         with self.assertRaises(ValueError):
             self.query(op="interference", a="1", b="2")
         self.assertEqual(tool.Destroy.call_count, 4)
+        self.assertEqual(tool.InterferenceType, 11)
+        interface.InterferenceMethod = type("Legacy", (), {"InterferenceFaces": 5})
+        tool.PerformCheck.return_value = enum.NoInterference
+        self.query(op="interference", a="1", b="2")
+        self.assertEqual(tool.InterferenceType, 5)
+        interface.InterferenceMethod = type("SolidOnly", (), {"InterferenceSolid": 22})
+        with self.assertRaisesRegex(ValueError, "unavailable"):
+            self.query(op="interference", a="1", b="2")
+        self.assertEqual(tool.PerformCheck.call_count, 5)
+        self.assertEqual(tool.Destroy.call_count, 6)
+        self.assertEqual(tool.Reset.call_count, 5)
+        interface.InterferenceMethod = palette
+        tool.Destroy = None
+        tool.PerformCheck.side_effect = RuntimeError("analysis failed")
+        with self.assertRaisesRegex(RuntimeError, "analysis failed"):
+            self.query(op="interference", a="1", b="2")
+        self.assertEqual(tool.Reset.call_count, 6)
 
     def test_pdf(self):
         submit("pdf", {"sheet": "PLATE", "filename": "plate.pdf"})

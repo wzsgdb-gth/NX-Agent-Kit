@@ -103,7 +103,10 @@ def tree(part, depth):
 
 def attributes(nx, part):
     rows = {}
-    for item in part.GetUserAttributes():
+    # NX 1872 can report an empty collection as (None,).
+    for item in (part.GetUserAttributes() or ()):
+        if item is None:
+            continue
         if item.Type == nx.NXObject.AttributeType.String and not item.Array:
             rows[item.Title] = str(item.StringValue)
     signature = hashlib.sha256(

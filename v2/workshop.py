@@ -909,6 +909,7 @@ def apply(ops, nx, session, job, mark):
             if k == "color"
             else [find(body.GetFaces(), key) for key in p["faces"]]
         )
+        original_color = body.Color
         style = session.DisplayManager.NewDisplayModification()
         try:
             style.ApplyToAllFaces = k == "color"
@@ -916,6 +917,10 @@ def apply(ops, nx, session, job, mark):
             style.Apply(targets)
         finally:
             style.Dispose()
+        if k == "color":
+            targets.extend(body.GetFaces())
+        elif body.Color != original_color:
+            raise RuntimeError("face colour changed the body colour")
         if any(obj.Color != p["color"] for obj in targets):
             raise RuntimeError("colour readback failed")
     elif k == "view":

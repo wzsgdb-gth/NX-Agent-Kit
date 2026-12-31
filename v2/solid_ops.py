@@ -54,6 +54,7 @@ def validate(job):
         "cylinder": "origin dir d h",
         "cone": "origin dir d1 d2 h",
         "boolean": "target tool operation",
+        "unite_many": "target tools",
         "hole": "target x y d depth offset",
         "blend": "target indices size",
         "chamfer": "target indices size",
@@ -84,6 +85,12 @@ def validate(job):
             scalar(value)
         elif name in ("target", "tool"):
             tag(value)
+        elif name == "tools":
+            if not isinstance(value, list) or not 2 <= len(value) <= 15:
+                raise ValueError("expected 2..15 tool bodies")
+            tags = [tag(t) for t in value]
+            if len(tags) != len(set(tags)) or p["target"] in tags:
+                raise ValueError("choose distinct solids")
         elif name == "operation":
             if value not in MODES:
                 raise ValueError("unsupported boolean")
@@ -222,6 +229,8 @@ def check(nx, session, job):
         for field in ("target", "tool"):
             if field in p and p[field] not in selection:
                 raise ValueError("missing solid")
+        if job["kind"] == "unite_many" and not set(p["tools"]) <= selection.keys():
+            raise ValueError("missing union tool")
         if job["kind"] in COPIES and len(selection) + p.get("count", 2) - 1 > 32:
             raise ValueError("result would exceed 32 solids")
         if job["kind"] in FINISH and max(p["indices"]) >= len(
@@ -300,7 +309,8 @@ def combine(nx, part, a, b, operation):
             nx.Features.Feature.BooleanType, operation.capitalize()
         )
         tool.Targets.Add(a)
-        tool.Tools.Add(b)
+        for operand in (b if isinstance(b, list) else [b]):
+            tool.Tools.Add(operand)
         tool.CommitFeature()
     finally:
         tool.Destroy()
@@ -360,6 +370,17 @@ def apply(nx, session, job):
                 raise RuntimeError("copy volume mismatch")
         return
     other = set(before) - {p["target"]}
+    if k == "unite_many":
+        cutters = [before[t] for t in p["tools"]]
+        volumes = [old] + [measure(uf, item)["volume_mm3"] for item in cutters]
+        combine(nx, part, target, cutters, "unite")
+        after = bodies(part)
+        if set(after) != set(before) - set(p["tools"]):
+            raise RuntimeError("union did not retain its target and consume all tools")
+        new = measure(uf, after[p["target"]])["volume_mm3"]
+        if not max(volumes) * 0.999 <= new < sum(volumes) - 1e-9:
+            raise RuntimeError("unexpected union volume")
+        return
     if k in FINISH:
         finish(nx, part, target, k, p)
     else:

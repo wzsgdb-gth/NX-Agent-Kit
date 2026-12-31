@@ -324,7 +324,7 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
                 raise RuntimeError("not an empty private queue")
             if name in ("nx_extrude", "nx_revolve"):
                 arguments = await make_draft(client, tube)
-            if edit and name == "nx_hole":
+            if edit and name == getattr(edit, "tool", "nx_hole"):
                 response = await edit.stage(client, folder, proc)
             else:
                 response = await client.call_tool(name, arguments)
@@ -454,7 +454,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
         elif integrated:
             expected.insert(1, "shaft" if shaft else "box")
         if edit:
-            expected.insert(2, "hole")
+            expected[2:2] = [*getattr(edit, "pre_ops", ()), getattr(edit, "kind", "hole")]
         if (result["operations"] != expected
                 or result["empty_after_close"] is not True
                 or files._snapshot(source)[-1] != result["prt_sha256"]

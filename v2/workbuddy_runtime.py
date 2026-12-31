@@ -4,7 +4,7 @@ Only V2 task IDs are resolved. The saved artifact digest does not certify
 reopened geometry. GUI observations and cancellation are bound to one session.
 """
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import asyncio
 import importlib
 import math
@@ -15,7 +15,7 @@ import sys
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from pydantic import StrictFloat
+from pydantic import StrictBool, StrictFloat, StrictStr
 
 import background as bg
 import channel
@@ -74,7 +74,10 @@ class Runtime(serve.BoundMenu):
         self.model = {}
         self.queries = frozenset()
         self.edit_names = frozenset()
+        self.multi = frozenset()
         self.edge_sets = {}
+        self.face_refs = {}
+        self.attribute_snapshot = None
         self.selection = None
         self.owner = None
         self.write_lock = asyncio.Lock()
@@ -83,6 +86,7 @@ class Runtime(serve.BoundMenu):
         self.names = NAMES | LIVE if live else NAMES
         self.binding = None
         self.references = {}
+        self.numeric_refs = {}
 
     def session(self):
         try:
@@ -92,7 +96,10 @@ class Runtime(serve.BoundMenu):
 
     def invalidate(self):
         self.references.clear()
+        self.numeric_refs.clear()
         self.edge_sets.clear()
+        self.face_refs.clear()
+        self.attribute_snapshot = None
         self.selection = None
 
     def bind(self, value):
@@ -179,6 +186,10 @@ class Runtime(serve.BoundMenu):
         if "nx_list_edges" in blocked:
             for name in self.edit_names.intersection({"nx_edge_blend", "nx_chamfer"}):
                 blocked.setdefault(name, "requires nx_list_edges")
+        for read, write in (("nx_list_faces", "nx_set_face_color"),
+                            ("nx_list_attributes", "nx_set_attribute")):
+            if read in blocked and write in self.edit_names:
+                blocked.setdefault(write, "requires " + read)
         if OBSERVE in blocked:
             blocked.setdefault(CANCEL, "requires observation in the same session")
         return blocked
@@ -196,6 +207,15 @@ class Runtime(serve.BoundMenu):
         args = arguments or {}
         if tool is None or args.keys() - tool.parameters["properties"].keys():
             raise ValueError("unexpected arguments")
+        if name in ("nx_new_part", "nx_save"):
+            if "overwrite" in args and type(args["overwrite"]) is not bool:
+                raise ValueError("expected a JSON boolean for overwrite")
+            for field in ("label", "filename"):
+                if field in args and type(args[field]) is not str:
+                    raise ValueError("expected a simple part name")
+        if name in self.multi:
+            import workbuddy_multi
+            workbuddy_multi.validate_inputs(name, args)
         if name in self.model:
             async with self.write_lock:
                 return await self.call_model(name, args)
@@ -246,9 +266,14 @@ class Runtime(serve.BoundMenu):
                 self.pending = None
             if name in shapes.NAMES:
                 shapes.validate_inputs(name, args)
-            if name in self.edit_names:
+            if name in self.edit_names and name not in self.multi:
                 import workbuddy_edit
-                workbuddy_edit.validate_inputs(name, args)
+                import workbuddy_copy
+                import workbuddy_display
+                import workbuddy_attribute
+                module = next(m for m in (workbuddy_edit, workbuddy_copy, workbuddy_display,
+                                          workbuddy_attribute) if name in m.NAMES)
+                module.validate_inputs(name, args)
             self.owner = session
         result = await self.model[name].call_tool(name, args)
         if name != "nx_task_status":
@@ -281,6 +306,31 @@ def register_model(app):
         """Inspect this session's review or completion receipt. Never resubmit uncertain work."""
         return task_journal.task_status(task_id)
 
+    def part_name(value):
+        filename = value if value.lower().endswith(".prt") else value + ".prt"
+        task_journal.part_path(filename)
+        return filename
+
+    @shapes.tool()
+    def nx_new_part(label: StrictStr = "nx_mcp_v2") -> dict[str, object]:
+        """Stage a new metric test part. Review in NX before using it. No replacement."""
+        name = part_name(label)
+        app.tracker.refresh()
+        if app.tracker.part is not None:
+            raise ValueError("close the current part before starting a new one")
+        return app.tracker.stage("new", name)
+
+    @shapes.tool()
+    def nx_save(filename: StrictStr, overwrite: StrictBool = False) -> dict[str, object]:
+        """Stage a reviewed save of the exact bound test part. No Save As or path changes."""
+        name = part_name(filename)
+        app.tracker.refresh()
+        if app.tracker.part != name or app.tracker.binding is None:
+            raise ValueError("save only the exact bound part")
+        if app.tracker.binding["exists"] and not overwrite:
+            raise ValueError("existing part requires explicit overwrite=true")
+        return app.tracker.stage("save")
+
     for service in (drafts, shapes):
         for tool in service._tool_manager.list_tools():
             app.add_tool(tool.fn, name=tool.name, description=tool.description)
@@ -288,28 +338,75 @@ def register_model(app):
     app.names = app.names | app.model.keys()
 
 
+@contextmanager
+def resolve_selection(app, refs, *, write):
+    """Bind all requested solids to one measured state and preserve operand order."""
+    if not app.selection or not refs or len(refs) != len(set(refs)):
+        raise ValueError("list the current bodies and select distinct references")
+    tags = [app.references.get(ref) for ref in refs]
+    if not all(tags) or len(tags) != len(set(tags)):
+        raise ValueError("unknown or duplicate body reference")
+    with app.tracker.selected() if write else nullcontext():
+        identity = app.live_read("nx_status")
+        current = [identity.get("work_pid"), identity.get("work_id")]
+        if (type(current[0]) is not int or current[0] <= 0 or current != app.selection[0]
+                or (write and current != app.tracker.work_id)):
+            app.invalidate()
+            raise ValueError("listener is not the bound work part")
+        measured = app.live_read("nx_measure")
+        snapshot = measured.get("snapshot")
+        solids = measured["bodies"]
+        by_id = {row["id"]: row for row in solids}
+        if (not snapshot or snapshot != app.selection[1] or len(by_id) != len(solids)
+                or not set(tags) <= by_id.keys() or measured.get("part_id") != current[1]):
+            app.invalidate()
+            raise ValueError("geometry changed; refresh the body list")
+        yield tags, snapshot, by_id
+
+
+def register_multi(app, *, edit, queries):
+    import workbuddy_multi as adapter
+
+    @contextmanager
+    def resolve(refs, *, write):
+        if (write and not edit) or (not write and not queries):
+            raise ValueError("multi-body operation disabled")
+        if not write:
+            if any(type(i) is not int or i not in app.numeric_refs for i in refs):
+                raise ValueError("use the temporary integer tags in the latest body list")
+            refs = [app.numeric_refs[i] for i in refs]
+        with resolve_selection(app, refs, write=write) as (tags, snapshot, _):
+            yield tags, snapshot
+            if not write and app.live_read("nx_measure").get("snapshot") != snapshot:
+                app.invalidate()
+                raise ValueError("geometry changed during query")
+
+    service = serve.StrictMenu("nxak_multi")
+    service.expected = app.expected
+    service.live_read = app.live_read
+    adapter.register(service, app.root, resolve)
+    enabled = {name for name in adapter.NAMES if (edit if name in adapter.WRITES else queries)}
+    if {t.name for t in service._tool_manager.list_tools()} != adapter.NAMES:
+        raise ValueError("inconsistent multi-body registrations")
+    for tool in service._tool_manager.list_tools():
+        if tool.name in enabled:
+            app.add_tool(tool.fn, name=tool.name, description=tool.description)
+            if tool.name in adapter.WRITES:
+                app.model[tool.name] = service
+    app.multi = frozenset(enabled)
+    app.names |= app.multi
+    app.inspect_names |= app.multi
+    app.needs_body |= app.multi
+    app.edit_names |= app.multi & adapter.WRITES
+
+
 def register_edit(app):
     import workbuddy_edit as adapter
 
     @contextmanager
     def resolve(body_id, *, edges=None):
-        tag = app.references.get(body_id)
-        if not tag or not app.selection:
-            raise ValueError("list the current bodies before editing")
-        with app.tracker.selected():
-            identity = app.live_read("nx_status")
-            current = [identity.get("work_pid"), identity.get("work_id")]
-            if (type(current[0]) is not int or not app.tracker.work_id or
-                    current != app.tracker.work_id or current != app.selection[0]):
-                app.invalidate()
-                raise ValueError("listener is not the bound work part")
-            measured = app.live_read("nx_measure")
-            snapshot = measured.get("snapshot")
-            match = [row for row in measured["bodies"] if row["id"] == tag]
-            if (not snapshot or snapshot != app.selection[1] or len(match) != 1 or
-                    measured.get("part_id") != current[1]):
-                app.invalidate()
-                raise ValueError("geometry changed; refresh the body list")
+        with resolve_selection(app, [body_id], write=True) as (tags, snapshot, by_id):
+            tag = tags[0]
             if edges is not None:
                 stamp, indices = app.edge_sets.get(body_id, (None, {}))
                 if snapshot != stamp or not set(edges) <= indices.keys():
@@ -320,18 +417,25 @@ def register_edit(app):
                         any(fresh.get(i) != indices[i] for i in edges)):
                     app.invalidate()
                     raise ValueError("edges changed; refresh the body list")
-            yield tag, snapshot, match[0]["bounds_mm"]
+            yield tag, snapshot, by_id[tag]["bounds_mm"]
 
     service = serve.StrictMenu("nxak_review_edits")
     service.expected = app.expected
     adapter.register(service, app.root, resolve)
-    app.edit_names = frozenset(adapter.NAMES)
+    import workbuddy_copy
+    workbuddy_copy.register(service, app.root, resolve)
+    import workbuddy_selection as selection
+    selection.register(app, service, resolve_selection)
+    app.edit_names = (frozenset(adapter.NAMES) | workbuddy_copy.NAMES
+                      | selection.workbuddy_display.NAMES | selection.workbuddy_attribute.NAMES)
+    if {t.name for t in service._tool_manager.list_tools()} != app.edit_names:
+        raise ValueError("inconsistent edit registrations")
     for tool in service._tool_manager.list_tools():
         app.add_tool(tool.fn, name=tool.name, description=tool.description)
         app.model[tool.name] = service
     app.names |= app.edit_names
     app.inspect_names |= app.edit_names
-    app.needs_body |= app.edit_names
+    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute"}
 
 
 def register_live(app):
@@ -353,12 +457,21 @@ def register_live(app):
             ref = "body_" + secrets.token_hex(16)
             refs[ref] = row["id"]
             objects.append(dict(row, id=ref))
-        if app.edit_names and refs:
+        if (app.edit_names or app.multi) and refs:
             identity = app.live_read("nx_status")
             measured = app.live_read("nx_measure")
             if measured.get("part_id") != app.binding[2] or not measured.get("snapshot"):
                 raise ValueError("cannot establish editing snapshot")
             app.selection = ([identity.get("work_pid"), identity.get("work_id")], measured["snapshot"])
+        if app.multi:
+            for item in objects:
+                # Exactly representable in JSON clients and outside native tag range.
+                number = (1 << 48) + secrets.randbits(48)
+                if number in app.numeric_refs:
+                    app.invalidate()
+                    raise ValueError("refresh the body list")
+                app.numeric_refs[number] = item["id"]
+                item["tag"] = number
         app.references = refs
         return dict(data, objects=objects)
 
@@ -430,6 +543,8 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
         register_model(app)
     if edit:
         register_edit(app)
+    if edit or queries:
+        register_multi(app, edit=edit, queries=queries)
     native = serve.BoundMenu("internal_runtime")
     bg.register(native, root, expected_runner=app.pin)
     windows.register(native, root)

@@ -41,6 +41,51 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
             await self.call(app, "nx_box", l=1, w=2, h=3)
         self.assertFalse((self.home / ".nxak-v2/pending-task.json").exists())
 
+    async def test_file_aliases_require_exact_bound_work(self):
+        import task_journal as tasks
+
+        app = rt.create(self.root, model=True)
+        self.assertNotIn("nx_save", rt.create(self.root).names)
+        for args in (dict(filename="x"), dict(filename="x", overwrite="true"),
+                     dict(filename="x", overwrite=1), dict(filename="../x.prt", overwrite=True)):
+            with self.assertRaises(Exception):
+                await self.call(app, "nx_save", **args)
+        for label in ("", "../x", "NUL", "x.step", 9):
+            with self.assertRaises(Exception):
+                await self.call(app, "nx_new_part", label=label)
+        self.assertFalse(tasks.ticket().exists())
+        data = await self.call(app, "nx_new_part")
+        job = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(job["job"], dict(op="new", path="nx_mcp_v2.prt"))
+        self.assertTrue(job["track_file"])
+        self.assertEqual(app.pending, data["task_id"])
+        self.assertIsNone(app.tracker.part)
+        with self.assertRaises(ValueError):
+            await self.call(app, "nx_save", filename="nx_mcp_v2")
+
+    async def test_file_alias_overwrite_is_explicit_and_bound(self):
+        import task_journal as tasks
+
+        app = rt.create(self.root, model=True)
+        path = tasks.part_path("sample.prt")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"test")
+        app.tracker.part = path.name
+        app.tracker.binding = tasks.file_binding(dict(op="save", path=path.name))
+        app.tracker.work_id = [99, "7"]
+        for name, args in (("nx_new_part", dict(label="another")),
+                           ("nx_save", dict(filename="sample")),
+                           ("nx_save", dict(filename="different", overwrite=True))):
+            with self.assertRaises(Exception):
+                await self.call(app, name, **args)
+        self.assertFalse(tasks.ticket().exists())
+        await self.call(app, "nx_save", filename="sample", overwrite=True)
+        data = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(data["bound_work"]["id"], [99, "7"])
+        self.assertEqual(data["file_binding"], app.tracker.binding)
+        self.assertEqual(data["job"], dict(op="save", path=path.name))
+        self.assertEqual(path.read_bytes(), b"test")
+
     async def test_model_owner_and_receipts(self):
         import task_journal as tasks
 
@@ -256,6 +301,148 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.read = read
         self.transport = self.enterContext(patch.object(rt.channel, "query", side_effect=read))
         return app
+
+    async def display_app(self, only=None):
+        import task_journal as tasks
+
+        app = self.live_app(inspect=True, edit=True, model=True)
+        if only:
+            rt.serve.restrict(app, only)
+        app.tracker.part = "display.prt"
+        app.tracker.binding = tasks.file_binding(dict(op="save", path="display.prt"))
+        app.tracker.work_id = [77, "43"]
+        self.pid, self.face, self.stamp = 77, "89", "c" * 64
+
+        def current(path, method, expected, *, pinned):
+            if method == "nx_list_faces:77":
+                row = dict(index=0, tag=self.face, type="Planar", color=42, edges=4)
+                return dict(result=dict(body_id="77", snapshot="a"*64, partial=False, faces=[row]))
+            if method == "nx_list_attributes":
+                return dict(result=dict(snapshot=self.stamp, attributes=[], partial=False))
+            data = self.read(path, method, expected, pinned=pinned)
+            if method == "nx_status":
+                data["result"]["work_pid"] = self.pid
+            return data
+
+        self.transport.side_effect = current
+        await app.list_tools()
+        return app
+
+    async def test_face_colors_bind_latest_list(self):
+        import task_journal as tasks
+
+        app = await self.display_app()
+        async def face():
+            ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+            return (await self.call(app, "nx_list_faces", body_id=ref))["faces"][0]["tag"]
+        async def paint(key):
+            return await self.call(app, "nx_set_face_color", color=55, face_tags=[key])
+        stale, current = await face(), await face()
+        self.assertTrue(2**32 < current < 2**53)
+        for wrong in (stale, 89, str(current)):
+            with self.assertRaises(Exception):
+                await paint(wrong)
+        self.face = "90"
+        with self.assertRaisesRegex(Exception, "faces changed"):
+            await paint(current)
+        self.assertFalse(tasks.ticket().exists())
+        await paint(await face())
+        job = json.loads(tasks.ticket().read_bytes())["job"]
+        self.assertEqual(job["params"], dict(target="77", faces=["90"], color=55))
+        self.assertFalse(app.face_refs)
+
+    async def test_view_does_not_require_body_list(self):
+        import task_journal as tasks
+
+        app = await self.display_app(["nx_view", "nx_set_face_color", "nx_set_attribute"])
+        self.assertEqual({t.name for t in await app.list_tools()}, {"nx_view"})
+        self.pid = 10
+        with self.assertRaisesRegex(Exception, "bound work part"):
+            await self.call(app, "nx_view")
+        self.pid = 77
+        await self.call(app, "nx_view", orient="top")
+        job = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(job["job"]["params"], {"orient": "top"})
+        self.assertEqual(job["bound_work"]["id"], [77,"43"])
+
+    async def test_list_attributes_before_edit(self):
+        import task_journal as tasks
+
+        app = await self.display_app(["nx_set_attribute", "nx_list_attributes"])
+        async def change():
+            return await app.call_tool("nx_set_attribute", {"name": "Material", "value": "Steel 42"})
+        with self.assertRaisesRegex(Exception, "list part attributes"):
+            await change()
+        await self.call(app, "nx_list_attributes")
+        self.stamp = "d" * 64
+        with self.assertRaisesRegex(Exception, "attributes changed"):
+            await change()
+        self.assertFalse(tasks.ticket().exists())
+        await self.call(app, "nx_list_attributes")
+        await change()
+        job = json.loads(tasks.ticket().read_bytes())["job"]
+        self.assertEqual(job["snapshot"], self.stamp)
+        self.assertEqual(job["params"], {"name":"Material", "value":"Steel 42"})
+        self.assertIsNone(app.attribute_snapshot)
+
+    async def test_auto_color_requires_exactly_one_solid(self):
+        import task_journal as tasks
+
+        app = await self.display_app()
+        await self.call(app, rt.LIST)
+        app.references["another"] = "88"
+        with self.assertRaisesRegex(Exception, "one explicit body"):
+            await self.call(app, "nx_set_color", color=7)
+        await self.call(app, rt.LIST)
+        await self.call(app, "nx_set_color", color=7)
+        job = json.loads(tasks.ticket().read_bytes())["job"]
+        self.assertEqual(job["params"], {"color":7, "target":"77"})
+
+    async def test_copy_through_bound_runtime(self):
+        import task_journal as tasks
+
+        app = self.live_app(inspect=True, model=True, edit=True)
+        app.tracker.part = "copy.prt"
+        app.tracker.binding = tasks.file_binding(dict(op="save", path="copy.prt"))
+        app.tracker.work_id = [77, "43"]
+
+        def current(path, method, expected, *, pinned):
+            data = self.read(path, method, expected, pinned=pinned)
+            if method == "nx_status":
+                data["result"]["work_pid"] = 77
+            return data
+
+        self.transport.side_effect = current
+        self.assertIn("nx_linear_pattern", {t.name for t in await app.list_tools()})
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        with self.assertRaises(ValueError):
+            await self.call(app, "nx_linear_pattern", body_id=ref, count="3", direction="X", spacing=8)
+        with self.assertRaises(Exception):
+            await self.call(app, "nx_mirror", body_id="77", plane="XY")
+        self.assertFalse(tasks.ticket().exists())
+        ticket = await self.call(app, "nx_linear_pattern", body_id=ref, count=3, direction="X", spacing=8)
+        self.assertEqual(ticket["task_id"], app.pending)
+        job = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(job["job"]["kind"], "linear")
+        self.assertEqual(job["job"]["snapshot"], "a" * 64)
+        self.assertEqual(job["job"]["params"]["target"], "77")
+        self.assertEqual(job["bound_work"]["id"], [77, "43"])
+        self.assertFalse(app.references)
+
+    async def test_multi_opt_in_and_stale_tags(self):
+        self.assertFalse(self.live_app(inspect=True).multi)
+        writes = self.live_app(inspect=True, model=True, edit=True)
+        self.assertEqual(writes.multi, {"nx_boolean", "nx_unite"})
+        app = self.live_app(inspect=True, queries=True)
+        self.assertEqual(app.multi, {"nx_min_distance", "nx_interference"})
+        await app.list_tools()
+        old = (await self.call(app, rt.LIST))["objects"][0]["tag"]
+        new = (await self.call(app, rt.LIST))["objects"][0]["tag"]
+        self.assertTrue(2**32 < new < 2**53)
+        self.assertNotIn(old, app.numeric_refs)
+        with self.assertRaisesRegex(Exception, "temporary integer"):
+            await self.call(app, "nx_min_distance", tag1=old, tag2=new)
+        self.assertFalse(any(m.startswith("query:") for m in self.methods))
 
     async def test_edit_binding_and_invalidation(self):
         import task_journal as tasks

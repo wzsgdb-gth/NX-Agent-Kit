@@ -229,6 +229,35 @@ class Workshop(TestCase):
         self.assertEqual(self.body.GetFaces()[0].Color, 9)
         style.Dispose.assert_called_once()
 
+    def test_body_palette_checks_every_face(self):
+        style = self.session.DisplayManager.NewDisplayModification.return_value
+        style.Apply.side_effect = lambda selected: setattr(selected[0], "Color", 9)
+        self.stage("color", {"target":"1", "color":9}, self.snapshot)
+        with self.assertRaisesRegex(RuntimeError, "colour readback"):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+        style.Dispose.assert_called_once()
+
+    def test_face_palette_preserves_body_color(self):
+        style = self.session.DisplayManager.NewDisplayModification.return_value
+        def wrong_scope(selected):
+            selected[0].Color = self.body.Color = 9
+        style.Apply.side_effect = wrong_scope
+        self.stage("face_color", {"target":"1", "faces":["100"], "color":9}, self.snapshot)
+        with self.assertRaisesRegex(RuntimeError, "body colour"):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_apply_all_face_colors(self):
+        style = self.session.DisplayManager.NewDisplayModification.return_value
+        def correct(selected):
+            self.assertTrue(style.ApplyToAllFaces)
+            selected[0].Color = selected[0].GetFaces()[0].Color = style.NewColor
+        style.Apply.side_effect = correct
+        self.stage("color", {"target":"1", "color":9}, self.snapshot)
+        self.execute()
+        self.session.UndoToMark.assert_not_called()
+
     def test_view_cancel(self):
         key = self.stage("view", {"orient": "iso"})
         self.assertFalse(self.execute(lambda _: False))

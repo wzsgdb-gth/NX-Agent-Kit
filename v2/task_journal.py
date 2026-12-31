@@ -892,6 +892,8 @@ def main(preview=None):
             details = [f"{name}: {value}" for name, value in job["params"].items()]
             if job["kind"] == "boolean":
                 details.append("The tool body will be consumed.")
+            elif job["kind"] == "unite_many":
+                details.append("All listed tool bodies will be consumed in a single union.")
             elif job["kind"] == "hole":
                 details.append("Cut along -Z from upper bounding box minus offset.")
             elif job["kind"] in ("blend", "chamfer"):

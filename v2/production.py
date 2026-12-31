@@ -459,10 +459,19 @@ def read(ops, nx, session, method):
         interface = nx.GeometricAnalysis.SimpleInterference
         checker = part.AnalysisManager.CreateSimpleInterferenceObject()
         try:
-            checker.InterferenceType = interface.InterferenceMethod.InterferenceFaces
+            methods = interface.InterferenceMethod
+            faces = getattr(methods, "InterferingFaces", None)
+            if faces is None:
+                faces = getattr(methods, "InterferenceFaces", None)
+            if faces is None:
+                raise ValueError("face interference analysis unavailable")
+            checker.InterferenceType = faces
             checker.FirstBody.Value = a
             checker.SecondBody.Value = b
-            result = checker.PerformCheck()
+            try:
+                result = checker.PerformCheck()
+            finally:
+                checker.Reset()
             for name in (
                 "InterferenceExists",
                 "NoInterference",
@@ -476,7 +485,9 @@ def read(ops, nx, session, method):
                     }
             raise ValueError("inconclusive result")
         finally:
-            checker.Destroy()
+            destroy = getattr(checker, "Destroy", None)
+            if callable(destroy):
+                destroy()
     distance, p1, p2 = uf.Modeling.AskMinimumDist(
         a.Tag, b.Tag, 0, [0.0] * 3, 0, [0.0] * 3
     )

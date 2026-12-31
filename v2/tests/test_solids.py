@@ -189,6 +189,34 @@ class Solids(TestCase):
                     getattr(self.nx.Features.Feature.BooleanType, mode.capitalize()),
                 )
 
+    def test_many_tools_in_one_feature(self):
+        self.part.Bodies.extend([body(2, 200), body(3, 250), body(4, 600)])
+        keep = self.part.Bodies[3]
+        self.boolean.CommitFeature.side_effect = lambda: setattr(
+            self.part, "Bodies", [body(1, 120200), keep])
+        self.stage("unite_many", dict(target="1", tools=["2", "3"]))
+        self.assertTrue(self.run_task())
+        self.assertEqual(self.boolean.Tools.Add.call_count, 2)
+        self.boolean.CommitFeature.assert_called_once()
+        self.boolean.Destroy.assert_called_once()
+
+    def test_remaining_union_tool_rolls_back(self):
+        self.part.Bodies.extend([body(2, 200), body(3, 250)])
+        self.boolean.CommitFeature.side_effect = lambda: self.part.Bodies.pop()
+        self.stage("unite_many", dict(target="1", tools=["2", "3"]))
+        with self.assertRaises(RuntimeError):
+            self.run_task()
+        self.session.UndoToMark.assert_called_once()
+
+    def test_bad_union_selection(self):
+        for tools in (["1", "3"], ["2", "2"], ["2"], [1, "2"], ["2"]*16):
+            with self.subTest(tools=tools), self.assertRaises(ValueError):
+                self.stage("unite_many", dict(target="1", tools=tools))
+        self.stage("unite_many", dict(target="1", tools=["2", "3"]))
+        with self.assertRaisesRegex(ValueError, "missing union tool"):
+            self.run_task()
+        self.boolean.CommitFeature.assert_not_called()
+
     def test_no_cut(self):
         self.part.Bodies.append(body(2, 200))
         self.boolean.CommitFeature.side_effect = lambda: self.part.Bodies.pop()
