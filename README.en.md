@@ -6,6 +6,8 @@ See [fully constrained sketches, associative bearing supports, feature patterns,
 
 **V2 Beta 3 · 0.7.69** — Run the [standalone core](v2/CORE_BUNDLE.md) separately from the [optional MCP and Skill host](v2/PLUGINS.md). See the [audit](docs/CORE-INDEPENDENCE-0769.md).
 
+[Optional extensions (Chinese)](docs/EXTERNAL-SKILLS.md) · Browse engineering references, skills, drawing tools and MCP servers. Download only what you need.
+
 > Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
 
 Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
