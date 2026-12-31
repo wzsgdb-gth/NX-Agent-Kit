@@ -1,28 +1,28 @@
 # NX-Agent-Kit V2
 
-**07.69.0 development branch** — Build the [standalone core](v2/CORE_BUNDLE.md) and [optional extension host](v2/PLUGINS.md) separately. See the [audit](docs/CORE-INDEPENDENCE-0769.md). The following downloads refer to Beta 2.
+**V2 Beta 3 · 0.7.69** — Run the [standalone core](v2/CORE_BUNDLE.md) separately from the [optional MCP and Skill host](v2/PLUGINS.md). See the [audit](docs/CORE-INDEPENDENCE-0769.md).
 
 > Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
 
 Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
 
-**[Download V2 Beta 2 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/NX-Agent-Kit-v2.0.0-beta.2.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2) · [简体中文](README.md) · [Return to V1](#return-to-v1)
+**[Download V2 Beta 3 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/NX-Agent-Kit-v2.0.0-beta.3.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3) · [简体中文](README.md) · [Return to V1](#return-to-v1) · [Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2)
 
-[Optional local WorkBuddy plugin](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/docs/V2-WORKBUDDY.md)
+[Optional local WorkBuddy plugin](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.3/docs/V2-WORKBUDDY.md)
 
-**Beta 2 · 0.7.68** adds NX session selection, a one-use read-only bridge launcher, keyed pulleys and chamfered hole arrays. The optional WorkBuddy plugin now has four connectors. Selecting a session does not authorize foreground writes.
+**Quick setup** — After installation and checks, choose **8** in v2/Start-V2.cmd. One NX installation is selected automatically. With multiple installations, choose a number. Review the 13-tool profile before importing it. Preview the [six compound parts](v2/COMPOUND.md) offline first. See [setup and recovery](docs/V2-BETA3.md).
 
 ## First run
 
-Compare the ZIP hash with [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/SHA256SUMS.txt) before extraction. Use a fresh, writable local ASCII path such as D:\NXAK\beta2\engine
+Compare the ZIP hash with [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/SHA256SUMS.txt) before extraction. Use a fresh, writable local ASCII path such as D:\NXAK\beta3\engine
 
 ~~~powershell
-Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.2.zip -Algorithm SHA256
+Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.3.zip -Algorithm SHA256
 ~~~
 
 Use Windows x64 and an external Python 3.12 installation with the Windows Python Launcher and Tcl/Tk. You need access to a Python package source. Modeling requires an installed, licensed copy of NX. To use an agent, choose a client with local stdio MCP support.
 
-1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.2.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
+1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.3.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
 2. Run **`01-安装V2.cmd`** to install dependencies into `v2/.venv`. Run **`02-检查V2.cmd`** to check the environment. You can preview sample parts without NX.
 3. Open **`v2/Start-V2.cmd`** and select **6** for the desktop manager. Click **一键预览四件套** to preview a four-hole plate, a profile extrusion, a revolved sleeve and an extruded sector. This displays parameters and theoretical volumes without creating PRT files or consuming an NX license.
 4. With NX installed, choose the installation folder containing `NXBIN` or `UGII`. Select **检查环境** (check environment), **验证 MCP 服务** (verify services) and **新建独立配置** (create a separate profile). Import the JSON into a dedicated test profile in your MCP client. Choose explicitly when multiple installations are detected.

@@ -1,12 +1,14 @@
-﻿NX-Agent-Kit V2 07.69.0 开发验收版 · Windows x64
-完整解压到新的本机纯英文可写目录，保留 Beta 1、V1 及原有客户端配置。
+﻿NX-Agent-Kit V2 Beta 3 · 0.7.69 · Windows x64
+完整解压到新的本机纯英文可写目录，保留 Beta 2、Beta 1、V1 及原有客户端配置。
 准备带 py 启动器和 Tcl/Tk 的外部 Python 3.12。
 1. 运行 01-安装V2.cmd，安装依赖需要联网或本机依赖源。
 2. 运行 02-检查V2.cmd。发现多个 UG 版本时，明确选择所需版本。
 3. 打开 v2/Start-V2.cmd 选 6 进入管理器，先离线预览，再验证配置。
-4. 接入本机 Agent 请阅读 README.md。可选 WorkBuddy 配置见 docs/V2-WORKBUDDY.md。
+4. 选 8 可生成精简配置，单版本自动选择，多版本按编号选择。详见 docs/V2-BETA3.md。
+5. 接入本机 Agent 请阅读 README.md。可选 WorkBuddy 配置见 docs/V2-WORKBUDDY.md。
 建模需要匹配的 UG 安装和许可。先在独立测试件验证。不要上传个人配置和模型。
 engine.zip 供本机插件生成器核验引擎使用，保留原文件，无需二次解压。
 许可范围见 LICENSE-SCOPE.json，条款见 LICENSE-PERSONAL.md。旧版本授权不变。
+Beta 2 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2
 Beta 1 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1
 V1 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v1-archive

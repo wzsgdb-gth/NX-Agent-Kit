@@ -99,7 +99,7 @@ class Ledger:
         self.path = self.directory / "requests.sqlite3"
 
     @contextmanager
-    def _open(self, *, reserve=False):
+    def _open(self, *, reserve=False, bind=False):
         try:
             candidates._local(self.home)
             parent = self.directory.parent
@@ -137,7 +137,10 @@ class Ledger:
                 db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 65536)
                 db.execute("PRAGMA trusted_schema=OFF")
                 db.execute("PRAGMA synchronous=FULL")
-                db.execute("BEGIN IMMEDIATE" if reserve else "BEGIN")
+                # Take the writer lock before reading user_version. A deferred
+                # read-to-write upgrade can fail immediately against a second
+                # reservation even with busy_timeout configured.
+                db.execute("BEGIN IMMEDIATE" if reserve or bind else "BEGIN")
                 if fresh:
                     db.execute("""CREATE TABLE attempts(
                         token TEXT PRIMARY KEY NOT NULL, intent TEXT NOT NULL,
@@ -171,7 +174,7 @@ class Ledger:
     def bind(self, attempt, key, digest):
         item = replace(attempt, task_id=key, request_sha=digest)
         item.verify()
-        with self._open() as db:
+        with self._open(bind=True) as db:
             if db is None:
                 raise ValueError("model_ledger_unavailable_do_not_replay")
             cursor = db.execute("""UPDATE attempts SET task_id=?,request_sha=?,checksum=?

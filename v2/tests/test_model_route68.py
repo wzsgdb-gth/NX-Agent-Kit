@@ -294,6 +294,29 @@ class DynamicModel(TestCase):
 
 
 class ConcurrentLedger(TestCase):
+    def test_binding_starts_with_writer_lock(self):
+        import sqlite3
+        from unittest.mock import patch
+        from job_ledger69 import Attempt, Ledger
+        from types import SimpleNamespace
+        with TemporaryDirectory() as tmp:
+            home = Path(tmp).resolve()
+            target = SimpleNamespace(root=home, fingerprint="a"*64, version="test", runner="b"*64, epoch="d"*32)
+            ledger = Ledger(home)
+            item = Attempt.make(target, {"shape":"box"}, "shared")
+            ledger.reserve(item)
+            trace = []
+            connect = sqlite3.connect
+
+            def recording(*args, **kwargs):
+                db = connect(*args, **kwargs)
+                db.set_trace_callback(trace.append)
+                return db
+
+            with patch("job_ledger69.sqlite3.connect", recording):
+                ledger.bind(item, "3"*32, "c"*64)
+            self.assertLess(trace.index("BEGIN IMMEDIATE"), trace.index("PRAGMA user_version"))
+
     def test_two_real_processes_one_claim(self):
         import subprocess
         from job_ledger69 import Ledger
