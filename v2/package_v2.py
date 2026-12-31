@@ -396,6 +396,8 @@ FILES = tuple(
         [
             "LICENSE",
             "LICENSE-GPL-3.0",
+            "LICENSE-PERSONAL.md",
+            "LICENSE-SCOPE.json",
             "THIRD_PARTY_NOTICES.md",
             *HOT_FILES,
             "tools/preview1_1/Discover-NX.ps1",

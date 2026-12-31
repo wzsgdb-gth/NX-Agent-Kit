@@ -13,7 +13,7 @@ build 会新建输出目录、ZIP 及同目录的 NX-Agent-Kit-V2.zip.sha256。�
 
 1. 从可信来源取得试用包和对应摘要。Windows 上可先执行 `Get-FileHash .\NX-Agent-Kit-V2.zip -Algorithm SHA256`，与可信发布记录比对。有同版本可信脚本时，再按上面的 verify 命令检查。摘要可以检查内容一致性，无法确认发布者身份。
 2. 在全新目录解压已核实的包，不覆盖现有安装或工作区。阅读 [首次运行](FIRST_RUN.md)，然后按 [启动说明](START.md) 使用 v2/Start-V2.cmd。外部 Python 依赖仍需安装，实机功能需要相应 NX 软件、许可及安装环境。
-3. 根目录保留 [LICENSE-GPL-3.0](../LICENSE-GPL-3.0)、[LICENSE](../LICENSE) 和 [第三方说明](../THIRD_PARTY_NOTICES.md)。各部分适用范围以仓库授权文件和第三方声明为准。分发时保留这些文件及相关声明。
+3. 根目录保留 [许可范围](../LICENSE-SCOPE.json)、[个人与小规模使用许可](../LICENSE-PERSONAL.md)、 [LICENSE-GPL-3.0](../LICENSE-GPL-3.0)、[LICENSE](../LICENSE) 和 [第三方说明](../THIRD_PARTY_NOTICES.md)。各部分适用范围以仓库授权文件和第三方声明为准。仅在具备分发授权时分发，并保留这些文件及相关声明。
 4. 07.4 随包提供[本机检查](LOCAL_CHECK.md)及 tools 下的两个安装发现组件。包中不含 V1 核心、旧安装入口、大型资源快照、第三方 MCP 管理器、NX 软件或虚拟环境。需要完整资源或外部后端时，使用可信的完整仓库并阅读 [扩展说明](EXTENSIONS.md)。单独试用包内部分跨目录链接仅在完整仓库中可用，依赖外部资源的测试可能跳过。
 
 ## 维护者

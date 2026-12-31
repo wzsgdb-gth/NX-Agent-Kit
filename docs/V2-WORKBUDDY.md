@@ -18,7 +18,7 @@ $nx = 'D:\Program Files\Siemens\NX1872'
 
 通用 stdio MCP 配置见 [快速开始](../README.md)。以下是可选的 Windows 本机插件构建流程，适合能使用 WorkBuddy 本地插件注册工具的用户。开发机的插件和配置文件不随包发布。
 
-1. 把 Beta 安装包解压到独立的纯英文目录，例如 D:\NXAK\beta1\engine。请先按 [主页](../README.md) 校验下载文件并完成依赖安装。源码用户先在仓库根目录运行 `py -3.12 -I -B tools/preview7/build_beta1.py dist`，再解压生成的 ZIP。
+1. 把 Beta 安装包解压到独立的纯英文目录，例如 D:\NXAK\beta1\engine。请先按 [主页](../README.md) 校验下载文件并完成依赖安装。源码用户先在仓库根目录运行 `py -3.12 -I -B tools/preview7/build_beta1.py dist`，再解压生成的 NX-Agent-Kit-V2-source.zip。源码构建与已发布的 Beta 1 分开校验，授权范围见 [许可审计](LICENSE-AUDIT.md)。
 2. 在解压根目录打开 PowerShell。将下面的示例路径换成本机 UG 安装根目录，核对目标版本。后台目录为同级的 background-home，使用新建的专用父目录，避免混用其他版本的任务。
 3. 使用安装好的解释器构建。生成器会验证随包的 engine.zip 及已解压的引擎文件，构建到新目录，并独立检查 API、运行时和后台三个连接器。
 

@@ -26,7 +26,7 @@ class PluginBundle(unittest.TestCase):
         self.assertEqual(len(files), len(plugins.FILES))
         self.assertTrue({"v2/plugins.py", "tools/hot-plugins/suite_host.py",
                          "tools/hot-plugins/mcp_store.py", "tools/hot-plugins/skill_store.py",
-                         "LICENSE", "LICENSE-GPL-3.0", "THIRD_PARTY_NOTICES.md"} <= files)
+                         "LICENSE", "LICENSE-GPL-3.0", "LICENSE-PERSONAL.md", "LICENSE-SCOPE.json", "THIRD_PARTY_NOTICES.md"} <= files)
         self.assertFalse(files & {"v2/tests/test_plugin_bundle.py", "v2/model.py",
                                   "v2/agent_local.py", "v2/measure.py", "v2/core_check.py"})
         self.assertFalse(any(name.startswith(("tools/preview", "v2/p9/", "v2/resident/",

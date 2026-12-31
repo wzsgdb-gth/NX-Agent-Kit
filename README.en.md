@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
+
 Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
 
 **[Download V2 Beta 1 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.1/NX-Agent-Kit-v2.0.0-beta.1.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) · [简体中文](README.md) · [Return to V1](#return-to-v1)
@@ -45,4 +47,6 @@ Finish active jobs and save your work. Disable V2 connectors and restore your pr
 
 ## Licensing and credits
 
-The full project follows the [original baseline](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md) under [GPL-3.0](LICENSE-GPL-3.0). The [MIT notice](LICENSE), Copyright (c) 2026 点寒, applies only to components licensed under MIT by their rights holders. See [third-party notices](THIRD_PARTY_NOTICES.md) for sources, credits and component licenses. NX software, licenses, development documentation and model inference services are supplied separately.
+V1 and its derivatives follow the [original baseline](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md) under [GPL-3.0](LICENSE-GPL-3.0). The [MIT notice](LICENSE), Copyright (c) 2026 火条猴, applies only to components licensed under MIT by their rights holders. See [third-party notices](THIRD_PARTY_NOTICES.md) for sources, credits and component licenses. NX software, licenses, development documentation and model inference services are supplied separately.
+
+**Source-available components with redistribution restrictions** · See the [file list](LICENSE-SCOPE.json) and [audit](docs/LICENSE-AUDIT.md). Only components explicitly marked `LicenseRef-NXAK-Personal-1.1` use the [personal and small-scale use license](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/LICENSE-PERSONAL.md). Individuals may take paid design work free of license fees. Organizations and affiliates may use the software internally for business with up to 10 actual users combined. Larger deployments require prior written permission from 火条猴, who decides whether a fee applies. Regardless of team size or price, reusing covered code in other products, external redistribution and offering software functionality to third parties require prior written permission. Existing GPL, MIT and third-party licenses and previous releases remain unchanged.

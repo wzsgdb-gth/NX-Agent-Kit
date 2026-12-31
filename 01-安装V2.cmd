@@ -1,4 +1,5 @@
 @echo off
+rem SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
 setlocal EnableExtensions DisableDelayedExpansion
 set "rc=1"
 set "batch="

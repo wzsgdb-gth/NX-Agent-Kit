@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
+
 让本机 AI Agent 通过 MCP 连接 Siemens NX（UG）。先离线预览参数，再选择本机 NX 版本，用测试零件验证建模、保存与文件重开。**V2 Beta 是主线版本，V1 保留独立回退分支。**
 
 **[下载 Windows V2 Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.1/NX-Agent-Kit-v2.0.0-beta.1.zip)** · [发布说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) · [English](README.en.md) · [V1 回退](#回退到-v1)
@@ -45,4 +47,6 @@
 
 ## 许可与来源
 
-完整项目沿用[原基线](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。[MIT 文本](LICENSE)中的版权声明为 Copyright (c) 2026 点寒，仅适用于权利人以 MIT 授权的部分。各组件来源、作者与许可见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目不提供 Siemens NX、许可、开发文档或模型推理服务。
+V1 及其衍生部分沿用[原基线](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。[MIT 文本](LICENSE)中的版权声明为 Copyright (c) 2026 火条猴，仅适用于权利人以 MIT 授权的部分。各组件来源、作者与许可见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目不提供 Siemens NX、许可、开发文档或模型推理服务。
+
+**自研组件（源码可见，限制再分发）**　范围见[逐文件清单](LICENSE-SCOPE.json)与[审计说明](docs/LICENSE-AUDIT.md)。仅明确标注 `LicenseRef-NXAK-Personal-1.1` 的独立组件适用[个人与小规模使用许可](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/LICENSE-PERSONAL.md)。个人收费接单免费。同一组织及关联方合计不超过 10 名实际使用者可免费用于内部业务。超过 10 人须事先取得火条猴的书面授权，是否收费由火条猴决定。无论人数或是否收费，使用受限代码开发其他产品、对外分发或提供软件服务均须事先取得书面授权。既有 GPL、MIT、第三方组件和已发布版本的许可不变。
