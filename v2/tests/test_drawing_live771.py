@@ -43,7 +43,7 @@ class DrawingLive(unittest.TestCase):
         self.part.FullPath = target
         return self.part
 
-    def create(self, nx, session, document, progress):
+    def create(self, nx, session, document, progress, guard, events):
         self.part.Bodies = [NS(IsSolidBody=True)]
         self.part.Features = [NS(Tag=1), NS(Tag=2)]
         for name in self.summary["stages"]:
@@ -97,6 +97,19 @@ class DrawingLive(unittest.TestCase):
         self.part.Save.assert_not_called()
         self.session.UndoToMark.assert_not_called()
         self.assertEqual(json.loads(self.status.read_bytes())["task_id"], result["task_id"])
+
+    def test_no_second_undo_after_uncertain_step(self):
+        def failed(nx, session, document, progress, guard, events):
+            guard()
+            events.append(dict(index=2, outcome="rollback_uncertain"))
+            raise RuntimeError("step 2 (Drill): undo not verified")
+        self.engine.execute.side_effect = failed
+        with self.assertRaises(RuntimeError):
+            self.run_plan()
+        receipt = json.loads(self.status.read_bytes())
+        self.assertEqual(receipt["state"], "rollback_uncertain")
+        self.assertEqual(receipt["repairs"][0]["index"], 2)
+        self.session.UndoToMark.assert_not_called()
 
     def test_bad_measurement(self):
         self.engine.execute.side_effect = RuntimeError("step 2 (Drill): cut failed")

@@ -10,6 +10,8 @@ import operations771
 import chains771
 import holes771
 import conflicts771
+import repair771
+import step_retry771
 
 
 def unique(pairs):
@@ -203,9 +205,19 @@ def read_holes(nx, session, document, steps):
     return rows
 
 
-def execute(nx, session, document, progress):
+def execute(nx, session, document, progress, guard=None, events=None):
     steps, summary = compile_plan(document)
-    result = feature_plan.execute(nx, session, steps, progress)
+    if events is None:
+        events = []
+
+    def run_step(part, uf, index, apply):
+        def measure(body):
+            return feature_plan.solid_ops.measure(uf, body)
+        return step_retry771.run(nx, session, part, index, steps, apply,
+                                 repair771.diagnose, measure, guard, events)
+
+    # Only the guarded, reviewed path has permission to retry.
+    result = feature_plan.execute(nx, session, steps, progress, run_step if guard is not None else None)
     result["bounds_mm"] = exact_bounds(nx, session)
     drawing771.check_target(document["target"], result)
     readings = read_holes(nx, session, document, steps)

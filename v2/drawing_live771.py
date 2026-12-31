@@ -14,7 +14,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "chains771", "holes771", "conflicts771", "plan771")
+ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "chains771", "holes771", "conflicts771", "repair771", "step_retry771", "plan771")
 SOURCES = ("drawing_live771", "channel") + ENGINE
 PROFILE = "drawing771"
 REQUEST = "nxak_draw_once:"
@@ -125,6 +125,7 @@ def dialog(summary, task):
         "Task " + task[:8] + "    Plan " + summary["digest"][:16],
         "Size (mm) " + size + "    Operations " + str(summary["operations"]),
         "Stages " + str(len(summary["stages"])),
+        "Equivalent retries after verified undo: once per step, up to 3 total.",
         "Drawing " + summary["title"],
         "Volume check " + ("yes" if summary.get("volume_checked") else "no")
         + "    Unused dimensions " + str(len(summary.get("unused", []))),
@@ -151,7 +152,7 @@ def execute(nx, session, ask):
     binding = identity()
     engine = load_engine()
     task = secrets.token_hex(16)
-    record = dict(task_id=task, pid=os.getpid(), binding=binding, stages=0)
+    record = dict(task_id=task, pid=os.getpid(), binding=binding, stages=0, repairs=[])
 
     def report(state):
         record["state"] = state
@@ -200,7 +201,12 @@ def execute(nx, session, ask):
             report("running")
             time.sleep(1.0)
 
-        result = engine.execute(nx, session, document, progress)
+        def guard():
+            check(nx, session, part, target)
+            if time.monotonic() >= until or identity() != binding:
+                raise RuntimeError("expired or changed plan")
+
+        result = engine.execute(nx, session, document, progress, guard, record["repairs"])
         check(nx, session, part, target)
         if time.monotonic() >= until or identity() != binding:
             raise RuntimeError("expired or changed plan")
@@ -222,7 +228,9 @@ def execute(nx, session, ask):
         return report("completed")
     except (Exception, KeyboardInterrupt) as exc:
         state = "failed"
-        if mark is not None:
+        if record["repairs"] and record["repairs"][-1]["outcome"] == "rollback_uncertain":
+            state = "rollback_uncertain"
+        elif mark is not None:
             state = "rollback_uncertain"
             try:
                 check(nx, session, part, target)

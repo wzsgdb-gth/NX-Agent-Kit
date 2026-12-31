@@ -1,44 +1,24 @@
 # NX-Agent-Kit V2
 
-**07.71 开发版** 支持[图纸驱动的动态前台建模](v2/DRAWING771.md)。视觉 Agent 根据用户附图编排毫米尺寸和特征，专用 MCP 负责审阅、提交和查询。需在 UG 确认后才新建测试件。随包的原有 WorkBuddy 插件仍为 0.7.70，图纸服务须单独启动。
+**Beta 4 · 0.7.71**　用本机 AI Agent 连接 Siemens NX（UG），选择目标版本，在后台创建并重开测试件，或经本人确认在前台分步建模。核心负责版本、执行与校验。专业 Skill、知识库和第三方 MCP 由用户按需选择。
 
-[Kart Master 前台分步演示](v2/KART770.md)已加入本地开发版。
-
-本分支正在开发 **07.70 原生关联建模**。支持[原生轮毂、阶梯轴、轴承座与箱体](v2/NATIVE702.md)。新增[完全约束草图、关联轴承座、阵列镜像和已有零件副本修改](v2/NATIVE703.md)。见[改尺寸与生成系列零件](v2/PARAMETRIC.md)。下方公开下载仍为 Beta 3，不含开发版功能。
-
-**V2 Beta 3 · 0.7.69**　[标准库核心](v2/CORE_BUNDLE.md)可以独立运行。[MCP 与 Skill 宿主](v2/PLUGINS.md)可单独安装或撤下。见[独立性核查](docs/CORE-INDEPENDENCE-0769.md)。
-
-[可选扩展目录](docs/EXTERNAL-SKILLS.md) · 工业知识、机械设计 Skill、工程图识别和第三方 MCP。按需自行下载，基础建模无需安装。
-
-> 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
-
-让本机 AI Agent 通过 MCP 连接 Siemens NX（UG）。先离线预览参数，再选择本机 NX 版本，用测试零件验证建模、保存与文件重开。**V2 Beta 是主线版本，V1 保留独立回退分支。**
-
-**[下载 Windows V2 Beta 3](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/NX-Agent-Kit-v2.0.0-beta.3.zip)** · [发布说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3) · [English](README.en.md) · [V1 回退](#回退到-v1) · [Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2)
-
-**单机推荐**　完成安装和检查后，打开 v2/Start-V2.cmd 选 **8**。仅发现一套 UG 时自动选择，多套时按编号选。生成 13 项工具的精简配置，核对后自行导入。试用[六种组合零件](v2/COMPOUND.md)前请先离线预览。详见[安装、任务恢复与验收范围](docs/V2-BETA3.md)。
+**[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 3](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
 
 ## 第一次使用
 
-解压前请将下列命令的结果与 [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/SHA256SUMS.txt) 核对。一致后解压到全新的本机纯英文可写目录，例如 D:\NXAK\beta3\engine
+准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）及可用的 Python 依赖源。真实建模还需要相应 UG 安装和许可。使用支持本机 stdio MCP 的客户端。
 
-~~~powershell
-Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.3.zip -Algorithm SHA256
-~~~
+1. 下载上方安装包，核对 SHA-256 后完整解压到全新本机可写英文目录，例如 `D:\NXAK\Beta4`。保留旧目录、配置和零件备份。
+2. 双击 **01-安装V2.cmd**。它会在 v2/.venv 安装依赖并自检。按 **Y** 生成精简 MCP 配置，多版共存时按编号选择。按 **N** 可只安装。无 UG 时可用 v2/Start-V2.cmd 选 6 离线预览。
+3. 打开屏幕上 **Profile** 指向的配置，核对目标版本和路径，按客户端要求合并服务并新建会话。不要覆盖已有配置。移动目录或切换安装后，用 v2/Start-V2.cmd 选 8 重新生成。需要复查时运行 **02-检查V2.cmd**。
 
-准备 Windows x64、带 Python Launcher 和 Tcl/Tk 的外部 Python 3.12，以及可用的 Python 依赖源。实际建模还需要已安装的 NX 和相应许可。连接 Agent 时，客户端须支持本地 stdio MCP。
+## 选用建模方式
 
-1. 将 `NX-Agent-Kit-v2.0.0-beta.3.zip` 完整解压到新的、长期保留的可写目录。已有 V1 的用户请保留原目录、客户端配置和零件备份。
-2. 双击 **`01-安装V2.cmd`**，在 `v2/.venv` 安装依赖。完成后运行 **`02-检查V2.cmd`**。如果未安装 NX，可先做下一步的离线预览。
-3. 打开 **`v2/Start-V2.cmd`**，选 **6** 进入管理器，点击「一键预览四件套」。应看到四孔板、轮廓拉伸件、回转套筒和扇形拉伸件的参数与理论体积。预览不会生成 PRT，也不会占用 NX 许可。
-4. 已安装 NX 时，在管理器选择含 `NXBIN` 或 `UGII` 的根目录。点击「检查环境」和「验证 MCP 服务」，通过后「新建独立配置」。将生成的 JSON 导入单独的测试客户端配置，保留其他服务。发现多套 NX 时请明确选版。
-5. 需要后台建模时，重新打开启动菜单，选 **7** 生成包含后台服务的独立候选配置，按提示选择目标安装并检查 `nxak-profile.json`。同一测试环境只启用一套 NX 配置。提交任务会尝试启动独立 NX 进程并占用许可。
+- **图纸前台建模**　按[图纸服务说明](v2/DRAWING771.md)单独配置。视觉 Agent 读图，提交前检查尺寸链、孔位和材料冲突。UG 内确认后只新建未保存件。可识别的失败在撤销核验后允许等价重试，每步一次、每件最多三次。状态不明时停止并人工复核。
+- **参数化与后台任务**　见[改尺寸](v2/PARAMETRIC.md)、[原生特征](v2/NATIVE702.md)、[约束、阵列和副本编辑](v2/NATIVE703.md)。按目标版本保存和复查。不要将支持的特征示例等同于任意图纸自动转换。
+- **可选组件**　[WorkBuddy 插件](docs/V2-WORKBUDDY.md)和[插件宿主](v2/PLUGINS.md)单独配置。精简配置与 WorkBuddy 插件均不自动注册图纸服务。另见[核心范围](docs/CORE-INDEPENDENCE-0769.md)。
 
-安装脚本会准备 WorkBuddy 所需的 Python 依赖。插件注册、客户端配置导入和 NX 内授权需要另行完成。配置含本机路径，移动目录或更换 NX 后请重新生成。
-
-[初次体验](v2/FIRST_RUN.md) · [桌面管理器](v2/MANAGER.md) · [多版本选择](v2/PROFILE_CANDIDATE.md) · [前台授权流程](v2/EXECUTION_MODES.md) · [插件开发](v2/PLUGIN_SDK.md)
-
-[WorkBuddy 本机插件生成与验证](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.3/docs/V2-WORKBUDDY.md)
+> 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
 
 ## 用一块测试件验证
 
@@ -61,7 +41,7 @@ Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.3.zip -Algorithm SHA256
 
 ## 回退到 V1
 
-如需恢复 [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1)，请先等任务结束，停用 Beta 3 连接器，再从单独目录恢复旧引擎及配套配置。不要混用两版插件和引擎。
+如需恢复 [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1)，请先等任务结束，停用 Beta 4 连接器，再从单独目录恢复旧引擎及配套配置。不要混用两版插件和引擎。
 
 先等待任务结束并保存工作，停用 V2 的 NX 连接器，恢复原 V1 客户端配置。若需重装，请将 [V1 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v1-archive/NX-Agent-Kit-V1.zip) 解压到单独目录，按 [legacy/v1 分支指南](https://github.com/wzsgdb-gth/NX-Agent-Kit/tree/legacy/v1) 操作。公共归档不含个人配置。回退配置不会撤销已保存的零件修改。
 

@@ -1,42 +1,18 @@
 # NX-Agent-Kit V2
 
-**07.71 development build** adds a separate [drawing-driven live service](v2/DRAWING771.md). A vision agent interprets the drawing and supplies the features. NX requires confirmation before creating a new unsaved test part. The bundled WorkBuddy generator remains at 0.7.70.
+**Beta 4 · 0.7.71** connects a local agent to Siemens NX over MCP. Choose an installation, run background jobs and verify saved parts, or review a drawing plan before building in an interactive session.
 
-See [fully constrained sketches, associative bearing supports, feature patterns, mirrors and editing copies of existing parts](v2/NATIVE703.md). This branch adds [native NX expressions for hubs and shafts](v2/NATIVE702.md) and [07.70 parametric part families](v2/PARAMETRIC.md). The published Beta 3 download below predates these features.
-
-**V2 Beta 3 · 0.7.69** — Run the [standalone core](v2/CORE_BUNDLE.md) separately from the [optional MCP and Skill host](v2/PLUGINS.md). See the [audit](docs/CORE-INDEPENDENCE-0769.md).
-
-[Optional extensions (Chinese)](docs/EXTERNAL-SKILLS.md) · Browse engineering references, skills, drawing tools and MCP servers. Download only what you need.
-
-> Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
-
-Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
-
-**[Download V2 Beta 3 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/NX-Agent-Kit-v2.0.0-beta.3.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3) · [简体中文](README.md) · [Return to V1](#return-to-v1) · [Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2)
-
-[Optional local WorkBuddy plugin](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.3/docs/V2-WORKBUDDY.md)
-
-**Quick setup** — After installation and checks, choose **8** in v2/Start-V2.cmd. One NX installation is selected automatically. With multiple installations, choose a number. Review the 13-tool profile before importing it. Preview the [six compound parts](v2/COMPOUND.md) offline first. See [setup and recovery](docs/V2-BETA3.md).
+**[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 3 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
 
 ## First run
 
-Compare the ZIP hash with [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/SHA256SUMS.txt) before extraction. Use a fresh, writable local ASCII path such as D:\NXAK\beta3\engine
+1. Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. Verify the archive checksum and extract all files to a fresh writable local ASCII path. Keep older installs and profiles separate.
+2. Run **01-安装V2.cmd**. It installs dependencies and checks the environment. Press **Y** to create a compact profile, choosing the NX installation by number if prompted. Use **N** to skip. Offline preview is option 6 in v2/Start-V2.cmd.
+3. Check the selected build and the printed Profile path. Merge the entries into your local stdio MCP client and open a new session. Option 8 regenerates a profile. **02-检查V2.cmd** repeats diagnostics. Modeling requires a suitable NX installation and license.
 
-~~~powershell
-Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.3.zip -Algorithm SHA256
-~~~
+The [drawing service](v2/DRAWING771.md) requires separate setup even with the [WorkBuddy plugin](docs/V2-WORKBUDDY.md). Review the plan in NX before creating an unsaved part. A verified undo permits one equivalent retry per step, up to three per part. Stop on uncertain results. See [native features](v2/NATIVE703.md) and [optional plugins](v2/PLUGINS.md).
 
-Use Windows x64 and an external Python 3.12 installation with the Windows Python Launcher and Tcl/Tk. You need access to a Python package source. Modeling requires an installed, licensed copy of NX. To use an agent, choose a client with local stdio MCP support.
-
-1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.3.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
-2. Run **`01-安装V2.cmd`** to install dependencies into `v2/.venv`. Run **`02-检查V2.cmd`** to check the environment. You can preview sample parts without NX.
-3. Open **`v2/Start-V2.cmd`** and select **6** for the desktop manager. Click **一键预览四件套** to preview a four-hole plate, a profile extrusion, a revolved sleeve and an extruded sector. This displays parameters and theoretical volumes without creating PRT files or consuming an NX license.
-4. With NX installed, choose the installation folder containing `NXBIN` or `UGII`. Select **检查环境** (check environment), **验证 MCP 服务** (verify services) and **新建独立配置** (create a separate profile). Import the JSON into a dedicated test profile in your MCP client. Choose explicitly when multiple installations are detected.
-5. For background modeling, reopen the menu and select **7**. Choose the target installation if prompted and review the generated `nxak-profile.json` before importing it. Enable only one NX profile in the test environment. Submitting a job attempts to launch a separate licensed NX process.
-
-The installer includes Python dependencies for WorkBuddy. Register plugins, import client settings and review in-session permissions separately. Regenerate the profile after moving the installation or switching NX builds.
-
-[First steps](v2/FIRST_RUN.md) · [Manager](v2/MANAGER.md) · [Version selection](v2/PROFILE_CANDIDATE.md) · [Foreground permissions](v2/EXECUTION_MODES.md) · [Plugin SDK](v2/PLUGIN_SDK.md) (guides in Chinese)
+> Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
 
 ## Verify a test part
 

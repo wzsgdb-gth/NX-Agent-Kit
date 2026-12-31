@@ -1,6 +1,6 @@
 # NX 1872 实机验收单
 
-**已分项实测，整体验收未签收。** 2026-12-30 的 A、B、C、F、I、L 记录见[开发方案](../docs/V2-DEVELOPMENT-PLAN.md)。 Windows CI 使用模拟 NX 数据。每次验收在本机单独保存记录，写明 Git 提交、Windows 版本、NX 完整 Build、外部和内置 Python 版本、客户端、测试日期。每项填写通过、失败、受阻或未测，附脱敏回执、实际测量和截图。不要上传含路径、令牌或模型的原始文件。
+**已分项实测，整体验收未签收。** 2026-12-30 的 A、B、C、F、I、L 记录见[开发方案](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.4/docs/V2-DEVELOPMENT-PLAN.md)。 Windows CI 使用模拟 NX 数据。每次验收在本机单独保存记录，写明 Git 提交、Windows 版本、NX 完整 Build、外部和内置 Python 版本、客户端、测试日期。每项填写通过、失败、受阻或未测，附脱敏回执、实际测量和截图。不要上传含路径、令牌或模型的原始文件。
 
 使用[本地记录工具](VALIDATION_REPORT.md)生成 A 至 L 的空表并检查记录完整性。核对报告仍需要人工审核。
 
@@ -25,7 +25,7 @@ $py = '.\.venv\Scripts\python.exe'
 & $py acceptance.py --root $nx --live
 ~~~
 
-可用 --live-only 单独复验 B。运行时和适配服务共享同一次只读 Journal，最后核对会话文件消失。重连须再次运行命令并重新播放。后台 C、F 可用[已完成任务复验工具](../tools/preview7/README.md)独立重开副本。默认搜索 CreateBlockFeatureBuilder，只有 HXX 时用 --query 指定本机已知类型。review 表示返回了待核对的样例或统计。请人工完成下表的文档来源、会话版本、连接清理和重复连接检查。返回码 2 表示至少一项未取得可核对的结果。脚本没有建模、保存或后台提交入口。
+可用 --live-only 单独复验 B。运行时和适配服务共享同一次只读 Journal，最后核对会话文件消失。重连须再次运行命令并重新播放。后台 C、F 可用[已完成任务复验工具](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.4/tools/preview7/README.md)独立重开副本。默认搜索 CreateBlockFeatureBuilder，只有 HXX 时用 --query 指定本机已知类型。review 表示返回了待核对的样例或统计。请人工完成下表的文档来源、会话版本、连接清理和重复连接检查。返回码 2 表示至少一项未取得可核对的结果。脚本没有建模、保存或后台提交入口。
 
 ## 核心检查
 

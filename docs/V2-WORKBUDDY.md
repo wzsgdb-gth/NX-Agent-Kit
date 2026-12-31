@@ -1,6 +1,6 @@
-# WorkBuddy 本机插件 0.7.70 · 开发版
+# WorkBuddy 本机插件 0.7.71 · Beta 4
 
-本分支请运行 py -3.12 -I -B tools/preview7/build_candidate.py dist 并解压新生成的开发包。已发布的 [Beta 3 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.3/NX-Agent-Kit-v2.0.0-beta.3.zip) 请用[对应版本说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.3/docs/V2-WORKBUDDY.md)。开发包解压到新的纯英文目录。运行 01-安装V2.cmd 和 02-检查V2.cmd。请保留根目录的 engine.zip，无需二次解压。已发布的 Beta 2 请按[对应安装说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.2/docs/V2-WORKBUDDY.md)操作。
+按 [首页安装说明](../README.md) 完整解压 Beta 4 并运行 01-安装V2.cmd。仅使用插件时可按 N 跳过精简配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
 
 在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。首次创建专用任务目录，输出目录 plugin 必须尚不存在。
 

@@ -47,6 +47,7 @@ class Session:
             steps, summary = plan771.compile_plan(doc)
             self.pending = (summary["digest"], time.monotonic()+900, plan771.canonical(doc))
             return dict(summary, reviewed=True, image_bound=bool(self.image),
+                        recovery=dict(per_step=1, total=3, requires_verified_undo=True),
                         nx_executed=False, dimensions=doc["drawing"]["dimensions"],
                         expanded_steps=steps, target=doc["target"],
                         chains=doc.get("chains", []), hole_groups=doc.get("hole_groups", []))
@@ -112,7 +113,7 @@ def serve(image_path):
 
     @mcp.tool()
     def nxak_drawing_status(task_id: str) -> dict[str, object]:
-        """Read the matching live receipt. Only completed counts as success."""
+        """Read the matching live receipt. Inspect repairs and step_index. Only completed counts as success."""
         return agent.status(task_id)
 
     mcp.run(transport="stdio")

@@ -213,9 +213,19 @@ def _menu():
         elif report["status"] == "diagnosed":
             root = report["selected_root"]
         else:
-            print(json.dumps(report))
+            print("No usable UG installation detected. Use option 6 for offline preview.")
             return 2
-        bootstrap.run([python, "-I", "-B", HERE / "auto_setup69.py", "--compact", "--root", root])
+        if python != Path(sys.executable):
+            bootstrap.run([python, "-I", "-B", HERE / "auto_setup69.py", "--compact", "--root", root])
+            return 0
+        result = setup(root=Path(root), compact=True)
+        if result["status"] not in ("staged", "verified"):
+            print("Profile not ready:", result["status"], result["next_action"])
+            return 2
+        print("Selected UG:", result["build"], result["selected_root"])
+        print("Verified MCP tools:", result["verified_tools"])
+        print("Profile:", result["profile"])
+        print("Review and import only the desired entries. Your client settings are unchanged.")
         return 0
     except FAILURES:
         print("Check the V2 environment, installation and profile directory.")

@@ -39,6 +39,19 @@ class Setup(TestCase):
             self.assertEqual(auto._menu(), 0)
             self.assertEqual(run.call_args.args[0][-3:], ["--compact", "--root", str(self.root)])
 
+    def test_installer_menu_reports_checked_profile_and_rejects_drift(self):
+        with patch("bootstrap.location", return_value=(self.base, Path(auto.sys.executable))), \
+                patch("builtins.print") as output:
+            self.assertEqual(auto._menu(), 0)
+            output.assert_any_call("Verified MCP tools:", 13)
+            path, = [Path(call.args[1]) for call in output.call_args_list if call.args[0] == "Profile:"]
+            self.assertTrue(path.is_file())
+            path.write_bytes(b"changed")
+            output.reset_mock()
+            self.assertEqual(auto._menu(), 2)
+            self.assertFalse(any(call.args[0] == "Profile:" for call in output.call_args_list))
+            self.assertEqual(path.read_bytes(), b"changed")
+
     def test_diagnose_read_only(self):
         result = auto.setup(diagnose=True)
         self.assertTrue(all(result["capabilities"].values()))

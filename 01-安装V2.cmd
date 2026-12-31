@@ -26,17 +26,24 @@ goto installed
 "%py312%" -I -B bootstrap.py install --workbuddy
 :installed
 if errorlevel 1 goto failed
+rem bootstrap install has already checked pip, MCP, Windows modules and run adapt.
+".venv\Scripts\python.exe" -I -B -c "import sys, tkinter; sys.exit(sys.version_info[:2] != (3,12) or sys.prefix == sys.base_prefix)"
+if errorlevel 1 goto check_failed
 set "rc=0"
-echo Installed. Run the 02 check script in the package root for diagnostics.
-echo Next time open v2\Start-V2.cmd, choose 6, select your UG installation and verify MCP.
+echo Installation and dependency checks passed. UG licensing and modeling were not tested.
+echo You can repeat diagnostics with the 02 script. Use v2\Start-V2.cmd option 6 for offline preview.
 if defined batch goto done
-choice /c YN /n /m "Open the V2 manager now? [Y/N] "
+echo A compact MCP profile is optional. No client settings will be changed.
+"%SystemRoot%\System32\choice.exe" /c YN /n /m "Detect UG and verify a compact MCP profile now? [Y/N] "
 if errorlevel 2 goto done
 if not errorlevel 1 goto done
-".venv\Scripts\python.exe" -I -B bootstrap.py manager
+".venv\Scripts\python.exe" -I -B auto_setup69.py --menu
 if not errorlevel 1 goto done
-echo Manager failed. Verify Tcl/Tk is installed with Python 3.12.
+echo Profile setup failed. Installation is intact. Retry with v2\Start-V2.cmd option 8.
 set "rc=2"
+goto done
+:check_failed
+echo Python check failed. Verify Python 3.12 with Tcl/Tk and retry setup.
 goto done
 :missing
 echo Please install Python 3.12 for Windows with the py launcher and Tcl/Tk.

@@ -77,7 +77,7 @@ def _prism(nx, part, axis, lo, hi, pts, direction):
         curve.Blank()
 
 
-def execute(nx, session, plan, progress):
+def execute(nx, session, plan, progress, runner=None):
     validate(plan)
     part = session.Parts.Work
     if (not part or part.Tag != session.Parts.Display.Tag or list(part.Bodies)
@@ -86,23 +86,33 @@ def execute(nx, session, plan, progress):
     uf = nx.UF.UFSession.GetUFSession()
     stages = []
     current = None
-    for i, (stage, mode, shape, axis, lo, hi, *args) in enumerate(plan):
+
+    def apply(candidate, current, phase):
+        _, mode, shape, axis, lo, hi, *args = candidate
+        direction = point(axis, 1, 0, 0)
+        if shape == "cyl":
+            u, v, r = args
+            solid_ops.create(nx, part, "cylinder", dict(origin=point(axis, lo, u, v),
+                             dir=direction, d=2*r, h=hi-lo))
+        else:
+            _prism(nx, part, axis, lo, hi, args[0], direction)
+        if current is not None:
+            phase("boolean")
+            operand, = [b for b in part.Bodies if b.Tag != current.Tag]
+            solid_ops.combine(nx, part, current, operand, "unite" if mode == "add" else "subtract")
+
+    for i, step in enumerate(plan):
+        stage = step[0]
         try:
             if part.Tag != session.Parts.Work.Tag or part.Tag != session.Parts.Display.Tag:
                 raise RuntimeError("part changed")
-            direction = point(axis, 1, 0, 0)
-            if shape == "cyl":
-                u, v, r = args
-                solid_ops.create(nx, part, "cylinder", dict(origin=point(axis, lo, u, v),
-                                 dir=direction, d=2*r, h=hi-lo))
+            if runner is None:
+                apply(step, current, lambda phase: None)
+                current, = list(part.Bodies)
+                if not current.IsSolidBody:
+                    raise ValueError("expected a single solid")
             else:
-                _prism(nx, part, axis, lo, hi, args[0], direction)
-            if i:
-                operand, = [b for b in part.Bodies if b.Tag != current.Tag]
-                solid_ops.combine(nx, part, current, operand, "unite" if mode == "add" else "subtract")
-            current, = list(part.Bodies)
-            if not current.IsSolidBody:
-                raise ValueError("expected a single solid")
+                current = runner(part, uf, i+1, apply)
             if i+1 == len(plan) or plan[i+1][0] != stage:
                 stages.append(stage)
                 progress(stage)

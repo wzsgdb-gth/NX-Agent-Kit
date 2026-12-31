@@ -2,7 +2,7 @@
 
 ## 默认安装 V2 Beta
 
-新安装按 README.md 运行根目录的 01-安装V2.cmd 和 02-检查V2.cmd。验证模式加 --no-pause。使用 v2/Start-V2.cmd 选择版本、验证并生成独立配置。多版本先核对安装标识，保留已有服务和工作件。WorkBuddy 插件见 docs/V2-WORKBUDDY.md。不要自动执行旧版的 setup.ps1、install-lite.ps1 或原版客户端配置。
+新安装按 README.md 运行根目录的 01-安装V2.cmd，包含自检。02-检查V2.cmd 可独立复查。验证模式加 --no-pause。使用 v2/Start-V2.cmd 选择版本、验证并生成独立配置。多版本先核对安装标识，保留已有服务和工作件。WorkBuddy 插件见 docs/V2-WORKBUDDY.md。不要自动执行旧版的 setup.ps1、install-lite.ps1 或原版客户端配置。
 
 V2 可选工业知识、专业 Skill 和 MCP 见 docs/EXTERNAL-SKILLS.md。按需提供上游链接，默认不下载、不安装。接入参考 v2/PLUGINS.md。
 

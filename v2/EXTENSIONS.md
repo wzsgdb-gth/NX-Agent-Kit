@@ -49,7 +49,7 @@ kind 可选 skill、local、record、mcp 或 all。默认 all。查询只读索�
 
 ## 只接入选中的外部后端
 
-按[管理器说明](../tools/mcp-manager/README.md)审查后端，准备隔离环境，配置仓库根目录 .local/mcp-manager/servers.json。默认可搜索 dimsift、cadproof、partspec、zwcad 和 freecad。enabled 仅表示配置状态。不会自动安装或启用任何后端。
+按[管理器说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.4/tools/mcp-manager/README.md)审查后端，准备隔离环境，配置仓库根目录 .local/mcp-manager/servers.json。默认可搜索 dimsift、cadproof、partspec、zwcad 和 freecad。enabled 仅表示配置状态。不会自动安装或启用任何后端。
 
 下例假定已配置可信的 dimsift。运行其中一条，按需替换原 nx_resources_local 条目。--manager-python 是管理器解释器，后端自己的命令仍由本机清单决定。只在授权范围内开放调用。
 
