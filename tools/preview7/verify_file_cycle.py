@@ -324,7 +324,9 @@ async def session_client(v2, root, folder, token, proc, sketch, tube, integrated
                 raise RuntimeError("not an empty private queue")
             if name in ("nx_extrude", "nx_revolve"):
                 arguments = await make_draft(client, tube)
-            if edit and name == getattr(edit, "tool", "nx_hole"):
+            if edit and hasattr(edit, "stage_named") and name in edit.dynamic:
+                response = await edit.stage_named(name, client, folder, proc)
+            elif edit and name == getattr(edit, "tool", "nx_hole"):
                 response = await edit.stage(client, folder, proc)
             else:
                 response = await client.call_tool(name, arguments)
@@ -461,8 +463,9 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
                 or workshop.step_digest(step) != result["step_sha256"]):
             raise RuntimeError("unexpected cycle or artifacts")
         solids = len(re.findall(rb"=\s*MANIFOLD_SOLID_BREP\s*[(]", step.read_bytes(), re.I))
-        if solids != 1:
-            raise RuntimeError("expected one STEP solid record, got %d" % solids)
+        expected_solids = getattr(edit, "step_records", 1)
+        if solids != expected_solids:
+            raise RuntimeError("expected %d STEP solid records, got %d" % (expected_solids, solids))
         if step_check is not None:
             result["step_reopen"] = step_check(capture, v2, root, step, result["step_sha256"])
         return dict(result, prt_bytes=source.stat().st_size, step_bytes=step.stat().st_size,

@@ -182,6 +182,13 @@ def validate(ops, job):
         "move": "target faces start end",
         "trim": "target tool keep",
     }
+    if k == "trim" and isinstance(p, dict) and "plane" in p:
+        fields["trim"] += " plane"
+        plane = p["plane"]
+        if not isinstance(plane, dict) or set(plane) != {"origin", "normal"}:
+            raise ValueError("expected an explicit datum origin and normal")
+        ops.vector(plane["origin"])
+        ops.axis(plane["normal"])
     if k not in fields or not isinstance(p, dict) or set(p) != set(fields[k].split()):
         raise ValueError("invalid task arguments")
     if k == "datum":
@@ -230,6 +237,23 @@ def validate(ops, job):
             raise ValueError("translation too small")
 
 
+def independent_owner(body):
+    """Only one independent feature producing exactly the selected body may be removed."""
+    features = [f for f in body.GetFeatures() if f is not None]
+    if len(features) != 1:
+        raise ValueError("delete requires a single owning feature")
+    owner = features[0]
+    children = getattr(owner, "GetAllChildren", None)
+    if not callable(children):
+        raise ValueError("cannot verify complete child feature list")
+    if (any(f is not None for f in children())
+            or [b.Tag for b in owner.GetBodies() if b is not None] != [body.Tag]
+            # NX 1872 can list a block only in GetBodies(), with no extra entities.
+            or any(obj.Tag != body.Tag for obj in owner.GetEntities() if obj is not None)):
+        raise ValueError("cannot delete a shared or dependent feature")
+    return owner
+
+
 def check(ops, nx, session, job):
     validate(ops, job)
     part = session.Parts.Work
@@ -252,6 +276,7 @@ def check(ops, nx, session, job):
         if k == "delete_body":
             if len(bodies) < 2:
                 raise ValueError("cannot remove the last solid")
+            tool_state = independent_owner(target).Tag
         elif k in ("move", "delete_face"):
             tags = {str(f.Tag) for f in target.GetFaces()}
             if k == "delete_face" and len(p["faces"]) >= len(tags):
@@ -263,6 +288,10 @@ def check(ops, nx, session, job):
             tool_state = next((obj for obj in planes if obj["tag"] == p["tool"]), None)
             if tool_state is None:
                 raise ValueError("select a current datum plane")
+            if "plane" in p and any(
+                tool_state[field] != p["plane"][field] for field in ("origin", "normal")
+            ):
+                raise ValueError("selected datum plane changed; refresh nx_list_planes")
     if digest != job["snapshot"]:
         raise ValueError("selection changed")
     return part.Tag, digest, tool_state
@@ -333,21 +362,24 @@ def remove(ops, nx, part, uf, before, body, job):
     sheets = {str(b.Tag) for b in part.Bodies if b.IsSheetBody}
     deleting_body = job["kind"] == "delete_body"
     if deleting_body:
-        rule = part.ScRuleFactory.CreateRuleBodyDumb([body])
-        builder = part.Features.CreateDeleteBodyBuilder(nx.Features.Feature.Null)
+        owner = independent_owner(body)
+        features = {f.Tag for f in part.Features}
+        if owner.Tag not in features:
+            raise ValueError("owner not in current feature collection")
+        remaining = features - {owner.Tag}
+        uf.Modeling.DeleteFeature([owner.Tag])
+        if {f.Tag for f in part.Features} != remaining:
+            raise RuntimeError("unexpected feature changes after deletion")
     else:
         selected = [f for f in body.GetFaces() if str(f.Tag) in p["faces"]]
         rule = part.ScRuleFactory.CreateRuleFaceDumb(selected)
         builder = part.Features.CreateDeleteFaceBuilder(nx.Features.Feature.Null)
-    try:
-        if deleting_body:
-            builder.BodyCollector.ReplaceRules([rule], False)
-        else:
+        try:
             builder.Heal = True
             builder.FaceCollector.ReplaceRules([rule], False)
-        builder.CommitFeature()
-    finally:
-        builder.Destroy()
+            builder.CommitFeature()
+        finally:
+            builder.Destroy()
     after = ops.bodies(part)
     expected = rest if deleting_body else before
     if set(after) != set(expected) or sheets != {

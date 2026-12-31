@@ -840,6 +840,8 @@ def main(preview=None):
         if job["op"] == "engineering":
             heading = f"{session.Parts.Work.Leaf}: {job['kind']}"
             details = [f"{k}: {v}" for k, v in job["params"].items()]
+            if job["kind"] == "delete_body":
+                details.insert(0, "Removes the selected solid and its single independent owning feature.")
             if job["kind"] in ("delete_body", "delete_face"):
                 details.insert(
                     0,

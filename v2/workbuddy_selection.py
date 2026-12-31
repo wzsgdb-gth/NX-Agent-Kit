@@ -2,9 +2,29 @@
 from contextlib import contextmanager
 import secrets
 
-from solid_ops import tag
+from solid_ops import tag, vector, axis
 import workbuddy_display
 import workbuddy_attribute
+import workbuddy_datum
+import workbuddy_direct
+
+ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct)
+
+
+def planes(app):
+    data = app.live_read("nx_list_planes")
+    rows = data.get("planes")
+    if not isinstance(rows, list) or len(rows) > 32 or type(data.get("partial")) is not bool:
+        raise ValueError("invalid plane list")
+    found = {}
+    for row in rows:
+        key = tag(row["tag"])
+        if key in found:
+            raise ValueError("ambiguous datum")
+        vector(row["origin"])
+        axis(row["normal"])
+        found[key] = row
+    return found, data["partial"]
 
 
 def remember_faces(app, body, data):
@@ -80,5 +100,50 @@ def register(app, service, select):
                 raise ValueError("attributes changed; list again")
             yield stamp
 
+    @contextmanager
+    def bodies(numbers):
+        if any(type(n) is not int or n not in app.numeric_refs for n in numbers):
+            raise ValueError("use the current listed body tags")
+        refs = [app.numeric_refs[n] for n in numbers]
+        with select(app, refs, write=True) as (tags, stamp, by_id):
+            if len(by_id) <= len(tags):
+                raise ValueError("cannot delete the last solid")
+            yield tags, stamp
+
+    @app.tool()
+    def nx_list_planes() -> dict[str, object]:
+        """List up to 32 datum planes after nx_list_bodies. Refresh before trimming."""
+        app.plane_refs.clear()
+        if not app.selection:
+            raise ValueError("list a solid before selecting a trim plane")
+        found, partial = planes(app)
+        refs = {}
+        for row in found.values():
+            number = (1 << 51) + secrets.randbits(48)
+            if number in refs:
+                raise ValueError("refresh plane list")
+            refs[number] = row
+        app.plane_refs = refs
+        return dict(planes=[dict(row, tag=n) for n, row in refs.items()], partial=partial)
+
+    app.names |= {"nx_list_planes"}
+    app.inspect_names |= {"nx_list_planes"}
+    app.needs_body |= {"nx_list_planes"}
+
+    @contextmanager
+    def trim(number, *, plane):
+        ref = app.numeric_refs.get(number)
+        row = app.plane_refs.get(plane)
+        if not ref or not row:
+            raise ValueError("list current bodies then planes before trim")
+        with resolve(ref) as (target, snapshot, _):
+            latest, _ = planes(app)
+            if latest.get(row["tag"]) != row:
+                app.plane_refs.clear()
+                raise ValueError("datum plane changed; refresh nx_list_planes")
+            yield target, snapshot, row
+
+    workbuddy_direct.register(service, app.root, faces, bodies)
+    workbuddy_datum.register(service, app.root, work, trim)
     workbuddy_display.register(service, app.root, resolve, faces, work)
     workbuddy_attribute.register(service, app.root, attributes)

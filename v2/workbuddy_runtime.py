@@ -77,6 +77,8 @@ class Runtime(serve.BoundMenu):
         self.multi = frozenset()
         self.edge_sets = {}
         self.face_refs = {}
+        self.plane_refs = {}
+        self.edit_validators = {}
         self.attribute_snapshot = None
         self.selection = None
         self.owner = None
@@ -99,6 +101,7 @@ class Runtime(serve.BoundMenu):
         self.numeric_refs.clear()
         self.edge_sets.clear()
         self.face_refs.clear()
+        self.plane_refs.clear()
         self.attribute_snapshot = None
         self.selection = None
 
@@ -187,6 +190,9 @@ class Runtime(serve.BoundMenu):
             for name in self.edit_names.intersection({"nx_edge_blend", "nx_chamfer"}):
                 blocked.setdefault(name, "requires nx_list_edges")
         for read, write in (("nx_list_faces", "nx_set_face_color"),
+                            ("nx_list_faces", "nx_move_face"),
+                            ("nx_list_faces", "nx_delete_face"),
+                            ("nx_list_planes", "nx_trim"),
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:
                 blocked.setdefault(write, "requires " + read)
@@ -267,13 +273,7 @@ class Runtime(serve.BoundMenu):
             if name in shapes.NAMES:
                 shapes.validate_inputs(name, args)
             if name in self.edit_names and name not in self.multi:
-                import workbuddy_edit
-                import workbuddy_copy
-                import workbuddy_display
-                import workbuddy_attribute
-                module = next(m for m in (workbuddy_edit, workbuddy_copy, workbuddy_display,
-                                          workbuddy_attribute) if name in m.NAMES)
-                module.validate_inputs(name, args)
+                self.edit_validators[name](name, args)
             self.owner = session
         result = await self.model[name].call_tool(name, args)
         if name != "nx_task_status":
@@ -426,8 +426,12 @@ def register_edit(app):
     workbuddy_copy.register(service, app.root, resolve)
     import workbuddy_selection as selection
     selection.register(app, service, resolve_selection)
-    app.edit_names = (frozenset(adapter.NAMES) | workbuddy_copy.NAMES
-                      | selection.workbuddy_display.NAMES | selection.workbuddy_attribute.NAMES)
+    for module in (adapter, workbuddy_copy, *selection.ADAPTERS):
+        for name in module.NAMES:
+            if name in app.edit_validators:
+                raise ValueError("duplicate edit validator")
+            app.edit_validators[name] = module.validate_inputs
+    app.edit_names = frozenset(app.edit_validators)
     if {t.name for t in service._tool_manager.list_tools()} != app.edit_names:
         raise ValueError("inconsistent edit registrations")
     for tool in service._tool_manager.list_tools():
@@ -435,7 +439,7 @@ def register_edit(app):
         app.model[tool.name] = service
     app.names |= app.edit_names
     app.inspect_names |= app.edit_names
-    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute"}
+    app.needs_body |= app.edit_names - {"nx_view", "nx_set_attribute", "nx_datum_plane"}
 
 
 def register_live(app):

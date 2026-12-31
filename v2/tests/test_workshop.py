@@ -783,39 +783,106 @@ class Workshop(TestCase):
         if faces is not None:
             params["faces"] = faces
         submit(kind, params, snap)
-        return self.part.Features.CreateDeleteBodyBuilder.return_value
+        if kind == "delete_body":
+            self.body.GetFeatures.return_value = [self.feature]
+            self.feature.GetChildren.return_value = []
+            self.feature.GetAllChildren.return_value = []
+            self.feature.GetEntities.return_value = [self.body]
+            self.feature.GetBodies.return_value = [self.body]
+            self.neighbor = Mock(Tag=99)
+            self.part.Features.__iter__.return_value = [self.feature, self.neighbor]
+            return self.uf.Modeling.DeleteFeature
+
+    def remove_selected(self, tags):
+        self.assertEqual(tags, [self.feature.Tag])
+        self.part.Features.__iter__.return_value = [self.neighbor]
+        self.part.Bodies.pop(0)
 
     def test_delete_body(self):
-        b = self.deletion()
-        b.CommitFeature.side_effect = lambda: self.part.Bodies.pop(0)
+        api = self.deletion()
+        self.feature.GetEntities.return_value = []
+        api.side_effect = self.remove_selected
         self.execute()
-        b.Destroy.assert_called_once()
+        api.assert_called_once_with([self.feature.Tag])
         self.assertEqual([obj.Tag for obj in self.part.Bodies], [2])
 
+    def test_delete_shared_feature(self):
+        api = self.deletion()
+        self.feature.GetBodies.return_value = list(self.part.Bodies)
+        with self.assertRaisesRegex(ValueError, "shared"):
+            self.execute()
+        api.assert_not_called()
+
+    def test_delete_dependent_feature(self):
+        api = self.deletion()
+        self.feature.GetAllChildren.return_value = [self.neighbor]
+        with self.assertRaisesRegex(ValueError, "dependent"):
+            self.execute()
+        api.assert_not_called()
+
+    def test_delete_child_added_during_review(self):
+        api = self.deletion()
+        def new_dependency(_):
+            self.feature.GetAllChildren.return_value = [self.neighbor]
+            return True
+        with self.assertRaisesRegex(ValueError, "dependent"):
+            self.execute(new_dependency)
+        self.session.SetUndoMark.assert_not_called()
+        api.assert_not_called()
+
+    def test_delete_unverified_children(self):
+        api = self.deletion()
+        self.feature.GetAllChildren = None
+        with self.assertRaisesRegex(ValueError, "complete child"):
+            self.execute()
+        api.assert_not_called()
+
+    def test_delete_side_output(self):
+        api = self.deletion()
+        self.feature.GetEntities.return_value = [self.body, NS(Tag=555)]
+        with self.assertRaisesRegex(ValueError, "shared"):
+            self.execute()
+        api.assert_not_called()
+
+    def test_delete_multiple_owners(self):
+        api = self.deletion()
+        self.body.GetFeatures.return_value = [self.feature, self.neighbor]
+        with self.assertRaisesRegex(ValueError, "single owning"):
+            self.execute()
+        api.assert_not_called()
+
+    def test_delete_unexpected_feature_change(self):
+        api = self.deletion()
+        def wrong(tags):
+            self.remove_selected(tags)
+            self.part.Features.__iter__.return_value = []
+        api.side_effect = wrong
+        with self.assertRaisesRegex(RuntimeError, "feature changes"):
+            self.execute()
+        self.session.UndoToMark.assert_called_once()
+
     def test_delete_wrong_body(self):
-        b = self.deletion()
-        b.CommitFeature.side_effect = lambda: self.part.Bodies.pop(1)
-        with self.assertRaises(RuntimeError):
+        api = self.deletion()
+        def wrong(tags):
+            self.part.Features.__iter__.return_value = [self.neighbor]
+            self.part.Bodies.pop(1)
+        api.side_effect = wrong
+        with self.assertRaisesRegex(RuntimeError, "unexpected bodies"):
             self.execute()
         self.session.UndoToMark.assert_called_once()
 
     def test_delete_neighbor_changed(self):
-        b = self.deletion()
+        api = self.deletion()
         self.uf.Modeling.AskMassProps3d.side_effect = lambda tags, *_: (
-            [
-                184.0,
-                next(body.vol for body in self.part.Bodies if body.Tag == tags[0])
-                / 1000,
-            ],
+            [184.0, next(body.vol for body in self.part.Bodies if body.Tag == tags[0]) / 1000],
             [],
         )
-
-        def change():
-            self.part.Bodies.pop(0)
+        def change(tags):
+            self.remove_selected(tags)
             self.part.Bodies[0].vol = 3000
 
-        b.CommitFeature.side_effect = change
-        with self.assertRaises(RuntimeError):
+        api.side_effect = change
+        with self.assertRaisesRegex(RuntimeError, "another solid"):
             self.execute()
         self.session.UndoToMark.assert_called_once()
 

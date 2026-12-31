@@ -312,8 +312,12 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         app.tracker.binding = tasks.file_binding(dict(op="save", path="display.prt"))
         app.tracker.work_id = [77, "43"]
         self.pid, self.face, self.stamp = 77, "89", "c" * 64
+        self.z = 2
 
         def current(path, method, expected, *, pinned):
+            if method == "nx_list_planes":
+                plane = dict(tag="51", normal=[0,0,1], origin=[0,0,self.z])
+                return dict(result=dict(planes=[plane], partial=False))
             if method == "nx_list_faces:77":
                 row = dict(index=0, tag=self.face, type="Planar", color=42, edges=4)
                 return dict(result=dict(body_id="77", snapshot="a"*64, partial=False, faces=[row]))
@@ -327,6 +331,58 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.transport.side_effect = current
         await app.list_tools()
         return app
+
+    async def test_trim_plane_selection_expires_and_revalidates(self):
+        import task_journal as tasks
+
+        app = await self.display_app()
+        async def plane():
+            return (await self.call(app, "nx_list_planes"))["planes"][0]["tag"]
+        async def trim(key):
+            return await self.call(app, "nx_trim", body_tag=body, tool_tag=key)
+        with self.assertRaisesRegex(Exception, "list a solid"):
+            await plane()
+        body = (await self.call(app, rt.LIST))["objects"][0]["tag"]
+        old, current = await plane(), await plane()
+        self.assertTrue(2**51 <= current < 2**53)
+        for bad in (51, old, body, str(current)):
+            with self.assertRaises(Exception):
+                await trim(bad)
+        self.z = 3
+        with self.assertRaisesRegex(Exception, "plane changed"):
+            await trim(current)
+        self.assertFalse(tasks.ticket().exists())
+        await trim(await plane())
+        p = json.loads(tasks.ticket().read_bytes())["job"]["params"]
+        self.assertEqual(p["plane"], dict(origin=[0,0,3], normal=[0,0,1]))
+        self.assertEqual((p["target"], p["tool"], p["keep"]), ("77","51","back"))
+        self.assertFalse(app.plane_refs)
+
+    async def test_direct_tools_require_dependencies_and_reject_last_body(self):
+        import task_journal as tasks
+
+        app = await self.display_app([rt.LIST, "nx_delete_body", "nx_move_face", "nx_trim",
+                                      "nx_delete_face", "nx_datum_plane"])
+        self.assertEqual({t.name for t in await app.list_tools()},
+                         {rt.LIST, "nx_delete_body", "nx_datum_plane"})
+        body = (await self.call(app, rt.LIST))["objects"][0]["tag"]
+        with self.assertRaisesRegex(Exception, "last solid"):
+            await self.call(app, "nx_delete_body", body_tags=[body])
+        self.assertFalse(tasks.ticket().exists())
+        await self.call(app, "nx_datum_plane")
+        job = json.loads(tasks.ticket().read_bytes())["job"]
+        self.assertEqual(job["params"], dict(origin=[0,0,0], normal=[0,0,1]))
+
+    async def test_move_face_through_runtime(self):
+        import task_journal as tasks
+
+        app = await self.display_app()
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        key = (await self.call(app, "nx_list_faces", body_id=ref))["faces"][0]["tag"]
+        await self.call(app, "nx_move_face", face_tags=[key], from_point=[0,0,0], to_point=[1,0,0])
+        job = json.loads(tasks.ticket().read_bytes())["job"]
+        self.assertEqual(job["kind"], "move")
+        self.assertEqual(job["params"], dict(target="77", faces=["89"], start=[0,0,0], end=[1,0,0]))
 
     async def test_face_colors_bind_latest_list(self):
         import task_journal as tasks
