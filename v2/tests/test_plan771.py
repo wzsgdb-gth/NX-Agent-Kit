@@ -89,3 +89,43 @@ class DrawingPlan(unittest.TestCase):
             with patch.object(bridge.live, "STATUS", p):
                 self.assertEqual(s.status("two")["state"], "no_matching_receipt")
                 self.assertEqual(s.status("one")["state"], "completed")
+
+    def test_layout_missed_circular_array_and_tangency(self):
+        hole = self.doc["steps"][-1]
+        # The bolt is inside the square bounding box but outside the disk.
+        hole["center"] = [39, 39]
+        with self.assertRaisesRegex(ValueError, "expanded step 4 .*cut misses"):
+            plan771.compile_plan(self.doc)
+        hole["center"] = [0, 0]
+        del hole["repeat"]
+        hole["start"], hole["end"] = -1, 0
+        with self.assertRaisesRegex(ValueError, "cut misses"):
+            plan771.compile_plan(self.doc)
+
+    def test_detached_addition_and_face_contact(self):
+        pilot = self.doc["steps"][1]
+        pilot["start"] = 10.5
+        with self.assertRaisesRegex(ValueError, "expanded step 2 .*detached addition"):
+            plan771.compile_plan(self.doc)
+        pilot["start"] = 10
+        plan771.compile_plan(self.doc)
+
+    def test_cuts_between_ears_and_refill(self):
+        def box(mode, z, rect, end=10):
+            return ("Body", mode, "poly", "Z", z, end, rect)
+        base = box("add", 0, [(0,0),(40,0),(40,20),(0,20)], 2)
+        left = box("add", 2, [(0,0),(6,0),(6,20),(0,20)])
+        right = box("add", 2, [(34,0),(40,0),(40,20),(34,20)])
+        hole = ("Bore", "cut", "cyl", "Z", 3, 12, 20, 10, 2)
+        with self.assertRaisesRegex(ValueError, "cut misses"):
+            plan771._check_layout([base,left,right,hole], [40,20,10])
+        bore = ("Bore", "cut", "cyl", "Z", 3, 12, 3, 10, 2)
+        with self.assertRaisesRegex(ValueError, "repeated cut"):
+            plan771._check_layout([base,left,bore,bore], [40,20,10])
+        plan771._check_layout([base,left,bore,left,bore], [40,20,10])
+
+    def test_axis_mapping_and_arc_conservatism(self):
+        stock = ("Stock","add","poly","X",1,3,[(0,0),(5,2),(5,5,7,4)])
+        plan771._check_layout([stock,("Cut","cut","cyl","Z",-1,10,2,6,1)], [2,7,5])
+        with self.assertRaisesRegex(ValueError, "cut misses"):
+            plan771._check_layout([stock,("Cut","cut","cyl","Y",-1,10,9,4,1)], [2,7,5])

@@ -1,6 +1,7 @@
 """Shared CPython and embedded NX Python 3.7 drawing plan contract."""
 import hashlib
 import json
+import math
 import re
 
 import drawing771
@@ -50,6 +51,68 @@ def _refs(obj, depth=0):
             yield from _refs(value, depth+1)
 
 
+def _envelope(step):
+    """Conservative XYZ intervals. Arcs may extend beyond all supplied vertices."""
+    _, _, shape, axis, start, end, *args = step
+    if shape == "cyl":
+        u, v, r = args
+        spans = [(u-r, u+r), (v-r, v+r)]
+    elif any(len(p) == 4 for p in args[0]):
+        spans = [(-math.inf, math.inf)] * 2
+    else:
+        spans = [(min(coords), max(coords)) for coords in zip(*args[0])]
+    spans.insert("XYZ".index(axis), (start, end))
+    return tuple(spans)
+
+
+def _possible_contact(step, spans, prior, previous):
+    # Touching faces can unite, but cannot remove material. Leave near-contact
+    # decisions to NX for additive operands. Never infer a hit from this check.
+    cut = step[1] == "cut"
+    for (lo, hi), (a, b) in zip(spans, previous):
+        overlap = min(hi, b) - max(lo, a)
+        if (cut and overlap <= 0) or (not cut and overlap < -.001):
+            return False
+    if step[2] == prior[2] == "cyl" and step[3] == prior[3]:
+        separation = math.hypot(step[6]-prior[6], step[7]-prior[7])
+        radius_sum = step[8]+prior[8]
+        return separation < radius_sum if cut else separation <= radius_sum+.001
+    for tool, box in ((step, previous), (prior, spans)):
+        if tool[2] == "cyl":
+            plane = [pair for i, pair in enumerate(box) if i != "XYZ".index(tool[3])]
+            gaps = [max(lo-c, 0, c-hi) for (lo, hi), c in zip(plane, tool[6:8])]
+            dist = math.hypot(*gaps)
+            if (cut and dist >= tool[8]) or (not cut and dist > tool[8]+.001):
+                return False
+    return True
+
+
+def _check_layout(steps, size):
+    # A union of additive bounds contains every possible intermediate solid.
+    # Keeping individual bounds catches a cutter passing between separate ribs.
+    additions = []
+    cuts = set()
+    for index, step in enumerate(steps, 1):
+        spans = _envelope(step)
+        label = "expanded step %d (%s)" % (index, step[0])
+        if additions and not any(_possible_contact(step, spans, other, box)
+                                 for other, box in additions):
+            reason = "cut misses material" if step[1] == "cut" else "detached addition"
+            raise ValueError("%s: %s; check axis, origin and extent" % (label, reason))
+        if step[1] == "add":
+            additions.append((step, spans))
+            cuts.clear()
+        else:
+            key = json.dumps(step[2:], separators=(",", ":"), allow_nan=False)
+            if key in cuts:
+                raise ValueError("%s: repeated cut without new material" % label)
+            cuts.add(key)
+    for k, dimension in enumerate(size):
+        span = max(box[k][1] for _, box in additions) - min(box[k][0] for _, box in additions)
+        if span + .01 + 1e-11 < dimension:
+            raise ValueError("target exceeds additive envelope on " + "XYZ"[k])
+
+
 def compile_plan(document):
     if type(document) is not dict or set(document) - {"image_sha256"} != {"drawing", "steps", "target"}:
         raise ValueError("expected drawing, steps, target and optional image_sha256")
@@ -68,29 +131,7 @@ def compile_plan(document):
     stages = [s[0] for i,s in enumerate(steps) if not i or steps[i-1][0] != s[0]]
     if len(stages) > 40:
         raise ValueError("limit to 40 display stages")
-    # Upper bound from all additive operands. Circular arcs can extend past
-    # their listed endpoints, so defer those bounds to the exact NX model.
-    ranges = [[] for _ in range(3)]
-    for _, mode, shape, axis, a, b, *args in steps:
-        if mode != "add":
-            continue
-        idx = "XYZ".index(axis)
-        ranges[idx].extend([a, b])
-        i, j = [k for k in range(3) if k != idx]
-        if shape == "cyl":
-            u,v,r = args
-            ranges[i].extend([u-r,u+r])
-            ranges[j].extend([v-r,v+r])
-        elif any(len(p)>2 for p in args[0]):
-            ranges[i].append(None)
-            ranges[j].append(None)
-        else:
-            for u,v in args[0]:
-                ranges[i].append(u)
-                ranges[j].append(v)
-    for k, values in enumerate(ranges):
-        if None not in values and max(values)-min(values)+.01 < target["size_mm"][k]:
-            raise ValueError("target exceeds additive envelope on " + "XYZ"[k])
+    _check_layout(steps, target["size_mm"])
     return steps, dict(title=d["title"], image_sha256=image,
                        digest=hashlib.sha256(canonical(document).encode("ascii")).hexdigest(),
                        operations=len(steps), stages=stages, assumptions=d["assumptions"],
