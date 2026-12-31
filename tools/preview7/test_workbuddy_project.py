@@ -32,6 +32,31 @@ class WorkBuddyProject(unittest.TestCase):
         meta, _ = project.state(self.out)
         project.write(self.out / project.AUDIT / f"{stage}-{role}.json", project.receipt(meta, stage, role))
 
+    def test_local_plugin_is_separate_and_stage_bound(self):
+        import workbuddy_check_plugin as plugin
+        import zipfile
+        self.prepare()
+        dest = self.out.parent / "nxak-v2-check.zip"
+        plugin.build(self.out, dest)
+        with self.assertRaises(FileExistsError):
+            plugin.build(self.out, dest)
+        with zipfile.ZipFile(dest) as archive:
+            manifest = json.loads(archive.read(".codebuddy-plugin/plugin.json"))
+            services = json.loads(archive.read("mcp.json"))["mcpServers"]
+        self.assertEqual(manifest["name"], "nxak-v2-check")
+        entries = manifest["extensions"]["ai.workbuddy"]["connectors"]
+        self.assertEqual({c["name"] for c in entries}, set(services))
+        for role in project.ROLES:
+            item = services["nxak760-" + role]
+            self.assertEqual(item["args"], json.loads(self.config.read_bytes())
+                             ["mcpServers"]["nxak760_" + role]["args"])
+            self.fake_receipt(1, role)
+        project.transition(self.out, "reload")
+        self.assertNotEqual(json.loads(plugin.render(self.out)["mcp.json"])["mcpServers"], services)
+        project.transition(self.out, "retire")
+        with self.assertRaises(ValueError):
+            plugin.render(self.out)
+
     def test_no_overwrite_or_global_config(self):
         self.out.mkdir()
         with self.assertRaises(FileExistsError):
