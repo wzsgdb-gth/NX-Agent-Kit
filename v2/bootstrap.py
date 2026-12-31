@@ -24,11 +24,42 @@ def location():
     return env, python
 
 
+def choose_background(python, stamp, root):
+    planner = HERE / "nx_capability_plan.py"
+    query = [python, "-I", "-B", planner, "--require", "background"]
+    if root:
+        query.extend(["--root", root.resolve(strict=True)])
+    scan = subprocess.run(query, cwd=HERE, capture_output=True, timeout=90)
+    if scan.returncode not in (0, 2):
+        raise ValueError("NX discovery failed")
+    report = json.loads(scan.stdout)
+    selected = report.get("selected_root")
+    if report["status"] == "ambiguous":
+        options = [row for row in report["candidates"] if not row["missing"] and row["version_match"]]
+        for i, row in enumerate(options, 1):
+            print(i, row["build"], row["root"])
+        answer = input("Select NX number or press Enter to cancel: ").strip()
+        if not answer:
+            return
+        if answer not in {str(i) for i in range(1, len(options) + 1)}:
+            raise ValueError("invalid selection")
+        selected = options[int(answer)-1]["root"]
+    elif report["status"] != "selected" or not selected or scan.returncode:
+        print(json.dumps(report, ensure_ascii=True))
+        raise ValueError("no verified background installation")
+    parent = Path.home() / ".nxak-v2"
+    if parent.resolve() != parent.absolute():
+        raise ValueError("redirected profile directory")
+    parent.mkdir(mode=0o700, exist_ok=True)
+    run([python, "-I", "-B", HERE / "nx_profile_candidate.py", "--require", "background",
+         "--root", selected, "--out", parent / ("background-" + stamp)])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "action",
-        choices=("check", "install", "profile", "test", "retire", "manager"),
+        choices=("check", "install", "profile", "test", "retire", "manager", "candidate"),
         nargs="?",
         default="check",
     )
@@ -67,6 +98,8 @@ def main():
             run([sys.executable, "-I", "-m", "venv", env])
             with marker.open("xb") as f:
                 f.write(b"NXAK2")
+        if marker.is_symlink() or not marker.is_file() or marker.read_bytes() != b"NXAK2":
+            raise ValueError("refusing to install into a .venv not created by this installer")
         if not python.is_file() or not (env / "pyvenv.cfg").is_file():
             raise ValueError("incomplete .venv, inspect it before continuing")
         run(
@@ -95,6 +128,11 @@ def main():
             "V2 installed. Run profile to generate a verified configuration.",
             flush=True,
         )
+    if args.action == "candidate":
+        if not python.is_file():
+            raise ValueError("install V2 first")
+        choose_background(python, stamp, args.root)
+        return
     if args.action == "manager":
         if not python.is_file():
             raise ValueError("install V2 first (menu option 2)")
@@ -128,6 +166,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+    except (EOFError, OSError, ValueError, subprocess.SubprocessError) as error:
         print("V2 launcher failed:", error, file=sys.stderr)
         raise SystemExit(2)

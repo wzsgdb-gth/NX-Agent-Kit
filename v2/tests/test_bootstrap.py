@@ -37,6 +37,15 @@ class Launcher(TestCase):
             self.cli("retire")
         self.run.assert_not_called()
 
+    def test_install_will_not_change_foreign_environment(self):
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        (self.env / "pyvenv.cfg").touch()
+        with patch.object(sys, "version_info", (3, 12, 0)):
+            with self.assertRaisesRegex(ValueError, "not created"):
+                self.cli("install")
+        self.run.assert_not_called()
+
     def test_profile(self):
         self.python.parent.mkdir(parents=True)
         self.python.touch()
@@ -73,19 +82,39 @@ class Launcher(TestCase):
         self.cli("manager")
         self.run.assert_called_once_with([self.python, self.root / "manager.py"])
 
+    def test_candidate_is_explicit_when_ambiguous(self):
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        rows = [{"root": str(self.root / name), "build": name, "missing": {}, "version_match": True}
+                for name in ("1872", "2612")]
+        with patch.object(bootstrap.subprocess, "run") as scan:
+            scan.return_value.returncode = 2
+            scan.return_value.stdout = bootstrap.json.dumps({"status": "ambiguous", "candidates": rows})
+            with patch("builtins.input", return_value=""):
+                self.cli("candidate")
+            self.run.assert_not_called()
+            with patch("builtins.input", return_value="0"), self.assertRaises(ValueError):
+                self.cli("candidate")
+            self.run.assert_not_called()
+            with patch("builtins.input", return_value="2"):
+                self.cli("candidate")
+            args = self.run.call_args.args[0]
+            self.assertEqual(args[-3], rows[1]["root"])
+            self.assertEqual(args[-1].parent, self.root / ".nxak-v2")
+
     def test_windows_menu(self):
         text = (
             Path(bootstrap.__file__)
             .with_name("Start-V2.cmd")
             .read_text(encoding="ascii")
         )
-        self.assertIn("choice /c 123456Q", text)
+        self.assertIn("choice /c 1234567Q", text)
         self.assertIn(
-            "if errorlevel 7 goto end\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
+            "if errorlevel 8 goto end\nif errorlevel 7 goto candidate\nif errorlevel 6 goto manager\nif errorlevel 5 goto retire",
             text,
         )
         self.assertIn('set "NXAK_PY=py -3.12"', text)
         self.assertIn('where py.exe >nul 2>&1\nif not errorlevel 1 goto menu', text)
         self.assertIn(r'set NXAK_PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"', text)
         self.assertIn(":manager\n%NXAK_PY% -I bootstrap.py manager\ngoto done", text)
-        self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 6)
+        self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 7)
