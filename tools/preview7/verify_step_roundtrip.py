@@ -192,6 +192,7 @@ if __name__ == "__main__":
     parser.add_argument("--session", action="store_true")
     parser.add_argument("--tube", action="store_true")
     parser.add_argument("--sketch", action="store_true")
+    parser.add_argument("--integrated", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import verify_file_cycle
@@ -200,4 +201,5 @@ if __name__ == "__main__":
         return readback(capture, v2, root, source, digest, args.reference, args.tube, args.sketch)
 
     print(json.dumps(verify_file_cycle.run(args.package, args.root, args.session,
-                                           step_check=second_process, tube=args.tube, sketch=args.sketch), allow_nan=False))
+                                           step_check=second_process, tube=args.tube, sketch=args.sketch,
+                                           integrated=args.integrated), allow_nan=False))

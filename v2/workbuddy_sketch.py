@@ -41,6 +41,7 @@ def create(root):
     base = release_mcp.create(root, file_session=True, sketch_roles=roles)
     app = SketchMenu("nxak_v2_workbuddy_sketch")
     app.expected = base.expected
+    app.file_session = base.file_session
     sketch = roles["sketch"]
     pending = {}
 

@@ -29,6 +29,63 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         _, data = await app.call_tool(name, args)
         return data
 
+    async def test_model_is_opt_in_and_restricted(self):
+        with self.assertRaisesRegex(ValueError, "--live"):
+            rt.create(self.root, inspect=True)
+        app = rt.create(self.root, model=True, live=True, inspect=True)
+        rt.serve.restrict(app, ["nx_box", "nx_toolbox", "nx_list_faces"])
+        self.assertEqual({t.name for t in await app.list_tools()}, {"nx_box", "nx_toolbox"})
+        with self.assertRaises(ValueError):
+            await self.call(app, "nx_create_part", path="extra.prt")
+        with self.assertRaises(Exception):
+            await self.call(app, "nx_box", l=1, w=2, h=3)
+        self.assertFalse((self.home / ".nxak-v2/pending-task.json").exists())
+
+    async def test_model_owner_and_receipts(self):
+        import task_journal as tasks
+
+        app = rt.create(self.root, model=True)
+        first = object()
+        context = SimpleNamespace(session=first)
+        self.enterContext(patch.object(app, "get_context", return_value=context))
+        result = await self.call(app, "nx_create_part", path="new.prt")
+        key = result["task_id"]
+        self.assertEqual(key, app.pending)
+        info = await self.call(app, "nx_task_status", task_id=key)
+        self.assertEqual(info["state"], "pending_manual_review")
+        with self.assertRaises(ValueError):
+            await self.call(app, "nx_task_status", task_id="b" * 32)
+        context.session = object()
+        with self.assertRaisesRegex(ValueError, "separate process"):
+            await self.call(app, "nx_task_status", task_id=key)
+        context.session = first
+        tasks.ticket().unlink()
+        with self.assertRaises(ValueError):
+            await self.call(app, "nx_create_sketch")
+        receipt = tasks.receipt(key)
+        receipt.parent.mkdir(exist_ok=True)
+        for state in ("review_or_execution", "rollback_uncertain", "failed"):
+            receipt.write_text(json.dumps({"state": state}))
+            with self.assertRaisesRegex(ValueError, "do not retry"):
+                await self.call(app, "nx_create_part", path="other.prt")
+            self.assertFalse(tasks.ticket().exists())
+        receipt.write_text(json.dumps(dict(state="cancelled")))
+        other = await self.call(app, "nx_create_part", path="other.prt")
+        self.assertNotEqual(other["task_id"], key)
+
+    async def test_model_preserves_sketch_and_shape_validation(self):
+        app = rt.create(self.root, model=True)
+        draft = await self.call(app, "nx_create_sketch")
+        with self.assertRaisesRegex(ValueError, "XY object"):
+            await self.call(app, "nx_sketch_line", sketch_id=draft["sketch_id"],
+                            start='{"x":1,"y":2}', end={"x":2,"y":2})
+        with self.assertRaisesRegex(ValueError, "boolean"):
+            await self.call(app, "nx_box", l=1, w=1, h=1, center="true")
+        with self.assertRaisesRegex(ValueError, "integer"):
+            other = rt.create(self.root, live=True, inspect=True)
+            other.binding = (other, "test", "55")
+            await self.call(other, "nx_edges", limit="10")
+
     async def test_offline_stdio(self):
         config = StdioServerParameters(
             command=sys.executable,

@@ -111,6 +111,50 @@ class WorkBuddyRehearsal(unittest.TestCase):
         self.assertNotIn("PRIVATE", output.getvalue())
         self.assertEqual(self.cfg.read_bytes(), self.original)
 
+    def test_integrated_flags_only_on_runtime_and_still_no_apply(self):
+        original = wb.candidate(self.obj, self.base, self.py, self.nx)
+        original["mcpServers"]["nx_runtime"]["args"] += ["--live", "--inspect", "--model"]
+        for live in (True, False):
+            trial = wb.candidate(self.obj, self.base, self.py, self.nx, live=live, integrated=True)
+            self.assertEqual(original, trial)
+        with patch.object(wb, "probe_stdio") as probe:
+            report = wb.rehearse(self.cfg, self.base, self.py, self.nx, integrated=True)
+        probe.assert_not_called()
+        self.assertTrue(report["integrated"] and report["rollback_byte_exact"])
+        self.assertFalse(report["commands_executed"] or report["client_changed"])
+        self.assertEqual(self.cfg.read_bytes(), self.original)
+
+    def test_integrated_validation_cannot_be_silently_downgraded(self):
+        prepared = wb.candidate(self.obj, self.base, Path(sys.executable), self.nx, integrated=True)
+        commands = wb.checked_launches(prepared, self.base, self.nx, False, True)
+        self.assertEqual(commands["nx_runtime"][-3:], ["--live", "--inspect", "--model"])
+        with self.assertRaises(ValueError):
+            wb.checked_launches(prepared, self.base, self.nx, True)
+        prepared["mcpServers"]["nx_runtime"]["args"].remove("--inspect")
+        with self.assertRaises(ValueError):
+            wb.checked_launches(prepared, self.base, self.nx, True, True)
+
+    def test_integrated_guards_require_denial_and_no_ticket(self):
+        class Client:
+            accepted = None
+
+            async def call_tool(self, name, args):
+                from types import SimpleNamespace
+                return SimpleNamespace(isError=name != self.accepted)
+
+        client = Client()
+        wb.asyncio.run(wb.verify_offline_guards(client, self.base))
+        for client.accepted in ("nx_list_features", "nx_save_part", "nx_box"):
+            with self.assertRaises(ValueError):
+                wb.asyncio.run(wb.verify_offline_guards(client, self.base))
+        client.accepted = None
+        ticket = self.base / ".nxak-v2/pending-task.json"
+        ticket.parent.mkdir()
+        ticket.touch()
+        with self.assertRaises(ValueError):
+            wb.asyncio.run(wb.verify_offline_guards(client, self.base))
+        self.assertTrue(ticket.exists())
+
     def test_wrong_role_or_disabled(self):
         for change in ({"disabled": True}, {"args": ["-B", "other.py"]},
                        {"env": {"UGII_BASE_DIR": str(self.base)}}, {"url": "PRIVATE"}):

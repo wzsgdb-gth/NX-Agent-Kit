@@ -4,6 +4,7 @@ Only V2 task IDs are resolved. The saved artifact digest does not certify
 reopened geometry. GUI observations and cancellation are bound to one session.
 """
 import argparse
+import asyncio
 import importlib
 import math
 import secrets
@@ -67,6 +68,13 @@ class Runtime(serve.BoundMenu):
         self.observation = None
 
         self.live = live
+        self.inspect_names = frozenset()
+        self.needs_body = frozenset()
+        self.model = {}
+        self.owner = None
+        self.write_lock = asyncio.Lock()
+        self.pending = None
+        self.submitted = set()
         self.names = NAMES | LIVE if live else NAMES
         self.binding = None
         self.references = {}
@@ -149,19 +157,21 @@ class Runtime(serve.BoundMenu):
             self.observation = None
         if self.live:
             if self.binding is None:
-                blocked.update(dict.fromkeys(LIVE, "refresh after connecting the V2 Journal"))
+                blocked.update(dict.fromkeys(LIVE | self.inspect_names, "refresh after connecting the V2 Journal"))
             elif self.binding[2] is None:
                 blocked[LIST] = blocked[CHECK] = "requires a work part"
+                blocked.update(dict.fromkeys(self.inspect_names, "requires a work part"))
         if self.selected is not None:
             blocked.update({name: "not selected" for name in self.names - self.selected})
         if self.live and LIST in blocked:
-            blocked.setdefault(CHECK, "requires nx_list_bodies")
+            for name in self.needs_body | {CHECK}:
+                blocked.setdefault(name, "requires nx_list_bodies")
         if OBSERVE in blocked:
             blocked.setdefault(CANCEL, "requires observation in the same session")
         return blocked
 
     async def list_tools(self):
-        if self.live and (self.selected is None or self.selected & LIVE):
+        if self.live and (self.selected is None or self.selected & (LIVE | self.inspect_names)):
             self.discover(refresh=True)
         blocked = self.unavailable()
         return [t for t in await super().list_tools() if t.name not in blocked]
@@ -173,6 +183,16 @@ class Runtime(serve.BoundMenu):
         args = arguments or {}
         if tool is None or args.keys() - tool.parameters["properties"].keys():
             raise ValueError("unexpected arguments")
+        if name in self.model:
+            async with self.write_lock:
+                return await self.call_model(name, args)
+        if name in self.inspect_names:
+            for field in ("limit", "max_depth"):
+                if field in args and type(args[field]) is not int:
+                    raise ValueError("expected integer")
+            for field in ("body", "body_id"):
+                if args.get(field) is not None and type(args[field]) is not str:
+                    raise ValueError("expected body reference")
         if name == SUBMIT and any(type(value) not in (int, float) for value in args.values()):
             raise ValueError("expected numeric dimensions")
         if name == CHECK:
@@ -182,6 +202,65 @@ class Runtime(serve.BoundMenu):
                 if type(value) not in (int, float) or not 0 <= value < math.inf:
                     raise ValueError("expected nonnegative finite volume and tolerance")
         return await super().call_tool(name, arguments)
+
+
+    async def call_model(self, name, args):
+        import task_journal as tasks
+        import workbuddy_shapes as shapes
+
+        session = self.session()
+        if self.owner is not None and self.owner is not session:
+            raise ValueError("start a separate process for a new modeling session")
+        if name == "nx_task_status":
+            if not isinstance(args.get("task_id"), str) or args["task_id"] not in self.submitted:
+                raise ValueError("expected a task issued by this modeling session")
+        else:
+            if self.pending:
+                # A claimed ticket disappears before the Journal writes its final receipt.
+                # Never replace an uncertain task with another request.
+                status = tasks.task_status(self.pending)
+                if status["state"] not in ("completed", "cancelled", "expired"):
+                    raise ValueError("check nx_task_status and NX before continuing; do not retry")
+                if not tasks.receipt(self.pending).is_file():
+                    raise ValueError("missing final receipt; inspect NX")
+                self.pending = None
+            if name in shapes.NAMES:
+                shapes.validate_inputs(name, args)
+            self.owner = session
+        result = await self.model[name].call_tool(name, args)
+        if name != "nx_task_status":
+            data = result[1] if isinstance(result, tuple) else result
+            if not isinstance(data, dict):
+                raise ValueError("unrecognized model result; inspect NX before retrying")
+            if data.get("state") == "pending_manual_review":
+                self.pending = data["task_id"]
+                self.submitted.add(self.pending)
+                self.bind(None)
+        return result
+
+
+def register_model(app):
+    import workbuddy_sketch
+    import workbuddy_shapes
+    import task_journal
+
+    drafts = workbuddy_sketch.create(app.root)
+    shapes = serve.StrictMenu("nxak_model_shapes")
+    shapes.expected = app.expected
+    workbuddy_shapes.register(shapes, app.root, drafts.file_session)
+    if {t.name for t in shapes._tool_manager.list_tools()} != workbuddy_shapes.NAMES:
+        raise ValueError("inconsistent shape registrations")
+
+    @shapes.tool()
+    def nx_task_status(task_id: str) -> dict[str, object]:
+        """Inspect this session's review or completion receipt. Never resubmit uncertain work."""
+        return task_journal.task_status(task_id)
+
+    for service in (drafts, shapes):
+        for tool in service._tool_manager.list_tools():
+            app.add_tool(tool.fn, name=tool.name, description=tool.description)
+            app.model[tool.name] = service
+    app.names = app.names | app.model.keys()
 
 
 def register_live(app):
@@ -240,13 +319,26 @@ def register_live(app):
         return dict(result, status="success", message="V2 read-only Journal release requested.")
 
 
-def create(root, *, background=False, gui=False, live=False):
+def create(root, *, background=False, gui=False, live=False, inspect=False, model=False):
+    if inspect and not live:
+        raise ValueError("--inspect requires --live")
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("select an NX installation directory")
     app = Runtime(root, background, gui, live)
     if live:
         register_live(app)
+    if inspect:
+        import workbuddy_inspect as detail
+        detail.register(app)
+        app.inspect_names = frozenset(detail.NAMES)
+        app.needs_body = frozenset(detail.NEEDS_BODY)
+        if (not app.needs_body <= app.inspect_names or
+                {t.name for t in app._tool_manager.list_tools()} != LIVE | app.inspect_names):
+            raise ValueError("inconsistent inspection registrations")
+        app.names |= app.inspect_names
+    if model:
+        register_model(app)
     native = serve.BoundMenu("internal_runtime")
     bg.register(native, root, expected_runner=app.pin)
     windows.register(native, root)
@@ -336,8 +428,11 @@ if __name__ == "__main__":
     parser.add_argument("--background", action="store_true")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--gui", action="store_true")
+    parser.add_argument("--inspect", action="store_true")
+    parser.add_argument("--model", action="store_true")
     parser.add_argument("--only", action="append")
     args = parser.parse_args()
-    server = create(args.root, background=args.background, gui=args.gui, live=args.live)
+    server = create(args.root, background=args.background, gui=args.gui, live=args.live,
+                    inspect=args.inspect, model=args.model)
     serve.restrict(server, args.only)
     server.run(transport="stdio")

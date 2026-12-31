@@ -434,6 +434,9 @@ def read(ops, nx, session, method):
     if method == "nx_sheet_bodies":
         return sheet_data(part)
     if method == "nx_list_drafting_views":
+        if part.DrawingSheets.CurrentDrawingSheet is None:
+            return dict(views=[], partial=False, sheet_id=None, snapshot=None,
+                        no_active_sheet=True)
         sheet_id, views, digest = view_state(part)
         return {
             "sheet_id": sheet_id,

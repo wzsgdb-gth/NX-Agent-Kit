@@ -185,3 +185,16 @@ WorkBuddy 的 nx_api 使用 dev_environment 返回的 selected_id 查询本机�
 3. 例如用四条 nx_sketch_line 顺序连接 (0,0)、(20,0)、(20,12)、(0,12)、(0,0)，再用 nx_sketch_circle 在 (10,6) 添加直径 4 mm 的圆。nx_sketch_add_circle 接受半径。圆弧须显式补弦或两条半径才能闭合。nx_sketch_solve 只计算轮廓，不能验证原生约束自由度。
 4. nx_finish_sketch 冻结轮廓后，用 nx_extrude 提交独立拉伸。示例厚度 5 mm，理论体积 1200 − 20π mm³。旋转使用 nx_revolve，仅允许合适的凸多边形和外侧或边界轴。两项均需已绑定的工作件与 NX 人工确认。禁止对结果不明的任务自动重试。
 5. 确认成功后再保存、关闭和重开核对。未提交的草稿可以 discard_draft。不能用它撤销已经交给 NX 的操作。
+
+## WorkBuddy 统一运行入口
+
+07.42 允许在同一个 stdio 进程中组合只读查询、文件、草图和独立实体建模。使用包含完整依赖的外部 Python 启动完整包，在 v2 目录中运行。
+
+~~~powershell
+& $p -I -B workbuddy_runtime.py --root $nx --live --inspect --model
+~~~
+
+- --live 绑定同版只读 Journal，--inspect 增加特征、拓扑、装配结构和图纸等 13 项查询。刷新工具列表或 nx_toolbox 后，再通过 nx_list_bodies 获取当次引用。每个实体最多读取 80 条边，nx_edges 按实测长度降序排列。标有 partial 的列表不能代表全部对象。未打开图纸时视图列表为空，no_active_sheet 为真，无法据此修改图纸。
+- --model 启用 07.41 的草图与文件会话，以及独立长方体、圆柱、圆锥、球、阶梯轴、圆管。仅支持 create 且无目标体。阶梯轴沿 X 轴从零开始，每段输入 d 和 len，圆管要求单位方向。带轮粗坯不能替代带轮毂与键槽的完整带轮，因此未在此入口提供。
+- 请先用 nx_create_part 或 nx_open_part 提交测试件任务，结束监听后在 NX 播放 task_journal.py 确认，再用同一服务的 nx_task_status 查询返回的 task_id。确认成功后才能基于该文件提交建模。只读查询不会绑定写入目标。提交后旧的实体引用失效，回读需要重新开启 Journal 并列举实体。任务回执只限同一进程和建模会话。状态未知、未完成或失败时禁止重复写入，请先检查 NX 和回执。
+- --background 和 --gui 仍需显式启用。仅使用示例命令时，离线有 32 项，连接到有工作件的测试会话时有 48 项。列出工具不证明对应许可证或编辑能力可用。使用 --only 缩小范围时请同时选择必要的查询、文件绑定与任务状态工具。旧入口和当前客户端不会被自动替换。

@@ -118,7 +118,12 @@ def run(package, catalog):
             if name in roles:
                 raise ValueError("duplicate native tool")
             roles[name], native[name] = role, schema
-    runtime = workbuddy_runtime.create(code, live=True, background=False, gui=False)
+    extra = {}
+    if (code / "workbuddy_inspect.py").is_file():
+        extra["inspect"] = True
+    if (code / "workbuddy_shapes.py").is_file():
+        extra["model"] = True
+    runtime = workbuddy_runtime.create(code, live=True, background=False, gui=False, **extra)
     menus = dict(native=native, workbuddy_runtime=registered(runtime),
                  release_mcp=registered(release_mcp.create(code)),
                  standalone_adapter=core_migration.adapters())

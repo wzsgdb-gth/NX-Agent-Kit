@@ -173,6 +173,10 @@ def cycle():
         area = 800 + 12 * math.pi if __SKETCH__ else 800
         topology = (row["face_count"], row["edge_count"])
         allowed = [(7, 14)] if __SKETCH__ else [(6, 12)]
+        if __SHAFT__:
+            bounds = [0, -10, -10, 30, 10, 10]
+            volume, area = 1720 * math.pi, 640 * math.pi
+            allowed = [(5, 4), (5, 6)]
         if __TUBE__:
             bounds = [0, -6, -6, 20, 6, 6]
             volume, area = 540 * math.pi, 414 * math.pi
@@ -188,7 +192,12 @@ def cycle():
         return row
 
     perform("new")
-    if __TUBE__:
+    if __SHAFT__:
+        params = dict(origin=[0,0,0], dir=[1,0,0], segments=[dict(d=20,l=10),dict(d=12,l=20)])
+        job = dict(op="production",kind="shaft",params=params)
+        run_staged(folder, 1, job, lambda candidate: candidate == job and not list(sole().Bodies), session)
+        steps.append("shaft")
+    elif __TUBE__:
         points = [dict(x=x,y=y) for x,y in [(0,3), (20,3), (20,6), (0,6)]]
         job = dict(op="revolve", lines=[[p, points[(i+1)%4]] for i,p in enumerate(points)],
                    circles=[], angle=360, reverse=False, axis_start=dict(x=0,y=0), axis_end=dict(x=20,y=0))
@@ -200,6 +209,10 @@ def cycle():
                    circles=[[dict(x=10,y=6), 4]], distance=5, reverse=False, offset=0)
         run_staged(folder, 1, job, lambda candidate: candidate == job and not list(sole().Bodies), session)
         steps.append("extrude")
+    elif __INTEGRATED__:
+        job = dict(op="solid",kind="box",snapshot=None,params=dict(origin=[0,0,0],l=20,w=12,h=5))
+        run_staged(folder, 1, job, lambda candidate: candidate == job and not list(sole().Bodies), session)
+        steps.append("box")
     else:
         solid_ops.create(NXOpen, sole(), "box", dict(origin=[0, 0, 0], l=20, w=12, h=5))
     initial = measured()
@@ -261,7 +274,7 @@ async def make_draft(client, tube):
     return dict(sketch_id=key, distance=5)
 
 
-async def session_client(v2, root, folder, token, proc, sketch, tube):
+async def session_client(v2, root, folder, token, proc, sketch, tube, integrated, shaft):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -285,6 +298,13 @@ async def session_client(v2, root, folder, token, proc, sketch, tube):
         extra = {"nx_create_sketch", "nx_sketch_line", "nx_sketch_circle", "nx_finish_sketch"}
         if tube:
             extra = {"nx_create_sketch", "nx_sketch_rectangle", "nx_finish_sketch"}
+    if integrated:
+        args = ["-I", "-B", str(v2 / "workbuddy_runtime.py"), "--root", str(root), "--model"]
+        extra.add("nx_task_status")
+        if shaft:
+            calls.insert(1, ("nx_shaft", {"segments":[{"d":20,"len":10},{"d":12,"len":20}]}))
+        elif not (sketch or tube):
+            calls.insert(1, ("nx_box", dict(l=20,w=12,h=5,center=True,origin=[10,6,2.5])))
     tools = sorted({name for name, _ in calls} | extra)
     for name in tools:
         args.extend(["--only", name])
@@ -315,6 +335,10 @@ async def session_client(v2, root, folder, token, proc, sketch, tube):
                     or not re.fullmatch("[a-f0-9]{32}", key)):
                 raise RuntimeError("unexpected MCP response")
             ids.add(key)
+            if integrated:
+                status = await client.call_tool("nx_task_status", {"task_id":key})
+                if status.isError or status.structuredContent != dict(task_id=key, state="pending_manual_review"):
+                    raise RuntimeError("pending receipt missing")
             if (pending.resolve() != pending or pending.is_symlink() or not pending.is_file()
                     or pending.stat().st_nlink != 1 or pending.stat().st_size > 32768):
                 raise RuntimeError("unexpected queue entry")
@@ -332,13 +356,17 @@ async def session_client(v2, root, folder, token, proc, sketch, tube):
             if (ticket.exists() or receipt.resolve() != receipt or not receipt.is_file()
                     or json.loads(receipt.read_bytes())["state"] != "completed"):
                 raise RuntimeError("file task completion not verified")
+            if integrated:
+                status = await client.call_tool("nx_task_status", {"task_id":key})
+                if status.isError or status.structuredContent != dict(task_id=key, state="completed"):
+                    raise RuntimeError("final receipt missing")
     return len(ids)
 
 
-def session_run(v2, root, folder, runner, journal, env, sketch, tube):
+def session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft):
     async def drive(proc):
         async with asyncio.timeout(180):
-            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube)
+            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube, integrated, shaft)
 
     with (folder / "runner.log").open("x+b") as log:
         with subprocess.Popen(
@@ -362,7 +390,9 @@ def session_run(v2, root, folder, runner, journal, env, sketch, tube):
                 raise RuntimeError(log.read()) from exc
 
 
-def run(package, root, session=False, *, step_check=None, sketch=False, tube=False):
+def run(package, root, session=False, *, step_check=None, sketch=False, tube=False, integrated=False, shaft=False):
+    if (integrated and not session) or (shaft and (not integrated or sketch or tube)):
+        raise ValueError("integrated fixtures require one shape and --session")
     if (sketch or tube) and (not session or (sketch and tube)):
         raise ValueError("select a single sketch fixture and use --session")
     v2 = package.resolve(strict=True) / "v2"
@@ -375,7 +405,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
     runner, stamp = files._runner_stamp(root)
     with TemporaryDirectory(prefix="nxak-cycle-") as temp:
         folder = Path(temp).resolve()
-        for name in ("task_journal.py", "workshop.py", "solid_ops.py", "engineering.py"):
+        for name in ("task_journal.py", "workshop.py", "solid_ops.py", "engineering.py", "production.py"):
             capture._copy(v2 / name, folder / name)
         env = capture.nx_process.environment(root, folder)
         env["NXAK_FILE_CYCLE"] = secrets.token_hex(16)
@@ -383,6 +413,8 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
         code = code.replace("__FILE_SESSION__", str(bool(session)))
         code = code.replace("__SKETCH__", str(bool(sketch)))
         code = code.replace("__TUBE__", str(bool(tube)))
+        code = code.replace("__INTEGRATED__", str(bool(integrated)))
+        code = code.replace("__SHAFT__", str(bool(shaft)))
         ast.parse(code, feature_version=(3, 7))
         journal = folder / "cycle.py"
         with journal.open("x", encoding="ascii") as stream:
@@ -391,7 +423,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             raise RuntimeError("runner changed")
         count = 0
         if session:
-            count = session_run(v2, root, folder, runner, journal, env, sketch, tube)
+            count = session_run(v2, root, folder, runner, journal, env, sketch, tube, integrated, shaft)
         else:
             proc = subprocess.run(
                 [str(runner), str(journal)], cwd=folder, env=env,
@@ -408,6 +440,8 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
         expected = ["new", "save", "close", "open", "export_step", "save_close", "open", "close"]
         if sketch or tube:
             expected.insert(1, "revolve" if tube else "extrude")
+        elif integrated:
+            expected.insert(1, "shaft" if shaft else "box")
         if (result["operations"] != expected
                 or result["empty_after_close"] is not True
                 or files._snapshot(source)[-1] != result["prt_sha256"]
@@ -420,7 +454,7 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             result["step_reopen"] = step_check(capture, v2, root, step, result["step_sha256"])
         return dict(result, prt_bytes=source.stat().st_size, step_bytes=step.stat().st_size,
                     step_solid_records=solids, foreground_tickets_used=0,
-                    file_session=session, verified_session_receipts=count)
+                    file_session=session, verified_session_receipts=count, mcp_status_pairs=count if integrated else 0)
 
 
 if __name__ == "__main__":
@@ -430,4 +464,6 @@ if __name__ == "__main__":
     parser.add_argument("--session", action="store_true")
     parser.add_argument("--sketch", action="store_true")
     parser.add_argument("--tube", action="store_true")
+    parser.add_argument("--integrated", action="store_true")
+    parser.add_argument("--shaft", action="store_true")
     print(json.dumps(run(**vars(parser.parse_args())), allow_nan=False))

@@ -653,6 +653,14 @@ class Workshop(TestCase):
         self.stage("refresh", {"sheet": info["sheet_id"]}, info["snapshot"])
         return sheet
 
+    def test_no_active_sheet_is_readable_but_has_no_write_target(self):
+        self.part.DrawingSheets.CurrentDrawingSheet = None
+        result = self.read("nx_list_drafting_views")
+        self.assertEqual(result, dict(views=[], partial=False, sheet_id=None,
+                                      snapshot=None, no_active_sheet=True))
+        with self.assertRaisesRegex(ValueError, "open a drawing sheet"):
+            w.view_state(self.part)
+
     def test_refresh(self):
         sheet = self.stage_refresh()
         self.execute()
