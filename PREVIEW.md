@@ -1,5 +1,7 @@
 # NX Agent Kit · 本地适配开发预览版
 
+> 本文保留 V1 本地适配流程。新安装请先看 [V2 Beta 主页](README.md)。需要原版时请使用 [V1 归档](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v1-archive)。
+
 用具备终端和文件编辑权限的编程 Agent 打开本目录，发送下面这句话。
 
 > 请阅读 AGENTS.md，按我的 NX 环境创建独立适配副本，执行自检并配置本地启动入口。只用测试零件验收，报告未验证项和回退方法。

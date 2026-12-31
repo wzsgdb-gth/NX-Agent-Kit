@@ -1,155 +1,48 @@
-<div align="center">
+# NX-Agent-Kit V2
 
-# NX-Agent-Kit
+Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
 
-**Connect an AI agent to the Siemens NX installation you already use.**
+**[Download V2 Beta 1 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.1/NX-Agent-Kit-v2.0.0-beta.1.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) · [简体中文](README.md) · [Return to V1](#return-to-v1)
 
-Describe a part, look up NXOpen interfaces on your machine, and check the geometry NX saves. This developer preview has [verified a background block and PRT reopen on NX 1872](docs/RELEASE.md).
+[Optional local WorkBuddy plugin](docs/V2-WORKBUDDY.md)
 
-[![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
-[![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#quick-start)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#architecture)
-[![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#architecture)
-[![NX 1872 block test](https://img.shields.io/badge/NX%201872-Block%20tested-009999)](docs/RELEASE.md)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
+## First run
 
-[中文文档](README.md) · [Quick Start](#quick-start) · [Why NX-Agent-Kit](#why-nx-agent-kit) · [Architecture](#architecture) · [Validation Status](#validation-status) · [Extensions](#extensions) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
+Use Windows x64 and an external Python 3.12 installation with the Windows Python Launcher and Tcl/Tk. You need access to a Python package source. Modeling requires an installed, licensed copy of NX. To use an agent, choose a client with local stdio MCP support.
 
-</div>
+1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.1.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
+2. Run **`01-安装V2.cmd`** to install dependencies into `v2/.venv`. Run **`02-检查V2.cmd`** to check the environment. You can preview sample parts without NX.
+3. Open **`v2/Start-V2.cmd`** and select **6** for the desktop manager. Click **一键预览四件套** to preview a four-hole plate, a profile extrusion, a revolved sleeve and an extruded sector. This displays parameters and theoretical volumes without creating PRT files or consuming an NX license.
+4. With NX installed, choose the installation folder containing `NXBIN` or `UGII`. Select **检查环境** (check environment), **验证 MCP 服务** (verify services) and **新建独立配置** (create a separate profile). Import the JSON into a dedicated test profile in your MCP client. Choose explicitly when multiple installations are detected.
+5. For background modeling, reopen the menu and select **7**. Choose the target installation if prompted and review the generated `nxak-profile.json` before importing it. Enable only one NX profile in the test environment. Submitting a job attempts to launch a separate licensed NX process.
 
-<p align="center">
-  <img src="docs/showcase/nx-workpiece.png" alt="Flanged sleeve modeled in Siemens NX 1872 with feature tree" width="92%">
-</p>
-<p align="center">
-  <em>Real Siemens NX 1872 showcase: flanged sleeve with stepped bore, bolt-hole pattern, and full feature tree. For your first smoke test, use the parametric block example below.</em>
-</p>
+The installer includes Python dependencies for WorkBuddy. Register plugins, import client settings and review in-session permissions separately. Regenerate the profile after moving the installation or switching NX builds.
 
----
+[First steps](v2/FIRST_RUN.md) · [Manager](v2/MANAGER.md) · [Version selection](v2/PROFILE_CANDIDATE.md) · [Foreground permissions](v2/EXECUTION_MODES.md) · [Plugin SDK](v2/PLUGIN_SDK.md) (guides in Chinese)
 
-## Why NX-Agent-Kit
+## Verify a test part
 
-Siemens describes its own MCP server in the [Designcenter 2612 announcement](https://blogs.sw.siemens.com/designcenter/designcenter-2612-release-design-without-limits/). This project uses Python and NXOpen to reach installations such as NX 1872 directly through its own local services. It does not require or currently integrate the official server.
+Once the V2 background service is available, try this prompt.
 
-Keep the core unchanged while you choose the engineering instructions, reference material and external tools for each task.
+> Submit one 20 × 12 × 5 mm block job. Keep the task ID, poll that same service for status and results, and report the volume, relative file path and artifact integrity. If the state is uncertain, stop and return the task ID. Do not submit again.
 
-| Component | What you can do |
+Expect **1,200 mm³**. After completion, check the file digest and reopen the PRT in NX to verify the solid and dimensions. For interactive work, connect the matching V2 Journal on a disposable metric test part first. Verify the NX version, active part and requested permissions.
+
+## Beta coverage
+
+| Area | Evidence and limitations |
 |---|---|
-| Core | Look up local APIs, submit a background block or inspect an active work part through the live bridge. |
-| [Skills and references](resources/skills/README.md) | Search 55 external skill texts and 165 bibliographic entries. Bring your own reference material. Standards are not bundled in full. |
-| [External MCP sources](resources/mcp/README.md) | Adapt selected sources from five servers or connectors and one process manager. None are installed or enabled automatically. |
+| Version selection | NX 1872.1500 and Designcenter 2612.1700 were tested on one Windows machine. A profile binds to an installation. Switching windows does not change that binding. |
+| Modeling | Isolated processes on both versions exercised polygon extrusion, a revolved tube, a box shell with one open face, a seven-groove pulley and rollback after a conflicting cut. Tests included PRT save and reopen and STEP export. |
+| Tools | The reviewed `nx_vpulley` operation produced a keyed pulley. Background `shape=vpulley` only produces a grooved blank. Sketch rules affect local profiles. Foreground tools depend on connection and authorization. |
+| Clients | The NX Agent Kit 0.7.67 plugin in WorkBuddy returned the selected installation, the tool list and results for an existing flange. The public ZIP excludes machine-specific client settings. Verify other clients and builds, complex drawings and motion simulation separately. |
 
-Start with Windows x64, licensed Siemens NX, an agent with local shell and MCP access, and preferably 64-bit CPython 3.12. Other Python 3.10+ environments must pass dependency checks. Initial installation requires network access.
+See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/V2-DEVELOPMENT-PLAN.md). When [reporting a problem](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues), include the NX build, client version, reproduction steps and sanitized errors. Keep client files, license details, customer models and proprietary NX documents private. Cloud agents may receive prompts and tool output.
 
-## Quick Start
+## Return to V1
 
-### 1. Send this prompt to your Agent
+Finish active jobs and save your work. Disable V2 connectors and restore your previous V1 client settings. To reinstall, extract the [V1 archive](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v1-archive/NX-Agent-Kit-V1.zip) separately and follow the [legacy/v1 instructions](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/legacy/v1/README.en.md). The public archive excludes personal profiles. Restoring settings does not undo changes saved to a part.
 
-~~~text
-Install https://github.com/wzsgdb-gth/NX-Agent-Kit from main in a new persistent directory or use the current checkout.
-Read AGENTS.md and docs/AGENT-SETUP.md. Review the scripts and run `.\setup.ps1 -CheckOnly` first.
-Reuse compatible Python. If missing, you may install it for the current user from official sources.
-Install dependencies, back up my client configuration and merge nx_api and nx_runtime without overwriting other services.
-Ask me to choose if multiple NX installations are found. Leave NX and licensing unchanged.
-Report each check separately: environment, dual-server self-check, client tool call, and live NX bridge status.
-~~~
+## Licensing and credits
 
-The installer generates configuration files. Merge them into your client before reloading. Configuration templates cover **WorkBuddy, Codex, Claude Code, and Cursor** (restart WorkBuddy after merging `mcp.json` to load newly added servers; see [docs/AGENT-SETUP.md](docs/AGENT-SETUP.md)).
-
-Two PASS lines only verify server startup. In a fresh client session, call `dev_environment` and check the NX build and availability of `nx_status` before proceeding.
-
-### 2. Verify headless modeling (no NX window required)
-
-> Use `nx_background_submit` to create a 100 × 60 × 20 mm block and wait for completion. Report the saved PRT path, reopened body count, and bounding box. If interrupted, check job status and artifacts without automatically resubmitting.
-
-Keep the MCP session open until the job finishes. The built-in background submission accepts only length, width and height in millimeters. For other shapes, use a separately reviewed Journal or available live tools.
-
-Expected result: **1 solid body** with a reopened bounding box of **100 × 60 × 20 mm**.
-
-### 3. Connect to an open NX window (Live Bridge)
-
-To inspect or edit an open, unsaved work part:
-1. Sync your workspace following [the environment setup](docs/SETUP.md).
-2. In a dedicated test NX session, press **Alt+F8** and run the `setimer_host.py` path shown by `agent.py status`.
-3. Call `nx_status` and `nx_toolbox` to inspect the active work part and dynamically available tools.
-
----
-
-## Architecture
-
-Solid arrows show the core paths. Dashed arrows indicate optional lookups and external tools.
-
-```mermaid
-flowchart TB
-    A(["Local AI agent"]):::agent
-    A -. Look up .-> S["Skills and references<br/>Drawings and fits"]:::skill
-    A --> C["Core framework<br/>Two MCP servers"]:::core
-    A -. On demand .-> M["External MCP manager<br/>One-shot calls"]:::ext
-    C --> D["nx_api<br/>Local NXOpen docs"]:::core
-    C --> R["nx_runtime<br/>Execution route"]:::core
-    R --> B["Batch Journal<br/>New part"]:::core
-    R --> W["Live bridge<br/>Active work part"]:::core
-    B --> N["Siemens NX · NXOpen"]:::agent
-    W --> N
-    N --> V["Verify the result"]:::result
-    classDef agent fill:#153353,color:#ffffff,stroke:#153353
-    classDef core fill:#eaf3ff,color:#153353,stroke:#5683b5
-    classDef skill fill:#f1ecff,color:#492c78,stroke:#9875ca
-    classDef ext fill:#fff3db,color:#724509,stroke:#ca9038
-    classDef result fill:#e2f6ec,color:#14513d,stroke:#439578
-```
-
-External Python runs `nx_api` for local documentation and `nx_runtime` for tool selection. NX's own interpreter runs NXOpen code. A background Journal cannot see unsaved edits in a live session. The three built-in Skills cover setup, mechanical modeling and recorded Journal reuse. See [runtime details](docs/RUNTIME.md) and [Journal learning](docs/LEARNING.md).
-
-## Validation Status
-
-| Scope | Evidence and limitations |
-|---|---|
-| NX 1872 | A 100 × 60 × 20 mm block was saved and reopened with one solid and the expected bounding box. This does not establish arbitrary part generation. |
-| Clients | WorkBuddy configuration merge, service checks and a background job through the configured services were recorded. A native call after restarting WorkBuddy remains unverified. Config generation alone does not confirm a client works. |
-| [126 tool declarations](docs/tools.json) | Use `nx_toolbox` to check actual availability. Build, active part, handlers and licenses matter. A .NET or C++ declaration alone cannot confirm a Python binding. |
-| Drawing, CAM and CAE | Some drawing operations require unavailable handlers. Troubleshooting notes are not a validated toolpath, drawing or simulation pipeline. |
-| Other builds and fresh PCs | Test separately. Include the full Build and execution path in [compatibility reports](CONTRIBUTING.md). |
-
-## Extensions
-
-```mermaid
-flowchart TD
-    A["Define acceptance criteria"] --> B{"Tool available?"}
-    B -->|Yes| C["Run on a test copy"]
-    B -->|No| D["Check APIs and catalog"]
-    D --> E{"Extension feasible?"}
-    E -->|Yes| F["Adapt a local copy<br/>Enable with permission"]
-    E -->|No| G["Report missing API<br/>Leave core intact"]
-    F --> C
-    C --> H{"Result verified?"}
-    H -->|Yes| I["Keep evidence and config"]
-    H -->|No| J["Check side effects<br/>Restore configuration"]
-    classDef good fill:#e2f6ec,color:#14513d,stroke:#439578
-    classDef stop fill:#fff3db,color:#724509,stroke:#ca9038
-    class I good
-    class G,J stop
-```
-
-This is a recommended workflow. Only edit copies under `.local/extensions/` and authorized configuration. Reserve `.local/variants/` for separately authorized framework maintenance. A configuration rollback cannot undo edits to a part.
-
-- **Skills.** Skip external sources for simple tasks. Run `python resources/skills/lookup.py "tolerance-stackup"`. At most three suggestions are returned. Use the ID with `--outline` or `--line 1` for up to 30 lines and 1,800 characters per excerpt. Use `--standards` for bibliography searches.
-- **External tools.** Run `python tools/mcp-manager/manage.py find STEP`. [The manager](tools/mcp-manager/README.md) searches tags without starting a service. Configure approved tools in `.local/mcp-manager/servers.json` with a separate manager environment. Each call uses a fresh connection. Results show five tool names per page or a 1,200-character preview for large responses. Existing direct registrations need separate migration. Token savings depend on the client.
-- **Full upstream sources.** Run `python tools/external-sources/fetch.py --list` and select one with `--repo OWNER/REPO`. This downloads an archive without executing it. Check [adaptation instructions](tools/external-sources/AGENT.md) and licenses before use.
-
-> Ask your agent to find one suitable extension, check dependencies and licenses, adapt a local copy and report what still needs testing. Keep the core unchanged. Confirm before sending data externally, paying or escalating privileges.
-
-## FAQ
-
-**Can I use a local model?** Yes, if its host supports the needed tools and local commands. The framework has no separate dedicated GPU requirement. NX and your model have their own requirements. You provide licensing and any inference or service fees.
-
-**Do I need Alt+F8 every time?** Only load the bridge once per target interactive session. A background job can run without it. For a missing bridge, check the workspace and the selected window.
-
-**How do I update or disconnect?** Back up local extensions, parts and client settings. Regenerate configuration after moving to a new checkout. To disable a backend set its enabled flag to false. Remove only this project's client entries, finish active jobs and save work before deleting local files.
-
-**What comes next?** Priorities include more build and client reports, reproducible feature tests and independent extensions. Official MCP interoperability remains exploratory.
-
-## Safety & Licensing
-
-- Always test on disposable parts first. Never overwrite unique production files.
-- This repository provides no LLM service or Siemens NX license. Cloud agents may receive prompts and tool output. Keep local configs, license details, and customer models private when using cloud agents.
-- Licensed under [GPL-3.0](LICENSE-GPL-3.0) (following the [original baseline](BASELINE.md)). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE) for component-level notices.
+The full project follows the [original baseline](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md) under [GPL-3.0](LICENSE-GPL-3.0). The [MIT notice](LICENSE), Copyright (c) 2026 点寒, applies only to components licensed under MIT by their rights holders. See [third-party notices](THIRD_PARTY_NOTICES.md) for sources, credits and component licenses. NX software, licenses, development documentation and model inference services are supplied separately.
