@@ -45,6 +45,41 @@ class InspectJob(TestCase):
         self.assertFalse(os.path.samefile(directory / "input.prt", self.original))
         (directory / "inspection.json").write_text(json.dumps(self.data))
 
+    def test_reopened_expressions_must_match(self):
+        from types import SimpleNamespace
+        for kind in ("native_hub", "native_shaft"):
+            path = Path(__file__).resolve().parents[1] / "examples" / (kind.replace("_", "-") + ".json")
+            sample, = json.loads(path.read_bytes())
+            p = sample["params"]
+            dims = {"nxak_" + k: v for k, v in p.items()}
+            formulas = {"nxak_height": "nxak_plate + nxak_rise"}
+            if kind == "native_shaft":
+                dims.update(nxak_mid=40, nxak_height=80)
+                formulas = {"nxak_mid": "nxak_l1+nxak_l2", "nxak_height": "nxak_mid+nxak_l3"}
+            else:
+                dims.update(nxak_height=28)
+            expressions = [SimpleNamespace(Name=k, NumberValue=v, RightHandSide=formulas.get(k))
+                           for k, v in dims.items()]
+            expressions.append(SimpleNamespace(Name="p9"))
+            rows = topology_journal.expression_snapshot(SimpleNamespace(Expressions=expressions))
+            self.assertEqual(set(rows), set(dims))
+            vol = bg.shapes.recipe(sample)[2]
+            result = dict(state="completed", artifact_integrity="matched", dimensions_mm=p,
+                          expected_mm3=vol, shape=kind, artifact_sha256=self.digest)
+            data = dict(snapshot=self.snap, volume_mm3=vol, expressions=rows)
+            with patch.object(bg, "status", return_value=result), patch.object(
+                    inspect, "_read_snapshot", return_value=data) as read:
+                self.assertEqual(inspect.inspect_job(self.root, self.key)["expressions"], rows)
+                self.assertTrue(read.call_args.kwargs["native"])
+                for invalid in (dict(mm=True), dict(mm=1), dict(mm=float("nan")),
+                                dict(mm=dims["nxak_height"], formula=str(dims["nxak_height"]))):
+                    data["expressions"] = dict(rows, nxak_height=invalid)
+                    with self.assertRaises(ValueError):
+                        inspect.inspect_job(self.root, self.key)
+                data.pop("expressions")
+                with self.assertRaises(ValueError):
+                    inspect.inspect_job(self.root, self.key)
+
     def test_tool_inspects_only_a_copy(self):
         server = create("background", self.root, None)
         with patch.object(inspect.subprocess, "run", side_effect=self.run_copy):

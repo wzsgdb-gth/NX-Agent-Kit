@@ -64,6 +64,15 @@ class ParametricRoutes(TestCase):
             self.assertEqual(data, request(width))
         self.launch.assert_not_called()
 
+    def test_native_recipes_keep_dimensions_in_both_routes(self):
+        for kind in ("native-hub", "native-shaft"):
+            sample, = batch.read_input(Path(__file__).resolve().parents[1] / "examples" / (kind + ".json"))
+            for name, extra in (("nx_background_submit", {}),
+                                ("nxak_model_submit", dict(epoch=self.epoch, request_id=kind))):
+                reply = asyncio.run(self.menu.call_tool(name, dict(sample, **extra)))[1]
+                self.assertEqual(bg.shapes.read_json(bg.folder(reply["task_id"]) / "request.json"), sample)
+        self.assertEqual(self.launch.call_count, 4)
+
     def test_both_schemas_and_stored_requests(self):
         tools = {t.name: t for t in asyncio.run(self.menu.list_tools())}
         for name, extra in (("nx_background_submit", {}),

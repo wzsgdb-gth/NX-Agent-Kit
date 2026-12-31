@@ -16,7 +16,7 @@ from p9.intent import resolve_selection
 from p9.topology_schema import validate_snapshot
 
 
-def _read_snapshot(root, source, digest, preview=None):
+def _read_snapshot(root, source, digest, preview=None, *, native=False):
     import background as bg
 
     exe = bg.runner(root)
@@ -38,6 +38,8 @@ def _read_snapshot(root, source, digest, preview=None):
                 env["NXAK_JOB_HOME"] = str(bg.job_home())
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
+            if native:
+                env["NXAK_INSPECT_NATIVE"] = "1"
             if preview is not None:
                 journal = "chamfer_journal.py"
                 env["NXAK_CHAMFER_PREVIEW"] = json.dumps(preview, allow_nan=False)
@@ -91,7 +93,9 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         preview = dict(intent=dict(kind="hole_rims", diameter_mm=diameter_mm,
                                    expected_count=expected_count, side=side),
                        fingerprint=expected_fingerprint, setback_mm=setback_mm)
-    data = _read_snapshot(root, source, result["artifact_sha256"], preview)
+    native = preview is None and result["shape"] in ("native_hub", "native_shaft")
+    data = _read_snapshot(root, source, result["artifact_sha256"], preview,
+                          **({"native": True} if native else {}))
     if bg.status(task_id, True) != result:
         raise ValueError("Job changed during inspection")
     if preview and isinstance(data, dict) and data.get("denied") in (
@@ -99,6 +103,8 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
     ):
         raise ValueError("Preview declined: " + data["denied"])
     fields = {"snapshot", "volume_mm3"}
+    if native:
+        fields.add("expressions")
     if preview:
         fields.add("preview")
     if not isinstance(data, dict) or set(data) != fields:
@@ -126,6 +132,10 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         "faces": len(snapshot["faces"]), "edges": len(snapshot["edges"]),
         "cylinders": sum(f["kind"] == "cylinder" for f in snapshot["faces"]),
     }
+    if native:
+        from native702 import checked_expressions
+        report["expressions"] = checked_expressions(result["shape"], result["dimensions_mm"],
+                                                    data["expressions"])
     if cones:
         report["conical_entries"] = cones[:32]
         report["entries_truncated"] = len(cones) > 32

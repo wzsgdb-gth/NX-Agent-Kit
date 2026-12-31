@@ -251,6 +251,10 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if k == "native_shaft":
+        return _load("native702").compile_shaft(p)
+    if k == "native_hub":
+        return _load("native702").compile_plan(p)
     if k in ("compound", "parametric"):
         digest(data)
         if k == "parametric":
@@ -346,6 +350,8 @@ def execute(nx, session, data):
     job, cuts, expected = recipe(data)
     if job is None:
         raise ValueError("use the original block builder")
+    if job["op"] in ("native_hub", "native_shaft"):
+        return _load("native702").execute(nx, session, job, expected)
     if job["op"] == "compound":
         return _load("compound69").execute(ops, journal, nx, session, job, expected)
     if job["op"] in ("extrude", "revolve"):

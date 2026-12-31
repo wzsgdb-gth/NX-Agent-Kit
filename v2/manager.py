@@ -19,6 +19,8 @@ SHAPES = {
     "plate": "孔板",
     "compound": "组合建模",
     "parametric": "参数化组合件",
+    "native_shaft": "原生关联空心轴",
+    "native_hub": "原生关联凸台轮毂",
     "array_plate": "倒角阵列孔板",
     "extrude": "轮廓拉伸",
     "revolve": "旋转体",

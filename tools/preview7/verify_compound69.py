@@ -30,7 +30,25 @@ PARAMETRIC = {
 }
 
 
-async def run(package, root, home, only, parametric=False):
+COMPLEX = {
+    "bearing": ([0, 0, 0, 120, 60, 76], 202825.89504896442),
+    "housing": ([0, 0, 0, 160, 100, 62], 251981.16850866046),
+}
+NATIVE = {"native_hub": ([-50, -50, 0, 50, 50, 28], math.pi / 4 * (100**2*12 + 48**2*16 - 20**2*28))}
+
+
+SHAFT = {"native_shaft": ([-32, -32, 0, 32, 32, 80],
+                           math.pi / 4 * (64**2*12 + 48**2*28 + 32**2*40 - 16**2*74 - 26**2*6))}
+SUITES = {
+    "compound": ("compound", "compound-parts.json", {}),
+    "parametric": ("parametric", "parametric-parts.json", PARAMETRIC),
+    "complex": ("parametric", "complex-parts702.json", COMPLEX),
+    "native_hub": ("native_hub", "native-hub.json", NATIVE),
+    "native_shaft": ("native_shaft", "native-shaft.json", SHAFT),
+}
+
+
+async def run(package, root, home, only, suite="compound"):
     code = package / "v2"
     sys.path.insert(0, str(code))
     import nx_process
@@ -38,18 +56,18 @@ async def run(package, root, home, only, parametric=False):
     home.mkdir(parents=True, exist_ok=False)
     env = {k: v for k, v in os.environ.items() if k.upper() in nx_process.INHERIT}
     env.update(TEMP=str(home), TMP=str(home))
-    shape = "parametric" if parametric else "compound"
-    fixtures = json.loads((code / "examples" / (shape + "-parts.json")).read_bytes())
-    if parametric:
+    shape, file, checks = SUITES[suite]
+    fixtures = json.loads((code / "examples" / file).read_bytes())
+    if suite == "parametric":
         import family70
         fixtures.extend(json.loads(family70.family(fixtures[1], [{"od": 112}])))
-    bounds = {k: v[0] for k, v in PARAMETRIC.items()} if parametric else CASES
+    bounds = {k: v[0] for k, v in checks.items()} if checks else CASES
     cases = dict(zip(bounds, fixtures, strict=True))
     targets = {}
     for key in only or cases:
         item = cases[key]
         targets[key] = background_shapes.recipe(item)[2]
-        if parametric and not math.isclose(targets[key], PARAMETRIC[key][1], abs_tol=.001):
+        if checks and not math.isclose(targets[key], checks[key][1], abs_tol=.001):
             raise ValueError("fixture volume mismatch " + key)
     params = StdioServerParameters(command=sys.executable, env=env, cwd=str(home),
         args=["-I", "-B", str(code / "serve.py"), "background", "--root", str(root),
@@ -87,6 +105,8 @@ async def run(package, root, home, only, parametric=False):
                     or result["dimensions_mm"] != item["params"] or result["shape"] != shape):
                 raise RuntimeError("wrong artifact")
             audit = await call("inspect", task_id=job)
+            if shape in ("native_hub", "native_shaft") and not audit.get("expressions"):
+                raise RuntimeError("native expression readback missing")
             target = targets[key]
             if (audit["scope"] != "reopened_copy" or audit["units"] != "mm"
                     or not all(math.isclose(v, target, rel_tol=1e-6, abs_tol=.001)
@@ -104,12 +124,16 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for name in ("package", "root", "home"):
         cli.add_argument("--" + name, type=Path, required=True)
-    cli.add_argument("--parametric", action="store_true")
+    group = cli.add_mutually_exclusive_group()
+    for option, suite in (("--parametric", "parametric"), ("--native", "native_hub"),
+                          ("--native-shaft", "native_shaft"), ("--complex-parts", "complex")):
+        group.add_argument(option, dest="suite", action="store_const", const=suite)
+    cli.set_defaults(suite="compound")
     cli.add_argument("--only", action="append")
     options = cli.parse_args()
-    if options.only and set(options.only).difference(PARAMETRIC if options.parametric else CASES):
+    if options.only and set(options.only).difference(SUITES[options.suite][2] or CASES):
         cli.error("case does not belong to selected suite")
     if options.only and len(set(options.only)) != len(options.only):
         cli.error("duplicate case")
     asyncio.run(run(options.package.resolve(strict=True), options.root.resolve(strict=True),
-                    options.home.resolve(), options.only, options.parametric))
+                    options.home.resolve(), options.only, options.suite))

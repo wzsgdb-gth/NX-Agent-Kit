@@ -59,7 +59,7 @@ class ProfileExamples(TestCase):
         choices = schema["properties"]["shape"]["enum"]
         self.assertCountEqual(choices, [
             "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley",
-            "keyed_pulley", "flange", "plate", "array_plate", "extrude", "revolve", "arc_extrude", "compound", "parametric",
+            "keyed_pulley", "flange", "plate", "array_plate", "extrude", "revolve", "arc_extrude", "compound", "parametric", "native_hub", "native_shaft",
         ])
         for request in batch.read_input(EXAMPLE):
             self.assertIn(request["shape"], choices)

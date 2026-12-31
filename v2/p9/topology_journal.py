@@ -90,6 +90,21 @@ def open_copy():
     return folder, session, part, body, uf
 
 
+def expression_snapshot(part):
+    """Read only dimension values and the two known NXAK formula slots."""
+    rows = {}
+    for expr in part.Expressions:
+        key = expr.Name
+        if key.startswith("nxak_"):
+            if len(rows) >= 11 or key in rows or not re.fullmatch("nxak_[a-z0-9]{1,12}", key):
+                raise ValueError("unexpected native expressions")
+            row = {"mm": expr.NumberValue}
+            if key in ("nxak_height", "nxak_mid"):
+                row["formula"] = expr.RightHandSide
+            rows[key] = row
+    return rows
+
+
 def main():
     import NXOpen
 
@@ -99,7 +114,10 @@ def main():
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
     )[0][1] * 1000
     with (folder / "inspection.json").open("x", encoding="utf8") as out:
-        json.dump(dict(snapshot=snapshot, volume_mm3=volume), out, allow_nan=False)
+        result = dict(snapshot=snapshot, volume_mm3=volume)
+        if os.environ.get("NXAK_INSPECT_NATIVE") == "1":
+            result["expressions"] = expression_snapshot(part)
+        json.dump(result, out, allow_nan=False)
 
 
 if __name__ == "__main__":
