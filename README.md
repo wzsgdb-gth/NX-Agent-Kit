@@ -2,6 +2,8 @@
 
 **V2 Beta 3 · 0.7.69**　[标准库核心](v2/CORE_BUNDLE.md)可以独立运行。[MCP 与 Skill 宿主](v2/PLUGINS.md)可单独安装或撤下。见[独立性核查](docs/CORE-INDEPENDENCE-0769.md)。
 
+[可选扩展目录](docs/EXTERNAL-SKILLS.md) · 工业知识、机械设计 Skill、工程图识别和第三方 MCP。按需自行下载，基础建模无需安装。
+
 > 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
 
 让本机 AI Agent 通过 MCP 连接 Siemens NX（UG）。先离线预览参数，再选择本机 NX 版本，用测试零件验证建模、保存与文件重开。**V2 Beta 是主线版本，V1 保留独立回退分支。**
