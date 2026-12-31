@@ -4,11 +4,11 @@
 
 **Connect an AI agent to the Siemens NX installation you already use.**
 
-Describe a part, look up NXOpen interfaces on your machine, and check the geometry NX saves. This developer preview has [verified a background block and PRT reopen on NX 1872](docs/RELEASE.md).
+Describe a part, look up NXOpen interfaces on your machine, and check the geometry NX saves. The V1 preview has [verified a background block and PRT reopen on NX 1872](docs/RELEASE.md).
 
 [![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#quick-start)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#architecture)
+[![V1 Python 3.10+](https://img.shields.io/badge/V1_Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#architecture)
 [![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#architecture)
 [![NX 1872 block test](https://img.shields.io/badge/NX%201872-Block%20tested-009999)](docs/RELEASE.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
@@ -16,6 +16,22 @@ Describe a part, look up NXOpen interfaces on your machine, and check the geomet
 [中文文档](README.md) · [Quick Start](#quick-start) · [Why NX-Agent-Kit](#why-nx-agent-kit) · [Architecture](#architecture) · [Validation Status](#validation-status) · [Extensions](#extensions) · [FAQ](#faq) · [Contributing](CONTRIBUTING.md)
 
 </div>
+
+## [V2 public preview 2 · 07.54](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-preview.2)
+
+[Download the Windows bundle](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-preview.2/NXAK-07.54-V2.zip) · [SHA-256 checksums](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-preview.2/SHA256SUMS.txt) · [Report an issue](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues)
+
+Connect a local AI agent to Siemens NX (UG) through MCP. V2 includes an independent core, an optional plugin host and background modeling. Tests on NX 1872.1500 and Designcenter 2612.1700 covered creating a block, saving and reopening a PRT, exporting STEP and measuring a sample part.
+
+1. Install external Python 3.12 with the Windows py launcher and Tcl/Tk. Extract the entire ZIP into a writable folder.
+2. Open `v2/Start-V2.cmd` and select **2** to set up dependencies. Internet access or a local package source is required.
+3. Reopen the menu, choose **6** and select **一键预览四件套** to preview four examples without NX. Creating actual parts requires a licensed local NX installation.
+
+Use a separate client profile and disposable test parts. Production use and full V1 compatibility have not been validated. The optional Siemens MCP connection and tool discovery were verified, data retrieval is pending. Keep your existing V1 installation.
+
+---
+
+## V1 setup and examples
 
 <p align="center">
   <img src="docs/showcase/nx-workpiece.png" alt="Flanged sleeve modeled in Siemens NX 1872 with feature tree" width="92%">

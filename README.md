@@ -6,11 +6,11 @@
 
 NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需求，让本机 Agent 查找对应版本的 NXOpen 接口、调用 UG 建模，再用实际尺寸核对结果。
 
-**开发预览** · 已在 NX 1872 实测后台建模与 PRT 重开核验 · [查看验证范围](docs/RELEASE.md)
+**V1 历史记录** · 已在 NX 1872 实测后台建模与 PRT 重开核验 · [查看验证范围](docs/RELEASE.md)
 
 [![CI](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml/badge.svg)](https://github.com/wzsgdb-gth/NX-Agent-Kit/actions/workflows/ci.yml)
 [![Windows x64](https://img.shields.io/badge/Platform-Windows%20x64-0078D6?logo=windows&logoColor=white)](#快速开始)
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#技术路线)
+[![V1 Python 3.10+](https://img.shields.io/badge/V1_Python-3.10%2B%20(No%20Build)-3776AB?logo=python&logoColor=white)](#技术路线)
 [![MCP Dual Server](https://img.shields.io/badge/MCP-nx__api%20%2B%20nx__runtime-6E56CF)](#技术路线)
 [![NX 1872 基础建模实测](https://img.shields.io/badge/NX%201872-Block%20tested-009999)](docs/RELEASE.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE-GPL-3.0)
@@ -18,6 +18,22 @@ NX-Agent-Kit 是一个开源机械设计框架。用自然语言提出零件需�
 [English](README.en.md) · [快速开始](#快速开始) · [核心优势](#核心优势) · [能做什么](#能做什么) · [技术路线](#技术路线) · [外部扩展与本机改编](#外部扩展与本机改编) · [实测状态](#当前实测状态) · [常见问题](#常见问题) · [贡献适配](CONTRIBUTING.md)
 
 </div>
+
+## [V2 公开预览 2 · 07.54](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-preview.2)
+
+[下载 Windows 完整包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-preview.2/NXAK-07.54-V2.zip) · [试用指南](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-preview.2/v2/FIRST_RUN.md) · [校验文件](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-preview.2/SHA256SUMS.txt) · [反馈问题](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues)
+
+让本机 AI Agent 通过 MCP 使用 Siemens NX（UG）。V2 提供独立核心、可选插件宿主和后台建模。已在 Windows 上用 NX 1872.1500 与 Designcenter 2612.1700 测试创建长方体、保存并重开 PRT、导出 STEP 和测量样件。
+
+1. 准备 Windows、外部 Python 3.12（带 py 启动器和 Tcl/Tk）。完整解压 ZIP 到可写目录。
+2. 打开 `v2/Start-V2.cmd`，选 **2** 创建环境并安装依赖。需要联网或本地依赖源。
+3. 重新打开选 **6**，点击「一键预览四件套」。未安装 NX 也能核对参数和理论体积。生成实际零件需要本机 NX 和有效许可。
+
+**试用范围**　请用独立客户端配置和测试件副本。尚未完成生产验收，不能保证 V1 工具全部兼容。2612 官方 MCP 已验证连接和工具发现，实际模型读取仍待验证。已有 V1 可继续使用，无需覆盖安装。
+
+---
+
+## V1 使用说明与历史演示
 
 <p align="center">
   <img src="docs/showcase/nx-workpiece.png" alt="UG NX 1872 中的法兰套筒与建模特征树" width="92%">
