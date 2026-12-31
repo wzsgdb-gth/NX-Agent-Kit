@@ -70,7 +70,7 @@ class DrawingPlan(unittest.TestCase):
 
     def test_image_binding(self):
         with TemporaryDirectory() as tmp:
-            p = Path(tmp)/"drawing.png"
+            p = Path(tmp).resolve()/"drawing.png"
             p.write_bytes(b"not a png")
             with self.assertRaises(ValueError):
                 bridge.Session(p)
@@ -83,7 +83,7 @@ class DrawingPlan(unittest.TestCase):
 
     def test_no_cross_task_status(self):
         with TemporaryDirectory() as tmp:
-            p = Path(tmp)/"status.json"
+            p = Path(tmp).resolve()/"status.json"
             s = bridge.Session()
             p.write_text(json.dumps(dict(binding=s.binding, task_id="one",state="completed")))
             with patch.object(bridge.live, "STATUS", p):
