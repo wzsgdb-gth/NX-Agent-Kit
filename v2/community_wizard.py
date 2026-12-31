@@ -106,7 +106,9 @@ def _run():
     args.publish = result["publish_sha256"]
     try:
         published = _share(args)
-    except (OSError, RuntimeError, ValueError, sqlite3.Error, KeyboardInterrupt):
+    except (OSError, RuntimeError, ValueError, sqlite3.Error, KeyboardInterrupt) as exc:
+        if type(exc) is ValueError and str(exc).startswith("中断阶段："):
+            print(str(exc))
         print("未确认发布结果，已停止。请先查看 GitHub，仓库可能已创建或已公开，请勿直接重试。")
         return 1
     print("已公开源码，此后关闭向导不会撤回上传。", published["source"])

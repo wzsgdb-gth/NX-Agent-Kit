@@ -92,6 +92,15 @@ def _snapshot(cwd, files):
     return _oid(_run(cwd, ["git", "commit-tree", tree, "-m", "Publish NX adapter snapshot"]))
 
 
+class PublicationError(RuntimeError):
+    """Expose a fixed stage only. Never relay command output to a public draft."""
+
+    def __init__(self, stage):
+        self.stage = stage
+        super().__init__(f"{stage}: publication not confirmed; repository may already exist "
+                         "or contain the snapshot. Check GitHub manually before retrying.")
+
+
 def upload(files, target, digest):
     """Publish one explicitly approved snapshot, never reuse a repository."""
     if type(files) is not dict:
@@ -106,8 +115,10 @@ def upload(files, target, digest):
         if (user.get("login") != owner or user.get("type") != "User"
                 or type(user.get("id")) is not int):
             raise RuntimeError("target must match the signed-in GitHub login exactly")
+        stage = "创建仓库"
         try:
             created = _api(cwd, "user/repos", dict(name=repo, private=False, auto_init=False))
+            stage = "核对远端身份"
             repo_id = created.get("id")
             branch = created.get("default_branch")
             if type(repo_id) is not int or not isinstance(branch, str) or not re.fullmatch(
@@ -124,14 +135,19 @@ def upload(files, target, digest):
                     raise RuntimeError("wrong repository or owner")
             ref = f"refs/heads/{branch}"
             # An empty lease only allows creation of a ref that does not yet exist.
-            _run(cwd, ["git", "-c", "credential.helper=!gh auth git-credential",
-                       "-c", "http.followRedirects=false", "push",
-                       f"--force-with-lease={ref}:", url + ".git", f"{commit}:{ref}"])
+            git = ["git", "-c", "http.version=HTTP/1.1"]
+            if os.name == "nt":
+                git += ["-c", "http.sslBackend=openssl"]
+            git += ["-c", "credential.helper=!gh auth git-credential",
+                    "-c", "http.followRedirects=false"]
+            stage = "检查空仓库"
+            if _run(cwd, git + ["ls-remote", url + ".git"]).strip():
+                raise RuntimeError("unexpected existing refs")
+            stage = "推送快照"
+            _run(cwd, git + ["push", f"--force-with-lease={ref}:", url + ".git", f"{commit}:{ref}"])
+            stage = "验证远端提交"
             if _api(cwd, f"repos/{target}/git/ref/heads/{branch}").get("object", {}).get("sha") != commit:
                 raise RuntimeError("remote commit was not confirmed")
         except (RuntimeError, AttributeError):
-            raise RuntimeError(
-                f"publication not confirmed; {target} may already exist, be empty, or "
-                "contain the public snapshot. Check GitHub manually before retrying."
-            ) from None
+            raise PublicationError(stage) from None
     return f"{url}/commit/{commit}"

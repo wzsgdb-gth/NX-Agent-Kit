@@ -26,6 +26,8 @@ class Upload(unittest.TestCase):
 
     def fake(self, args, **kwargs):
         self.commands.append(args)
+        if "ls-remote" in args:
+            return getattr(self, "refs", b"")
         if args[0] == "git":
             return self.sha.encode() + b"\n"
         self.assertEqual(args[:4], ["gh", "api", "--hostname", "github.com"])
@@ -74,6 +76,12 @@ class Upload(unittest.TestCase):
         self.assertIn(self.sha + ":refs/heads/main", pushes[0])
         self.assertIn("https://github.com/example/nx-adapter.git", pushes[0])
         self.assertFalse(any("issues" in str(cmd) for cmd in self.commands))
+
+    def test_nonempty_target_never_pushed(self):
+        self.refs = b"unexpected ref"
+        with self.assertRaisesRegex(upload.PublicationError, "检查空仓库"):
+            self.confirm()
+        self.assertFalse(any("push" in cmd for cmd in self.commands))
 
     def test_wrong_account(self):
         self.account["login"] = "different"
@@ -135,6 +143,8 @@ class OfflineSnapshot(unittest.TestCase):
 
             def offline(cwd, args, payload=b""):
                 self.assertEqual(args[0], "git")
+                if "ls-remote" in args:
+                    args = ["git", "ls-remote", remote]
                 if "push" in args:
                     self.assertEqual(args[-2], "https://github.com/" + target + ".git")
                     args = ["git", "push", args[-3], remote, args[-1]]

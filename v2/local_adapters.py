@@ -246,6 +246,8 @@ def share_checked(report, plan, args):
         raise ValueError("public upload preview changed, review again")
     try:
         url = community_upload.upload(files, args.target, proposed["digest"])
+    except community_upload.PublicationError as exc:
+        raise ValueError("中断阶段：" + exc.stage) from None
     except (RuntimeError, OSError):
         raise ValueError("upload not confirmed; check GitHub CLI login and target "
                          "repository before retrying, it may already exist") from None
