@@ -266,6 +266,8 @@ def validate(job):
             "recess",
         ):
             number(v, 0.01)
+            if k == "shell" and key == "thickness" and v <= 0.01:
+                raise ValueError("wall must exceed 0.01 mm")
         elif key in ("first", "second", "index"):
             if type(v) is not int or not 0 <= v < 80:
                 raise ValueError("invalid zero-based index")
@@ -667,7 +669,9 @@ def read(ops, nx, session, method):
             for i, f in enumerate(faces[:80])
         ],
         "partial": len(faces) > 80,
-        "snapshot": ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selected),
+        "snapshot": ops.snapshot(
+            part, nx.UF.UFSession.GetUFSession(), selected, captured_faces={key: faces}
+        ),
     }
 
 
@@ -797,7 +801,101 @@ def cut(ops, nx, part, p):
             raise RuntimeError("cut did not reduce volume")
 
 
-def surface(ops, nx, part, k, p):
+def _shell_planes(bounds):
+    corners = [
+        (x, y, z)
+        for x in (bounds[0], bounds[3])
+        for y in (bounds[1], bounds[4])
+        for z in (bounds[2], bounds[5])
+    ]
+    return [
+        frozenset(point for point in corners if point[i % 3] == value)
+        for i, value in enumerate(bounds)
+    ]
+
+
+def _shell_faces(nx, faces):
+    result = []
+    for face in faces:
+        edges = list(face.GetEdges())
+        if face.SolidFaceType != nx.Face.FaceType.Planar or len(edges) not in (4, 8):
+            raise ValueError("shell requires planar rectangular faces")
+        points = set()
+        for edge in edges:
+            if edge.SolidEdgeType != nx.Edge.EdgeType.Linear:
+                raise ValueError("shell requires straight edges")
+            for v in edge.GetVertices():
+                points.add(tuple(round(n, 5) for n in (v.X, v.Y, v.Z)))
+        if len(points) != len(edges):
+            raise ValueError("unexpected shell face topology")
+        result.append(frozenset(points))
+    return result
+
+
+def _shell_expected(nx, faces, initial, p):
+    if len(faces) != 6 or initial["edge_count"] != 12:
+        raise ValueError("shell requires an axis-aligned box")
+    bounds = [round(n, 5) for n in initial["bounds_mm"]]
+    outer = _shell_planes(bounds)
+    actual = _shell_faces(nx, faces)
+    if len(set(outer)) != 6 or set(actual) != set(outer):
+        raise ValueError("shell requires an axis-aligned box")
+    opening = outer.index(actual[p["index"]])
+    axis = opening % 3
+    t = p["thickness"]
+    inner = [v + (t if i < 3 else -t) for i, v in enumerate(bounds)]
+    inner[opening] = bounds[opening]
+    a, b, h = [inner[i + 3] - inner[i] for i in ((axis+1)%3, (axis+2)%3, axis)]
+    if min(a, b, h) <= 0.01 or t <= 0.01:
+        raise ValueError("wall and remaining cavity must exceed 0.01 mm")
+    cavity = _shell_planes([round(n, 5) for n in inner])
+    outer[opening] = outer[opening] | cavity.pop(opening)
+    volume = initial["volume_mm3"] - a * b * h
+    area = initial["area_mm2"] + 2 * (a + b) * h
+    return set(outer + cavity), volume, area
+
+
+def _shell(ops, nx, part, before, p, expected):
+    uf = nx.UF.UFSession.GetUFSession()
+    key = p["target"]
+    target = before[key]
+    faces = list(target.GetFaces())
+    if ops.snapshot(part, uf, before, captured_faces={key: faces}) != expected:
+        raise ValueError("shell face changed, inspect again")
+    face = faces[p["index"]]
+    desired, volume, area = _shell_expected(nx, faces, ops.measure(uf, target), p)
+    others = set(before) - {key}
+    untouched = ops.snapshot(part, uf, {i: before[i] for i in others})
+    with managed(part.Features.CreateShellBuilder(nx.Features.Feature.Null)) as b:
+        b.Body = target
+        b.Tolerance = 0.01
+        b.TgtPierceOption = False
+        b.DefaultThickness.RightHandSide = ops.length(p["thickness"])
+        collector = part.ScCollectors.CreateCollector()
+        collector.ReplaceRules([part.ScRuleFactory.CreateRuleFaceDumb([face])], False)
+        b.RemovedFacesCollector = collector
+        chosen = b.RemovedFacesCollector
+        if chosen is None or [obj.Tag for obj in chosen.GetObjects()] != [face.Tag]:
+            raise RuntimeError("shell selection does not match reviewed face")
+        if b.CommitFeature() is None:
+            raise RuntimeError("shell was not created")
+    after = ops.bodies(part)
+    if after.keys() != before.keys() or ops.snapshot(
+        part, uf, {i: after[i] for i in others}
+    ) != untouched:
+        raise RuntimeError("shell replaced target or changed other solids")
+    result = ops.measure(uf, after[key])
+    if (
+        result["face_count"] != 11
+        or result["edge_count"] != 24
+        or set(_shell_faces(nx, after[key].GetFaces())) != desired
+        or not math.isclose(result["volume_mm3"], volume, rel_tol=1e-6, abs_tol=1e-5)
+        or not math.isclose(result["area_mm2"], area, rel_tol=1e-6, abs_tol=1e-5)
+    ):
+        raise RuntimeError("shell opening or wall thickness did not match")
+
+
+def surface(ops, nx, part, k, p, expected):
     null = nx.Features.Feature.Null
     before = ops.bodies(part)
     if k == "loft":
@@ -835,26 +933,7 @@ def surface(ops, nx, part, k, p):
                 raise RuntimeError("expected one new sheet")
             return
     elif k == "shell":
-        target = before[p["target"]]
-        uf = nx.UF.UFSession.GetUFSession()
-        initial = ops.measure(uf, target)["volume_mm3"]
-        face = target.GetFaces()[p["index"]]
-        with managed(part.Features.CreateShellBuilder(null)) as b:
-            b.DefaultThickness.RightHandSide = ops.length(p["thickness"])
-            b.RemovedFacesCollector.ReplaceRules(
-                [part.ScRuleFactory.CreateRuleFaceDumb([face])], False
-            )
-            b.CommitFeature()
-        after = ops.bodies(part)
-        untouched = set(before) - {p["target"]}
-        if len(after) != len(before) or not untouched < after.keys():
-            raise RuntimeError("unexpected shell result")
-        if (
-            not 0
-            < ops.measure(uf, after[next(iter(after.keys() - untouched))])["volume_mm3"]
-            < initial
-        ):
-            raise RuntimeError("expected inward shell")
+        _shell(ops, nx, part, before, p, expected)
         return
     else:
         target = find(sheets(part), p["target"])
@@ -1062,7 +1141,7 @@ def apply(ops, nx, session, job, mark):
     if k in ("counterbore", "countersink"):
         cut(ops, nx, part, p)
     elif k in ("shell", "loft", "thicken"):
-        surface(ops, nx, part, k, p)
+        surface(ops, nx, part, k, p, job["snapshot"])
     elif k == "helix":
         with managed(part.Features.CreateHelixBuilder(nx.Features.Helix.Null)) as b:
             b.SizeOption = b.SizeOptions.Diameter

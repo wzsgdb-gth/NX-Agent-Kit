@@ -280,3 +280,12 @@ WorkBuddy 兼容服务开启 `--live --inspect --model --edit` 后，在已绑�
 实际可用半径取决于零件几何。每次列边只给本次返回的边签发引用，重新列边后旧引用失效。
 按长度排序的名次不能用作原生边索引。若使用工具白名单，需要同时启用以上三个工具。
 `nx_list_edges` 和 `nx_edge_blend` 保留原来的索引调用方式。
+
+## 单面开口抽壳
+
+在 WorkBuddy 服务启用 `--live --inspect --model --edit --queries` 后，
+调用 `nx_list_bodies` 选实体，`nx_list_faces` 获取面索引，结合
+`nx_select_topology` 的轴向和位置核对目标面。确认两次快照相同，再用
+`nx_shell(body_id=实体引用, thickness=1, remove_face_index=面索引, inward=True)`
+提交待审任务。壁厚和内腔各方向尺寸须大于 0.01 毫米。只支持轴对齐长方体向内抽壳，移除一个面。
+切换零件或修改几何后请重新选择。执行后核对开口、内腔与其他实体。

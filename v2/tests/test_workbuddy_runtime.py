@@ -443,6 +443,30 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(job["kind"], "move")
         self.assertEqual(job["params"], dict(target="77", faces=["89"], start=[0,0,0], end=[1,0,0]))
 
+    async def test_shell_rechecks_face_selection(self):
+        import task_journal as tasks
+
+        app = await self.display_app()
+        async def submit(ref):
+            return await self.call(app, "nx_shell", body_id=ref, remove_face_index=0, thickness=1)
+
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        with self.assertRaises(Exception):
+            await submit(ref)
+        await self.call(app, "nx_list_faces", body_id=ref)
+        self.face = "90"
+        with self.assertRaisesRegex(Exception, "faces changed"):
+            await submit(ref)
+        self.assertFalse(tasks.ticket().exists())
+        ref = (await self.call(app, rt.LIST))["objects"][0]["id"]
+        await self.call(app, "nx_list_faces", body_id=ref)
+        result = await submit(ref)
+        self.assertEqual(result["state"], "pending_manual_review")
+        ticket = json.loads(tasks.ticket().read_bytes())
+        self.assertEqual(ticket["job"]["kind"], "shell")
+        self.assertEqual(ticket["job"]["params"], dict(target="77", index=0, thickness=1))
+        self.assertFalse(app.face_refs)
+
     async def test_face_colors_bind_latest_list(self):
         import task_journal as tasks
 

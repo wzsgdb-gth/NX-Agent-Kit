@@ -149,11 +149,12 @@ def measure(uf, body):
     }
 
 
-def snapshot(part, uf, selection, readings=None, captured=None):
+def snapshot(part, uf, selection, readings=None, captured=None, captured_faces=None):
     records = []
     for key, body in sorted(selection.items()):
         m = measure(uf, body) if readings is None else readings[key]
         edges = captured[key] if captured and key in captured else body.GetEdges()
+        faces = captured_faces[key] if captured_faces and key in captured_faces else body.GetFaces()
         records.append(
             (
                 key,
@@ -161,7 +162,7 @@ def snapshot(part, uf, selection, readings=None, captured=None):
                 round(m["area_mm2"], 6),
                 [round(n, 6) for n in m["bounds_mm"]],
                 [str(e.Tag) for e in edges],
-                [str(f.Tag) for f in body.GetFaces()],
+                [str(f.Tag) for f in faces],
             )
         )
     data = [os.getpid(), str(part.Tag), records]

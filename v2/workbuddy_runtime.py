@@ -202,6 +202,7 @@ class Runtime(serve.BoundMenu):
                             ("nx_list_faces", "nx_delete_face"),
                             ("nx_list_planes", "nx_trim"),
                             ("nx_params", "nx_set_param"),
+                            ("nx_list_faces", "nx_shell"),
                             ("nx_edges", "nx_fillet"),
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:

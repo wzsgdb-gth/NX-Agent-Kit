@@ -132,7 +132,8 @@ def register(app):
     @app.tool()
     def nx_list_faces(body_id: StrictStr) -> dict[str, object]:
         """Read up to 80 faces of a listed metric solid. Type, color and edge count only."""
-        if "nx_set_face_color" in getattr(app, "edit_names", ()):
+        if {"nx_shell", "nx_set_face_color", "nx_delete_face", "nx_move_face"}.intersection(
+                getattr(app, "edit_names", ())):
             from workbuddy_selection import remember_faces
             app.face_refs.clear()
             return remember_faces(app, body_id, topology(app, body_id, "faces"))

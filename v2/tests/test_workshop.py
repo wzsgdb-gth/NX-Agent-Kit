@@ -154,11 +154,9 @@ class Workshop(TestCase):
 
     def test_surface(self):
         self.stage("shell", {"target": "1", "index": 0, "thickness": 2}, self.snapshot)
-        b = self.part.Features.CreateShellBuilder.return_value
-        b.CommitFeature.side_effect = lambda: setattr(self.body, "vol", 8000)
-        self.execute()
-        b.Destroy.assert_called_once()
-        self.assertEqual(b.DefaultThickness.RightHandSide, "2")
+        with self.assertRaisesRegex(ValueError, "axis-aligned box"):
+            self.execute()
+        self.part.Features.CreateShellBuilder.assert_not_called()
 
     def test_loft_and_thicken(self):
         sheet = mockbody(4)

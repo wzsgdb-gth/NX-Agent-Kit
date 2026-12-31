@@ -9,9 +9,10 @@ import workbuddy_parameters
 import workbuddy_datum
 import workbuddy_direct
 import workbuddy_fillet
+import workbuddy_shell
 
 ADAPTERS = (workbuddy_display, workbuddy_attribute, workbuddy_datum, workbuddy_direct,
-            workbuddy_parameters, workbuddy_fillet)
+            workbuddy_parameters, workbuddy_fillet, workbuddy_shell)
 
 
 def planes(app):
@@ -147,6 +148,7 @@ def register(app, service, select):
             yield target, snapshot, row
 
     workbuddy_fillet.register(app, service, app.root, select)
+    workbuddy_shell.register(app, service, app.root, faces)
     workbuddy_direct.register(service, app.root, faces, bodies)
     workbuddy_datum.register(service, app.root, work, trim)
     workbuddy_parameters.register(app, service, app.root, work)
