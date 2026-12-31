@@ -16,10 +16,7 @@ try {
     $instances = @()
 }
 $rows = @(foreach ($p in $instances) {
-    $path = $p.Path
-    $time = $p.StartTime
-    if (-not $path -or -not $time) { throw 'Incomplete process identity' }
-    @{pid=$p.Id; path=$path; started=[string]$time.ToUniversalTime().Ticks}
+    @{pid=$p.Id}
 })
 ConvertTo-Json -InputObject $rows -Compress
 """
@@ -41,6 +38,38 @@ def _unique(pairs):
     return row
 
 
+def _identity(pid):
+    """Read image and creation time from the same limited-information handle."""
+    if os.name != "nt" or not _pid(pid):
+        raise ValueError("invalid NX process")
+    import ctypes as c
+    from ctypes import wintypes as w
+    kernel = c.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    kernel.OpenProcess.restype = w.HANDLE
+    kernel.CloseHandle.argtypes = [w.HANDLE]
+    kernel.QueryFullProcessImageNameW.argtypes = [w.HANDLE, w.DWORD, w.LPWSTR, c.POINTER(w.DWORD)]
+    kernel.GetProcessTimes.argtypes = [w.HANDLE] + [c.POINTER(w.FILETIME)] * 4
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        raise c.WinError(c.get_last_error())
+    try:
+        size = w.DWORD(32768)
+        path = c.create_unicode_buffer(size.value)
+        created, exited, system, user = (w.FILETIME() for _ in range(4))
+        if (not kernel.QueryFullProcessImageNameW(handle, 0, path, c.byref(size))
+                or not kernel.GetProcessTimes(handle, c.byref(created), c.byref(exited),
+                                              c.byref(system), c.byref(user))):
+            raise c.WinError(c.get_last_error())
+        if exited.dwHighDateTime or exited.dwLowDateTime or not path.value:
+            raise ValueError("incomplete NX identity")
+        ticks = (created.dwHighDateTime << 32) | created.dwLowDateTime
+        # FILETIME starts in 1601. NXAK uses DateTime.UtcNow.Ticks from year 1.
+        return dict(pid=pid, path=path.value, started=str(ticks + 504911232000000000))
+    finally:
+        kernel.CloseHandle(handle)
+
+
 def _processes():
     result = subprocess.run(
         [_powershell(), "-NoProfile", "-NonInteractive", "-Command", _QUERY],
@@ -52,7 +81,11 @@ def _processes():
     )
     if result.stderr or len(result.stdout) > 65536:
         raise ValueError("unexpected process response")
-    return json.loads(result.stdout.decode("utf-8-sig"), object_pairs_hook=_unique)
+    rows = json.loads(result.stdout.decode("utf-8-sig"), object_pairs_hook=_unique)
+    if type(rows) is not list:
+        raise ValueError("unexpected process response")
+    return [_identity(row["pid"]) if type(row) is dict and set(row) == {"pid"} else row
+            for row in rows]
 
 
 def _local(value):

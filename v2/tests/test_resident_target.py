@@ -68,6 +68,17 @@ class Target(TestCase):
         with self.assertRaises(ValueError):
             target.select(dict(row, executable=None))
 
+    def test_limited_identity_is_checked_and_errors_are_not_ignored(self):
+        self.respond([{"pid": 103}, {"pid": 104}])
+        with patch.object(target, "_identity", side_effect=[self.first, self.second]):
+            self.assertEqual(target.select(self.row, 104)["started"], self.second["started"])
+        with patch.object(target, "_identity", side_effect=[self.first, PermissionError()]):
+            with self.assertRaises(ValueError):
+                target.select(self.row, 103)
+        self.respond([{"pid": False}])
+        with self.assertRaises(ValueError):
+            target.select(self.row)
+
     def test_multiple_processes(self):
         self.respond([self.first, self.second])
         with self.assertRaises(ValueError):
