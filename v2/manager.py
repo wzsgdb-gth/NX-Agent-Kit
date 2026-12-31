@@ -28,6 +28,7 @@ SHAPES = {
     "tube": "套筒",
     "flange": "法兰",
     "vpulley": "带轮毛坯",
+    "keyed_pulley": "带键槽带轮",
 }
 
 

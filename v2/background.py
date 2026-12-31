@@ -201,6 +201,7 @@ def register(server, root, *, expected_runner=None):
             "shaft",
             "tube",
             "vpulley",
+            "keyed_pulley",
             "flange",
             "plate",
             "extrude",
@@ -209,7 +210,7 @@ def register(server, root, *, expected_runner=None):
         ] = "box",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")

@@ -116,6 +116,61 @@ class Recipes(TestCase):
             s.execute(None, None, SHAFT)
 
 
+class KeyedPulley(TestCase):
+    base = dict(pitch_d=140, bore=42, grooves=7, angle=34,
+                hub_d=90, hub_w=150, key_w=12, key_h=4.3)
+    holes = dict(light_holes=6, light_r=53, light_d=8)
+    params = dict(base, **holes)
+    expected = 1766591.20434614 - 6 * math.pi * 16 * 139
+
+    def test_profile(self):
+        for params, volume in [(self.base, 1766591.20434614), (self.params, self.expected)]:
+            job, cuts, expected = s.recipe(dict(shape="keyed_pulley", params=params))
+            self.assertEqual(job, dict(op="production", kind="keyed_pulley", params=params))
+            self.assertEqual(cuts, [])
+            self.assertAlmostEqual(expected, volume, places=5)
+
+    def test_reject_before_build(self):
+        for update in (dict(light_r=53), dict(light_holes=6), dict(origin=[0, 0, 0]),
+                       dict(hub_w=138), dict(grooves=True), dict(key_h=80),
+                       dict(**self.holes, path="pulley.prt"), dict(light_holes=6, light_r=46, light_d=8)):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                s.recipe(dict(shape="keyed_pulley", params=dict(self.base, **update)))
+        with self.assertRaises(ValueError):
+            s.recipe(dict(shape="vpulley", params=self.params))
+
+    def faces(self):
+        return ([(17,)] * 14
+                + [(22, [0, y, 0], [0, 1, 0]) for y in (-6, 6)]
+                + [(22, [0, 0, 24.3], [0, 0, 1]), (16, [0, 0, 0], [1, 0, 0], None, 21)]
+                + [(16, [0, y, z], [1, 0, 0], None, 4)
+                   for y, z in ((53, 0), (-53, 0), (26.5, 45.8993), (26.5, -45.8993),
+                                (-26.5, 45.8993), (-26.5, -45.8993))])
+
+    def test_reject_malformed_geometry(self):
+        faces = self.faces()
+        s._check_pulley(faces[:-6], self.base)
+        for altered in (faces[1:], faces[:-1], faces[:14] + faces[15:], faces[:-1] + [faces[-2]],
+                        faces[:-1] + [(16, faces[-1][1], [0, 0, 1], None, 4)],
+                        faces[:-1] + [(16, faces[-1][1], [1, 0, 0], None, 5)]):
+            with self.assertRaises(RuntimeError):
+                s._check_pulley(altered, self.params)
+
+    def test_execute_checks_faces(self):
+        nx, session, body = Mock(), Mock(), Mock()
+        faces = self.faces()
+        body.GetFaces.return_value = [Mock(Tag=i) for i in range(len(faces))]
+        session.Parts.Work.Bodies = [body]
+        uf = nx.UF.UFSession.GetUFSession.return_value
+        uf.Modeling.AskFaceData.side_effect = faces.__getitem__
+        request = dict(shape="keyed_pulley", params=self.params)
+        with (patch.object(s.production, "apply") as make,
+              patch.object(s.ops, "inspect", return_value={"bodies": [{"volume_mm3": self.expected}]})):
+            self.assertEqual(s.execute(nx, session, request), self.expected)
+            make.assert_called_once_with(s.ops, nx, session, s.recipe(request)[0])
+            self.assertEqual(uf.Modeling.AskFaceData.call_count, len(faces))
+
+
 class Worker(TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(TemporaryDirectory())).resolve()

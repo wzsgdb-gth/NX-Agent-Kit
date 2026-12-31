@@ -57,6 +57,9 @@ class ProfileExamples(TestCase):
         tools = asyncio.run(create("background", None, None).list_tools())
         schema = next(t.inputSchema for t in tools if t.name == "nx_background_submit")
         choices = schema["properties"]["shape"]["enum"]
-        self.assertEqual(len(set(choices)), 12)
+        self.assertCountEqual(choices, [
+            "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley",
+            "keyed_pulley", "flange", "plate", "extrude", "revolve", "arc_extrude",
+        ])
         for request in batch.read_input(EXAMPLE):
             self.assertIn(request["shape"], choices)

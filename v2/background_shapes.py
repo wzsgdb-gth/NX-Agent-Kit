@@ -145,6 +145,10 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if k == "keyed_pulley":
+        # Already centered along X. Placement keys would defeat the fixed recipe.
+        job = {"op": "production", "kind": k, "params": dict(p)}
+        return job, [], production.validate(ops, job)[0]
     if k in PROFILES:
         return profile_recipe(k, p)
     cuts = []
@@ -201,6 +205,27 @@ def verify_volume(value, expected):
         raise ValueError("unexpected measured volume")
 
 
+def _check_pulley(faces, p):
+    """Independently verify the keyway, groove count and every off-axis cylinder."""
+    sides = sorted(f[1][1] for f in faces if f[0] == 22 and abs(f[2][1]) > 0.99999)
+    top = [f[1][2] for f in faces if f[0] == 22 and abs(f[2][2]) > 0.99999]
+    half = p["key_w"] / 2
+    if (len(sides) != 2 or abs(sides[0] + half) > 0.001 or abs(sides[1] - half) > 0.001
+            or len(top) != 1 or abs(top[0] - (p["bore"] / 2 - 1 + p["key_h"])) > 0.001
+            or sum(f[0] == 17 for f in faces) != 2 * p["grooves"]):
+        raise RuntimeError("unexpected pulley keyway or groove count")
+    holes = [f for f in faces if f[0] == 16 and math.hypot(*f[1][1:3]) > 0.001]
+    count = p.get("light_holes", 0)
+    if len(holes) != count:
+        raise RuntimeError("unexpected pulley hole count")
+    for i in range(count):
+        angle = i * 2 * math.pi / count
+        y, z = p["light_r"] * math.cos(angle), p["light_r"] * math.sin(angle)
+        if not any(abs(f[2][0]) > 0.99999 and abs(f[4] - p["light_d"] / 2) < 0.001
+                   and math.hypot(f[1][1] - y, f[1][2] - z) < 0.001 for f in holes):
+            raise RuntimeError("unexpected pulley hole axis or radius")
+
+
 def execute(nx, session, data):
     job, cuts, expected = recipe(data)
     if job is None:
@@ -227,6 +252,10 @@ def execute(nx, session, data):
         report = ops.inspect(nx, session, "nx_measure")
     if len(report["bodies"]) != 1:
         raise RuntimeError("expected one finished solid")
+    if job.get("kind") == "keyed_pulley":
+        body, = session.Parts.Work.Bodies
+        uf = nx.UF.UFSession.GetUFSession()
+        _check_pulley([uf.Modeling.AskFaceData(f.Tag) for f in body.GetFaces()], job["params"])
     actual = report["bodies"][0]["volume_mm3"]
     verify_volume(actual, expected)
     return actual

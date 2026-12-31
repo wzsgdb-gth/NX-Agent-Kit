@@ -739,6 +739,33 @@ python -I -B v2/agent_local.py readonly --pid <PID> --store <original_store> --b
 - 审阅式 nx_vpulley 支持 light_holes 为 2 至 32，light_r 为分布半径，light_d 为孔径。轴向为 X，沿 YZ 平面从 +Y 向 +Z 等分，与 V1 的 Z 向孔不同。轮毂、槽底及孔间净距均须超过 0.1 mm。独立后台 vpulley 仍为毛坯。
 - tools/preview7/verify_pulley68.py 在双版本隔离进程内分别验证 9 步。七槽键槽轮加 6 个直径 8 mm、分布半径 53 mm 的孔。保存重开后体积 1724669.791977 mm³，45 面、58 边，STEP 含一个实体。候选包回归 1599 项通过、3 项跳过，工具集 242 项通过。
 
+### 07.68 第二轮（2026-12-31）
+
+#### 本机实时桥
+
+使用 V2 Python 启动可选 stdio 服务 `python -I -B v2/live_agent68.py --store <绝对缓存目录>`。每个 Agent 独享一个服务进程，可重复指定 --root 限定安装范围。保持相同的服务进程和缓存目录。
+
+1. 调用 `nxak_live_select`。唯一匹配时保存返回的 epoch，多实例时根据候选版本和窗口选择 pid 再调用。只在 selected 时继续。切换或重启后丢弃旧 epoch。多实例不会跟随鼠标焦点。
+2. 调用 `nxak_live_connect`，参数为上一步的 epoch。已有授权时自动匹配缓存和核验心跳。若为 prepared，核对窗口后由用户加载 artifact.dll 并同意只读授权，再以相同 epoch 核验一次。只有 readonly_verified 且 connected 为真才算成功。遇到未验证状态先检查授权和缓存，不自动重试。
+3. 结束授权时用同一包的 `v2/agent_local.py` 接收已核验返回的 release_args 参数数组，检查 readonly_released、endpoint_removed 与 new_request_rejected。切换目标本身不会撤销授权。
+4. 不使用 MCP 时可运行 `python -I -B v2/bridge_connect68.py --pid <PID> --store <绝对缓存目录>`。准备后用 verify_args 作为该脚本的完整参数进行锁定核验。
+
+只读服务不持有建模队列。嵌入其他宿主时由宿主向 create 提供 pending 回调，待审期间禁止换目标。WorkBuddy 已安装的固定根目录入口、V2 Journal 写入与审批保持原状。
+
+#### 后台带轮
+
+独立 background 服务的 nx_background_submit 增加如下请求。保留原有 vpulley 毛坯。角度为度，其余尺寸为 mm，hub_w 为实际宽度。无需减重孔时同时省略 light_holes、light_d、light_r。
+
+```json
+{"shape":"keyed_pulley","params":{"pitch_d":140,"bore":42,"grooves":7,"angle":34,"hub_d":90,"hub_w":150,"key_w":12,"key_h":4.3,"light_holes":6,"light_r":53,"light_d":8}}
+```
+
+- 实测两版 UG 的只读授权均由用户确认。在两个独立 stdio 会话分别验证 2612 切 1872 和反向切换，均拒绝旧 epoch、识别当前授权、完成心跳和释放。没有测试自动加载或写入迁移。
+- `tools/preview7/verify_background682.py --package <包根目录> --root <UG安装目录> --home <新建测试目录>` 通过真实 stdio 接口创建一个新任务。1872 在临时用户目录通过。2612 在替换 USERPROFILE 后启动失败，单独诊断返回 948792。使用 --native-jobs 保留正常环境，在用户任务目录创建新任务验证通过。失败任务不自动重提。
+- 两版带轮保存前均验证键槽、七槽和六个轴向孔，保存后摘要匹配，重开副本的几何指纹相同，体积约 1724669.792 mm³，45 面、58 边、24 个圆柱面。通用 bore_counts 对 X 向孔仍报告 unsupported，不用于判断这批孔是否合格。
+- 用相同参数追加 `--audit-only <任务号>`，只对已有带轮的副本核验轴线、孔径、中心与长度。两个版本实测均为六个 Ø8 mm 通孔，分布半径 53 mm，贯穿长度 139 mm。
+- RC3 候选包 1628 项中 1625 通过、3 项跳过。元数据和管理器两项在源码目录补测通过。Windows 拒绝创建符号链接（1314），该项仍未验证。配套工具测试 242 项通过。
+
 ### 插件生命周期
 
 1. 收录时只登记来源、版本、权利人、许可证、摘要、能力及依赖。默认关闭，不自动安装或执行代码。
