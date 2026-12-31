@@ -56,6 +56,27 @@ class Candidate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 skill.fingerprint(meta, self.body)
 
+    def test_single_markdown(self):
+        header = b"---\nname: flange\ndescription: Read a flange\n"
+        self.text.write_bytes(header + b"version: 2.3.0\n---\nReview")
+        meta, body, digest = skill.read_candidate(self.text)
+        self.assertEqual((meta["name"], meta["version"]), ("flange", "2.3.0"))
+        self.assertEqual(meta["license"], "unspecified")
+        self.assertEqual(body, self.text.read_bytes())
+        self.assertEqual(digest, skill.fingerprint(meta, body))
+        for value in (b"no header", header + b"---\n  ", header + b"name: other\n---\nReview",
+                      header + b"version: 1.a\n---\nReview", header + b"---\n" + b"a"*65536,
+                      b"---\nname: bad--name\ndescription: ok\n---\nReview",
+                      b"---\nname: good\ndescription: !!tag\n---\nReview",
+                      b"---\nname: good\ndescription: ''\n---\nReview"):
+            with self.subTest(value=value[:90]), self.assertRaises(ValueError):
+                self.text.write_bytes(value)
+                skill.read_candidate(self.text)
+        self.text.write_bytes(body)
+        os.link(self.text, self.root / "alias")
+        with self.assertRaises(ValueError):
+            skill.read_candidate(self.text)
+
     def test_manifest_bytes(self):
         raw = self.manifest.read_bytes()
         self.manifest.write_bytes(raw.ljust(4096))

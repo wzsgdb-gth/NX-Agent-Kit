@@ -57,7 +57,7 @@ def _entry(path, directory):
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
 
-def _snapshot(folder):
+def _directory(folder):
     if (not folder.is_absolute() or ".." in folder.parts or str(folder).startswith(("//", "\\\\"))
             or ":" in str(folder)[len(folder.drive):]):
         raise ValueError()
@@ -71,6 +71,11 @@ def _snapshot(folder):
     directory = _entry(folder, True)
     if folder.resolve(strict=True) != folder:
         raise ValueError()
+    return directory
+
+
+def _snapshot(folder):
+    directory = _directory(folder)
     files = {}
     for path in folder.iterdir():
         if path.name not in ("skill.json", "SKILL.md"):
@@ -94,10 +99,74 @@ def _read(path, expected, limit):
     return data
 
 
+def _frontmatter(body):
+    """Parse a bounded text-only subset. Never resolve YAML tags or load adjacent assets."""
+    lines = body.decode("utf-8-sig").splitlines()
+    if not lines or lines[0] != "---":
+        raise ValueError()
+    end = lines.index("---", 1)
+    if len("\n".join(lines[:end]).encode()) > META_LIMIT or not any(x.strip() for x in lines[end+1:]):
+        raise ValueError()
+    fields = {}
+    current = None
+    for line in lines[1:end]:
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith(" "):
+            if current is None:
+                raise ValueError()
+            fields[current].append(line.strip())
+            continue
+        key, sep, value = line.partition(":")
+        if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", key) or key in fields:
+            raise ValueError()
+        fields[key] = [value.strip()]
+        current = key
+
+    def scalar(key, fallback=""):
+        first, *more = fields.get(key, [fallback])
+        if key == "description" and first in ("|", "|-", "|+", ">", ">-", ">+"):
+            return " ".join(more).strip()
+        if more and key != "description":
+            raise ValueError()
+        value = " ".join([first, *more]).strip()
+        if value.startswith('"'):
+            value = json.loads(value)
+        elif value.startswith("'"):
+            if not re.fullmatch(r"'(?:[^']|'')*'", value):
+                raise ValueError()
+            value = value[1:-1].replace("''", "'")
+        elif value.startswith(("!", "*", "&", "[", "{", ">", "|")):
+            raise ValueError()
+        return value.strip()
+
+    name = scalar("name")
+    description = scalar("description")
+    if (not description or len(description) > 1024 or not description.isprintable()
+            or name.endswith("-") or "--" in name):
+        raise ValueError()
+    # Only this Markdown text is available to the host. No grants from allowed-tools.
+    return dict(name=name, version=scalar("version", "0.0.0"), source="local SKILL.md",
+                holder="unspecified", license=scalar("license", "unspecified"),
+                changes="Read-only Markdown snapshot", capabilities=["read_text"], dependencies=[])
+
+
+def _markdown(path):
+    parent = _directory(path.parent)
+    before = _entry(path, False)
+    body = _read(path, before, BODY_LIMIT)
+    if _directory(path.parent) != parent or _entry(path, False) != before:
+        raise ValueError()
+    meta = _frontmatter(body)
+    return meta, body, fingerprint(meta, body)
+
+
 def read_candidate(folder: Path) -> tuple[dict, bytes, str]:
-    """Inspect both files without importing code or following directory links."""
+    """Inspect a standalone SKILL.md or a two-file NXAK directory without importing code or following directory links."""
     try:
         folder = Path(folder)
+        if folder.name == "SKILL.md":
+            return _markdown(folder)
         before = _snapshot(folder)
         files = before[1]
         raw = _read(folder / "skill.json", files["skill.json"], META_LIMIT)

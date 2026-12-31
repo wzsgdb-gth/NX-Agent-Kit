@@ -32,10 +32,12 @@ class McpLive(unittest.IsolatedAsyncioTestCase):
         self.meta = json.loads(self.manifest.read_bytes())
 
     @asynccontextmanager
-    async def host(self, *, allow=False):
+    async def host(self, *, allow=False, extra=()):
         args = ["-I", "-B", str(HERE / "mcp_host.py"), "--store", str(self.store)]
         if allow:
             args.extend(["--allow", "volume/cylinder_volume"])
+        for grant in extra:
+            args.extend(["--allow", grant])
         params = StdioServerParameters(command=sys.executable, args=args,
                                       cwd=str(self.store.parent))
         async with stdio_client(params) as (reader, writer):
@@ -66,6 +68,48 @@ class McpLive(unittest.IsolatedAsyncioTestCase):
         self.assertIs(data["retry_allowed"], False)
         self.assertIsInstance(data["text"], str)
         self.assertAlmostEqual(json.loads(data["text"])["volume_mm3"], 252 * math.pi, places=5)
+
+    async def test_multi_tool_revisions(self):
+        async with self.host(extra=["volume/alternate"]) as client:
+            old = mcp_store.stage(self.store, self.folder)
+            mcp_store.enable(self.store, "volume", old)
+            await self.listing(client)
+            script = self.folder / "server.py"
+            text = script.read_text(encoding="utf8")
+            self.manifest.write_bytes(json.dumps(dict(self.meta, additional_tools=["alternate"])).encode())
+            # Candidate claims an extra tool which is not yet advertised.
+            bad = mcp_store.stage(self.store, self.folder)
+            with self.assertRaises(ValueError):
+                mcp_store.enable(self.store, "volume", bad)
+            self.assertEqual(mcp_store.catalog(self.store)[0]["digest"], old)
+            revised = text.replace('[TOOL]', '[dict(TOOL, name="alternate"), TOOL]').replace(
+                '!= TOOL["name"]', 'not in ("alternate", TOOL["name"])')
+            script.write_bytes(revised.encode())
+            new = mcp_store.stage(self.store, self.folder)
+            mcp_store.enable(self.store, "volume", new)
+            self.assertEqual([row["tool"] for row in mcp_store.catalog(self.store)],
+                             ["cylinder_volume", "alternate"])
+            result = await client.call_tool("nxak_list", {})
+            self.assertEqual([row["tool"] for row in result.structuredContent["items"]], ["alternate"])
+            schema = await client.call_tool("nxak_schema", dict(name="volume", tool="alternate", digest=new))
+            self.assertEqual(schema.structuredContent["inputSchema"]["type"], "object")
+            await self.volume(client, new, denied=True)
+            await self.volume(client, new, tool="alternate")
+            for change in ('name="hidden"', 'name="cylinder_volume"', 'name="alternate", inputSchema={}'):
+                script.write_bytes(revised.replace('name="alternate"', change).encode())
+                changed = mcp_store.stage(self.store, self.folder)
+                with self.assertRaises(ValueError):
+                    mcp_store.enable(self.store, "volume", changed)
+            await self.volume(client, new, tool="alternate")
+            mcp_store.rollback(self.store, "volume")
+            await self.listing(client)
+            await self.volume(client, new, tool="alternate", denied=True)
+            mcp_store.rollback(self.store, "volume")
+            await self.volume(client, new, tool="alternate")
+            mcp_store.disable(self.store, "volume")
+            mcp_store.remove(self.store, "volume")
+            await self.listing(client)
+            await self.volume(client, new, tool="alternate", denied=True)
 
     async def test_no_session_grant_even_when_enabled(self):
         digest = mcp_store.stage(self.store, self.folder)

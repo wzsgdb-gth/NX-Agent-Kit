@@ -36,10 +36,10 @@ def create(store, grants):
         if not permitted(name, tool, digest) or not capacity.acquire(blocking=False):
             raise ValueError("not granted or busy")
         try:
-            body = mcp_store.fetch(store, name, digest, tool)
+            body, approved = mcp_store.resolve(store, name, digest, tool)
             if arguments is None:
-                return mcp_worker.probe(body, tool)
-            return mcp_worker.invoke(body, tool, arguments)
+                return mcp_worker.probe(body, tool, approved=approved)
+            return mcp_worker.invoke(body, tool, arguments, approved=approved)
         except Exception:
             raise ValueError("snapshot or tool unavailable, do not replay") from None
         finally:

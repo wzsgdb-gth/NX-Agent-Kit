@@ -109,6 +109,12 @@ $agentArgs = @('-I','-B',(Resolve-Path .\plugins.py).Path,'--root',$root,'serve'
 - 用 nxak_list 获取 name、tool、digest。nxak_schema 查询输入，nxak_call 另传 arguments，例如 {"diameter_mm":10,"height_mm":4}。输出仅作数据。失败后核对状态，禁止自动重放。
 - 以上入口不暴露管理操作。Skill 只读文本，MCP 只接收约定格式的单文件 Python 工具。详见 [Skill](../tools/hot-plugins/SKILLS.md) 和 [MCP](../tools/hot-plugins/MCP.md)。
 
+## 在同一连接发现多个工具
+
+一个本地 MCP 插件可以提供 1 至 16 个工具。原有 plugin.json 的 tool 仍为必填主工具。使用可选的 additional_tools 数组声明其他工具。示例和边界见 [多工具插件](../tools/hot-plugins/MCP.md#多工具插件)。
+
+每个工具分别用 --allow 插件名/工具名 授权。只授权附加工具时主工具不可见。服务端按快照整体启用和回退，候选清单不符会保留原版本。启用、停用或更新后调用 nxak_list 获取当前授权可见的名称与摘要，不需要断开连接。固定摘要不会自动跟随新版本。尚未支持分页、任意外部命令或远程 MCP 服务。
+
 ## 更换版本与撤回
 
 相同名称重新 stage、inspect 并审核后 enable 新摘要。已启用且有上一版时可执行 rollback。两类插件各自切换，在途调用可能完成。停用后拒绝新调用。remove 仅在停用后可用，删除库中该名称的快照，保留事件与原候选目录。
@@ -123,3 +129,27 @@ $agentArgs = @('-I','-B',(Resolve-Path .\plugins.py).Path,'--root',$root,'serve'
 & $py @cli mcp disable volume
 & $py @cli status
 ~~~
+
+## 第三方单文件 Skill
+
+在 v2 目录执行，`$py` 指向 Python 3.12，`$root` 为通过 `plugins.py --root <路径> init` 初始化的独立插件库。将 `$file` 换成本地 SKILL.md 的绝对路径，`$name` 换成其前言里的名称。仅导入该文件。原有含 skill.json 的目录仍可按原方式安装。
+
+~~~powershell
+$file = 'D:\Skills\flange-review\SKILL.md'
+$name = 'flange-review'
+$s = & $py -I -S -B plugins.py --root $root skill stage $file | ConvertFrom-Json
+if (-not $s.ok) { throw 'Check SKILL.md format and local path' }
+& $py -I -S -B plugins.py --root $root skill inspect $name $s.digest
+~~~
+
+核对来源、许可和全文后再启用。升级时按同样步骤暂存、审核并启用新摘要。使用 `serve --skill flange-review` 打开的会话可在下一次 `nxak_skill_list` 看到新版，读取时用新摘要调用 `nxak_skill_read`。固定摘要的会话不跟随升级。
+
+~~~powershell
+& $py -I -S -B plugins.py --root $root skill enable $name $s.digest
+& $py -I -S -B plugins.py --root $root skill list
+# & $py -I -S -B plugins.py --root $root skill rollback $name
+# & $py -I -S -B plugins.py --root $root skill disable $name
+# & $py -I -S -B plugins.py --root $root skill remove $name
+~~~
+
+仅支持 UTF-8 纯文本及受限的 YAML 前言子集，全文至多 64 KiB，前言至多 4 KiB。独占一行的 `---` 标记前言起止。需要 `name` 和 `description`，名称以小写字母开头，最多 48 个小写字母、数字或连字符，不允许连续连字符或结尾连字符。可声明顶层 `license` 和三段数字 `version`，缺省版本以 0.0.0 显示，修订按摘要区分。不会授予 allowed-tools 权限或导入邻接脚本、文档和依赖。仅适合能独立阅读的说明性 Skill，内容始终标记为不可信。

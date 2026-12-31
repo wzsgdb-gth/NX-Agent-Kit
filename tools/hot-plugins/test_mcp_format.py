@@ -28,6 +28,14 @@ class Candidate(unittest.TestCase):
         with self.assertRaises(ValueError):
             plugin.read_candidate(self.folder)
 
+    def test_multi_tool_manifest(self):
+        names = ["other_" + str(i) for i in range(15)]
+        digest = plugin.fingerprint(dict(self.meta, additional_tools=names), self.body)
+        self.assertNotEqual(digest, plugin.fingerprint(self.meta, self.body))
+        for invalid in (names + ["extra"], ["volume_2"], ["other", "other"], ["!"], [False], "x", None):
+            with self.assertRaises(ValueError):
+                plugin.fingerprint(dict(self.meta, additional_tools=invalid), self.body)
+
     def test_binding(self):
         meta, body, digest = plugin.read_candidate(self.folder)
         self.assertEqual((meta, body), (self.meta, self.body))

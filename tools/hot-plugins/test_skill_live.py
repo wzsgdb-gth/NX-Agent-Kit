@@ -75,6 +75,32 @@ class SkillLive(unittest.IsolatedAsyncioTestCase):
         self.assertIn("next_offset", reply)
         return reply["next_offset"]
 
+    async def test_external_markdown_hot_switch(self):
+        entry = self.source / "SKILL.md"
+        first = "---\nname: flange\ndescription: Check shape\n---\n法兰"
+        entry.write_bytes(first.encode())
+        old = stage(self.store, entry)
+        await self.listing()
+        enable(self.store, "flange", old)
+        await self.listing("0.0.0", old)
+        await self.read(old, first)
+        second = first.replace("name: flange", "name: flange\nversion: 1.2.3") + " revision"
+        entry.write_bytes(second.encode())
+        new = stage(self.store, entry)
+        await self.read(old, first)
+        enable(self.store, "flange", new)
+        await self.listing("1.2.3", new)
+        await self.read(old)
+        await self.read(new, second)
+        rollback(self.store, "flange")
+        await self.read(new)
+        await self.read(old, first)
+        disable(self.store, "flange")
+        await self.listing()
+        await self.read(old)
+        remove(self.store, "flange")
+        await self.listing()
+
     async def test_live_upgrade_rollback_disable_and_remove(self):
         await self.listing()
         first = "# 法兰\nFirst reviewed revision."

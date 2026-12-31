@@ -86,3 +86,25 @@ class PluginCommands(unittest.TestCase):
         self.assertEqual(self.cmd("status")["mcp"][0]["tool"], "cylinder_volume")
         self.cmd("mcp", "disable", "volume")
         self.assertEqual(self.cmd("status")["mcp"], [])
+
+    def test_single_file_markdown(self):
+        self.cmd("init")
+        source = self.root.parent / "SKILL.md"
+        source.write_bytes(("\ufeff---\r\nname: 'flange-review'\r\ndescription: >-\r\n  复核零件\r\n"
+                            "  和装配\r\nlicense: MIT\r\nallowed-tools: shell\r\nmetadata:\r\n"
+                            "  author: sample\r\n---\r\n# Review\n").encode())
+        (source.parent / "script.py").write_text("raise AssertionError", encoding="utf8")
+        result = self.cmd("skill", "stage", source)
+        self.assertFalse(result["approved_by_stage"])
+        digest = result["digest"]
+        self.assertEqual(self.cmd("skill", "list")["items"], [])
+        view = self.cmd("skill", "inspect", "flange-review", digest)
+        self.assertTrue(view["untrusted"])
+        self.assertEqual(view["meta"]["capabilities"], ["read_text"])
+        self.assertEqual(view["meta"]["version"], "0.0.0")
+        self.assertEqual(view["meta"]["license"], "MIT")
+        self.assertEqual(view["text"], source.read_bytes().decode("utf-8-sig"))
+        self.cmd("skill", "enable", "flange-review", digest)
+        source.write_bytes(b"---\nname: unreviewed\n---\ninvalid")
+        self.cmd("skill", "stage", source, ok=False)
+        self.assertEqual(self.cmd("skill", "list")["items"][0]["digest"], digest)

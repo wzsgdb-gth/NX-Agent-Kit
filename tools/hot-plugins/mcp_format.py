@@ -13,18 +13,30 @@ BODY_LIMIT = 65536
 FIELDS = {"name", "version", "source", "holder", "license", "changes", "tool", "capabilities", "dependencies"}
 
 
+def tools(meta):
+    """Return the complete operator-reviewed tool set, primary first."""
+    extra = meta.get("additional_tools", [])
+    if type(extra) is not list or len(extra) > 15:
+        raise ValueError("invalid additional tools")
+    names = (meta["tool"], *extra)
+    if (any(type(name) is not str or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", name)
+            for name in names) or len(set(names)) != len(names)):
+        raise ValueError("invalid tool names")
+    return names
+
+
 def fingerprint(meta: dict, body: bytes) -> str:
     """Bind canonical metadata and the exact Python bytes to a single revision."""
     try:
-        if type(meta) is not dict or set(meta) != FIELDS:
+        if type(meta) is not dict or set(meta) - {"additional_tools"} != FIELDS:
             raise ValueError()
         for key in FIELDS - {"capabilities", "dependencies"}:
             text = meta[key]
             if type(text) is not str or not text.strip() or len(text) > 256 or not text.isprintable():
                 raise ValueError()
+        tools(meta)
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", meta["name"])
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", meta["version"])
-                or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", meta["tool"])
                 or type(meta["capabilities"]) is not list or meta["capabilities"] != ["stdio_tool"]
                 or type(meta["dependencies"]) is not list or meta["dependencies"]):
             raise ValueError()

@@ -66,6 +66,8 @@ V2_FILES = [
     "dc_mcp.py",
     "tests/test_dc_mcp.py",
     "tests/test_discovery.py",
+    "nx_capability_plan.py",
+    "tests/test_nx_capability_plan.py",
     "tests/test_version_route.py",
     "api_diagnostics.py",
     "authorized_journal.py",

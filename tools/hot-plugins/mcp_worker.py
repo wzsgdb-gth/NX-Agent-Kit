@@ -82,7 +82,8 @@ def _request(proc, frame, request_id):
     return reply["result"]
 
 
-def _exchange(proc, tool, call):
+def _exchange(proc, selection, call):
+    tool, approved = selection
     init = _request(proc, _frame("initialize", 1, {
         "protocolVersion": PROTOCOL, "capabilities": {},
         "clientInfo": {"name": "nxak-worker", "version": "1.0.0"}}), 1)
@@ -92,11 +93,17 @@ def _exchange(proc, tool, call):
         raise ValueError()
     listing = _request(proc, _frame("notifications/initialized") + _frame("tools/list", 2, {}), 2)
     tools = listing["tools"]
-    if ("nextCursor" in listing or type(tools) is not list or len(tools) != 1
-            or tools[0]["name"] != tool or tools[0]["inputSchema"]["type"] != "object"):
+    if "nextCursor" in listing or type(tools) is not list or len(tools) != len(approved):
         raise ValueError()
+    schemas = {}
+    for row in tools:
+        name = row["name"]
+        schema = row["inputSchema"]
+        if name not in approved or name in schemas or schema["type"] != "object":
+            raise ValueError()
+        schemas[name] = schema
     if call is None:
-        return tools[0]["inputSchema"]
+        return schemas[tool]
     result = _request(proc, call, 3)
     content = result["content"]
     if (result.get("isError", False) is not False or type(content) is not list or len(content) != 1
@@ -108,12 +115,12 @@ def _exchange(proc, tool, call):
     return text
 
 
-def _communicate(proc, tool, call, future):
+def _communicate(proc, selection, call, future):
     # Include pipe writes, response reads and graceful EOF shutdown in one deadline.
     try:
         with proc.stdout:
             with proc.stdin:
-                text = _exchange(proc, tool, call)
+                text = _exchange(proc, selection, call)
             if proc.stdout.read(1):
                 raise ValueError()
         future.set_result(text)
@@ -121,7 +128,7 @@ def _communicate(proc, tool, call, future):
         future.set_exception(ValueError())
 
 
-def _run(folder, tool, call, deadline):
+def _run(folder, selection, call, deadline):
     env = {key: str(folder) for key in ("TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE")}
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
@@ -141,7 +148,7 @@ def _run(folder, tool, call, deadline):
         with mcp_job.limits(proc):
             if time.monotonic() >= deadline:
                 raise TimeoutError()
-            io = threading.Thread(target=_communicate, args=(proc, tool, call, future), daemon=True)
+            io = threading.Thread(target=_communicate, args=(proc, selection, call, future), daemon=True)
             proc.stdin.write(b"G")
             proc.stdin.flush()
             io.start()
@@ -174,7 +181,7 @@ def _cleanup(tmp, folder, original):
             time.sleep(delay)
 
 
-def _execute(body, tool, arguments, timeout, listing):
+def _execute(body, tool, arguments, timeout, listing, approved):
     """Call exactly once. Failure may occur after dispatch and never permits automatic replay."""
     try:
         if (type(body) is not bytes or not 0 < len(body) <= 65536 or b"\x00" in body
@@ -182,6 +189,11 @@ def _execute(body, tool, arguments, timeout, listing):
                 or not re.fullmatch(r"[a-z][a-z0-9_]{0,63}", tool)
                 or type(arguments) is not dict or type(timeout) not in (int, float)
                 or not math.isfinite(timeout) or timeout <= 0):
+            raise ValueError()
+        if approved is None:
+            approved = (tool,)
+        if (type(approved) is not tuple or not 1 <= len(approved) <= 16 or tool not in approved
+                or len(set(approved)) != len(approved)):
             raise ValueError()
         _check_json(arguments)
         raw = json.dumps(arguments, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
@@ -195,16 +207,16 @@ def _execute(body, tool, arguments, timeout, listing):
         try:
             with (folder / "server.py").open("xb") as stream:
                 stream.write(body)
-            return _run(folder, tool, None if listing else call, deadline)
+            return _run(folder, (tool, approved), None if listing else call, deadline)
         finally:
             _cleanup(tmp, folder, original)
     except Exception:
         raise ValueError("mcp_call_failed_no_retry") from None
 
-def invoke(body: bytes, tool: str, arguments: dict, *, timeout=8) -> str:
-    return _execute(body, tool, arguments, timeout, False)
+def invoke(body: bytes, tool: str, arguments: dict, *, timeout=8, approved=None) -> str:
+    return _execute(body, tool, arguments, timeout, False, approved)
 
 
-def probe(body: bytes, tool: str, *, timeout=8) -> dict:
+def probe(body: bytes, tool: str, *, timeout=8, approved=None) -> dict:
     """Launch reviewed code for a handshake and listing only."""
-    return _execute(body, tool, {}, timeout, True)
+    return _execute(body, tool, {}, timeout, True, approved)

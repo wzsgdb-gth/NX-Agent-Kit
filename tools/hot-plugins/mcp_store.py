@@ -18,10 +18,16 @@ history = _registry.history
 
 
 def fetch(store, name, digest, tool):
+    return resolve(store, name, digest, tool)[0]
+
+
+def resolve(store, name, digest, tool):
     meta, body = _registry.fetch(store, name, digest)
-    if meta["tool"] != tool:
+    tools = mcp_format.tools(meta)
+    if tool not in tools:
         raise ValueError("tool not approved")
-    return body
+    return body, tools
+
 
 def enable(store, name, digest):
     # Operator approval covers one candidate. Keep serving the old version until
@@ -30,5 +36,5 @@ def enable(store, name, digest):
         if db is None:
             raise ValueError("empty store")
         meta, body = _registry._snapshot(db, name, digest, staged=True)
-    mcp_worker.probe(body, meta["tool"])
+    mcp_worker.probe(body, meta["tool"], approved=mcp_format.tools(meta))
     _registry.enable(store, name, digest)

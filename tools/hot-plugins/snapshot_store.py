@@ -174,14 +174,16 @@ class SnapshotStore:
             if db is None:
                 return []
             items = []
-            for name, active in db.execute("SELECT name,active FROM routes WHERE enabled=1 ORDER BY name LIMIT 129"):
-                if len(items) == 128:
+            routes = db.execute("SELECT name,active FROM routes WHERE enabled=1 ORDER BY name LIMIT 129")
+            for index, (name, active) in enumerate(routes):
+                if index == 128:
                     raise ValueError("catalog limit")
                 meta, _ = self._snapshot(db, name, active)
                 item = dict(name=name, version=meta["version"], digest=active)
                 if "tool" in meta:
-                    item["tool"] = meta["tool"]
-                items.append(item)
+                    items.extend(dict(item, tool=tool) for tool in self.codec.tools(meta))
+                else:
+                    items.append(item)
             return items
 
 
