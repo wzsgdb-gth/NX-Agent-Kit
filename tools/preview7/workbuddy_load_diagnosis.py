@@ -32,7 +32,7 @@ def recent(lines, since):
 
 STARTING = re.compile(
     rb'^\[(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\.\d{3})\] \[Warning\] \[pid=(\d+)\] '
-    rb'\[cbc-kw=MCP\] \[MCP\] \[SDK MCP\] Failed to listTools from server "(nxak2-(?:api|runtime|background))": '
+    rb'\[cbc-kw=MCP\] \[MCP\] \[SDK MCP\] Failed to listTools from server "(nxak2-(?:api|runtime|background|live))": '
     rb'(?:MCP error -32603: ){1,3}MCP server \3 is (starting|unavailable); tool catalog unavailable$'
 )
 
@@ -83,7 +83,9 @@ def diagnose(lines, since, handshake="unknown", *, version="0.7.64"):
     snapshot = catalog.latest(recent(lines, since))
     counts = snapshot["counts"]
     expected = dict(catalog.EXPECTED)
-    if version == "0.7.67":
+    if version == "0.7.68":
+        expected["nxak2-live"] = 7
+    if version in ("0.7.67", "0.7.68"):
         expected["nxak2-runtime"] = 45
     elif version != "0.7.64":
         raise ValueError("unknown WorkBuddy target")
@@ -114,10 +116,10 @@ def diagnose(lines, since, handshake="unknown", *, version="0.7.64"):
             action = "check_workbuddy_service_availability"
         elif set(signals) == {k for k, n in expected.items() if counts.get(k) != n}:
             action = "wait_then_refresh_catalog_only"
-    return dict(**snapshot, service_signals=signals, state=state, catalog_state=menu, reported_handshake=handshake,
+    return dict(**snapshot, target=version, service_signals=signals, state=state, catalog_state=menu, reported_handshake=handshake,
                 missing=[key for key in expected if key not in counts],
                 empty=[key for key in counts if not counts[key]],
-                mismatched=[key for key in counts if counts[key] and counts[key] != expected[key]],
+                mismatched=[key for key in counts if counts[key] and counts[key] != expected.get(key)],
                 next_action=action, client_call_verified=False, cutover_allowed=False)
 
 
@@ -133,12 +135,12 @@ RECEIPT = re.compile(
 )
 
 
-def receipts(lines, since):
+def receipts(lines, since, *, methods=CALLS):
     """Only retain role and transport success. Do not combine these calls into a catalog."""
     latest = {}
     for line in lines:
         m = RECEIPT.match(line[:768])
-        if not m or CALLS.get(m[2].decode()) != m[3].decode():
+        if not m or methods.get(m[2].decode()) != m[3].decode():
             continue
         try:
             when = datetime.fromisoformat(m[1].decode()).astimezone().replace(tzinfo=None)
@@ -168,9 +170,12 @@ def receipt_rows(folder, since):
 
 
 def with_calls(report, rows, since):
-    calls = receipts(rows, since)
+    methods = dict(CALLS)
+    if report.get("target") == "0.7.68":
+        methods["nxak2-live"] = "nxak_live_select"
+    calls = receipts(rows, since, methods=methods)
     report["last_read_calls"] = calls
-    report["client_call_verified"] = all(calls.get(role) for role in CALLS)
+    report["client_call_verified"] = all(calls.get(role) for role in methods)
     if (report["client_call_verified"] and report["reported_handshake"] != "failed"
             and report["state"] in ("catalog_partial", "catalog_missing", "catalog_complete")
             and not report["missing"] and not report["mismatched"]
@@ -198,7 +203,7 @@ def installation(home, *, version_target="0.7.64"):
     manifest = json.loads(read(cache / MANIFEST))
     require(manifest["name"] == NAME and manifest["version"] == version)
     servers = json.loads(read(cache / "mcp.json"))["mcpServers"]
-    require(set(servers) == set(catalog.EXPECTED))
+    require(set(servers) == set(catalog.EXPECTED) | ({"nxak2-live"} if version == "0.7.68" else set()))
     direct = all(item.get("command") == "./" + EXE for item in servers.values())
     if direct:
         local(cache / EXE, True)
@@ -222,7 +227,7 @@ def observe(fetch, seconds):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__)
-    parser.add_argument("--target", choices=("0.7.64", "0.7.67"), default="0.7.67")
+    parser.add_argument("--target", choices=("0.7.64", "0.7.67", "0.7.68"), default="0.7.67")
     parser.add_argument("--since", type=datetime.fromisoformat,
                         help="local start time, YYYY-MM-DDTHH:MM:SS")
     parser.add_argument("--handshake", choices=HANDSHAKES, default="unknown",

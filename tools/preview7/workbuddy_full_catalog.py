@@ -9,7 +9,7 @@ EXPECTED = {"nxak2-api": 7, "nxak2-runtime": 40, "nxak2-background": 7}
 ROW = re.compile(
     rb'^\[(\d{4}/\d\d/\d\d \d\d:\d\d:\d\d\.\d{3})\] \[Info\] \[pid=(\d+)\] '
     rb'\[CapabilityPreparation\] catalog session=(\S{1,180}) '
-    rb'\{"server":"(nxak2-(?:api|runtime|background))","tools":(\d{1,5})\}$'
+    rb'\{"server":"(nxak2-(?:api|runtime|background|live))","tools":(\d{1,5})\}$'
 )
 
 

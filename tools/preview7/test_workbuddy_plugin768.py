@@ -33,6 +33,14 @@ class Plugin768(unittest.TestCase):
         self.assertNotIn("拒绝减重孔", files[plugin.direct.full.SKILL].decode())
         plugin.direct.build(self.base / "plugin", files)
 
+    def test_diagnostic_requires_live_in_current_session(self):
+        from test_workbuddy_load_diagnosis import line, START, diagnose
+        rows = [line("api", 7), line("runtime", 45), line("background", 7)]
+        self.assertEqual(diagnose(rows, START, version="0.7.68")["missing"], ["nxak2-live"])
+        rows.append(line("live", 7))
+        self.assertTrue(diagnose(rows, START, version="0.7.68")["menu_matches"])
+        self.assertFalse(diagnose(rows, START, version="0.7.67")["menu_matches"])
+
     def test_missing_live_entry(self):
         (self.package / "v2/live_agent68.py").unlink()
         with self.assertRaises(FileNotFoundError):
