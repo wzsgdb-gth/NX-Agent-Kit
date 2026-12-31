@@ -35,7 +35,7 @@ class FullModel(unittest.TestCase):
         return dict(task_id=self.task, scope="reopened_copy", units="mm",
                     bounds_mm=list(model.BOUNDS[fixture]), volume_mm3=model.VOLUME[fixture],
                     faces=8 if flange else 6, edges=12, cylinders=6 if flange else 0,
-                    side="top", rims=[dict(center_mm=list(p), diameter_mm=8) for p in model.RIMS])
+                    side="top", bore_counts={"through": 5}, rims=[dict(center_mm=list(p), diameter_mm=8) for p in model.RIMS])
 
     def verify(self, fixture="flange", inspect=False):
         return model.verify(self.task, self.digest, fixture, inspect=inspect)
@@ -103,6 +103,12 @@ class FullModel(unittest.TestCase):
                     model.measured(self.task, shape, report)
         report = self.prepare()
         report["rims"][1]["center_mm"][1] += 1
+        with self.assertRaises(ValueError):
+            model.measured(self.task, "flange", report)
+
+    def test_reject_flange_without_center_bore(self):
+        report = self.prepare()
+        report["bore_counts"]["through"] = 4
         with self.assertRaises(ValueError):
             model.measured(self.task, "flange", report)
 

@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import re
 import sys
@@ -91,15 +92,39 @@ def measured(task, fixture, report):
     if fixture == "box":
         require(report["faces"] == 6 and report["edges"] == 12 and report["cylinders"] == 0)
     else:
-        require(report["side"] == "top" and len(report["rims"]) == len(RIMS))
+        require(report["side"] == "top" and len(report["rims"]) == len(RIMS)
+                and report["faces"] == 8 and report["cylinders"] == 6
+                and report["bore_counts"].get("through") == 5)
         for rim, center in zip(report["rims"], RIMS):
             require(near(rim["diameter_mm"], 8) and point(rim["center_mm"], center))
     return report
 
 
+def native_home(*, select=False):
+    """Use the same private job store as the native background connector."""
+    import workbuddy_model as trusted
+    from workbuddy_full_plugin import checked_sources
+    package = trusted.LAB / "accept0762/engine"
+    home = wb.local(package.parent / "background-home")
+    require(str(home).isascii() and Path(sys.executable) == wb.executable(package))
+    checked_sources(package, trusted.LAB / "accept0760/NXAK-07.60-V2.zip")
+    if select:
+        # Called only from the verifier CLI. No system or client settings change.
+        os.environ.update(HOME=str(home), USERPROFILE=str(home), TEMP=str(home), TMP=str(home),
+                          HOMEDRIVE=home.drive, HOMEPATH=str(home)[len(home.drive):])
+    if Path.home() != home:
+        raise ValueError("launch the verifier in the dedicated background profile")
+    sys.path.insert(0, str(package / "v2"))
+    import dc_mcp
+    require(dc_mcp._build(wb.local(trusted.ROOT / "NXBIN/run_journal.exe", True)) == trusted.BUILD)
+
+
 def reopen(task, fixture):
     import workbuddy_model as trusted
-    trusted.validate_install()
+    if Path(sys.executable) == wb.executable(trusted.PACKAGE):
+        trusted.validate_install()
+    else:
+        native_home()
     from p9.inspect_job import inspect_job
     if fixture == "flange":
         return inspect_job(trusted.ROOT, task, diameter_mm=8.0, expected_count=4, side="top")
@@ -130,9 +155,12 @@ def main():
         if action == "verify":
             cmd.add_argument("--task", required=True)
             cmd.add_argument("--sha256", required=True)
+            cmd.add_argument("--native", action="store_true", help="Use the 0.7.63 background job directory")
             cmd.add_argument("--reopen", action="store_true", help="Start NX 1872 to inspect a copy")
     args = parser.parse_args()
     try:
+        if args.action == "verify" and args.native:
+            native_home(select=True)
         result = (request(args.fixture) if args.action == "request"
                   else verify(args.task, args.sha256, args.fixture, inspect=args.reopen))
         print(json.dumps(result, sort_keys=True, allow_nan=False))
