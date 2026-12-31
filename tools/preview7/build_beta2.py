@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "c0a0db31c53f5df4b3c97713acbd44bdd6dd78350fd8aedd9b375f42c2ec726b"
-NAME = "NX-Agent-Kit-V2-source.zip"
+ENGINE = "99128d98f74212d92d35ff35fce6191fc953a6d65835ac342d7535259bc78bd6"
+NAME = "NX-Agent-Kit-v2.0.0-beta.2.zip"
 EXTRA = (
     "01-安装V2.cmd", "02-检查V2.cmd", "00-使用说明.txt", "README.md", "README.en.md",
     "tools/preview7/workbuddy_full_modeling.md", "docs/tools.json", "docs/V2-WORKBUDDY.md", "docs/LICENSE-AUDIT.md",
     *("tools/preview7/" + module + ".py" for module in (
-        "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
+        "workbuddy_plugin768", "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
         "workbuddy_full_plugin", "workbuddy_release_plugin", "workbuddy_check_plugin",
         "workbuddy_project", "workbuddy_full_smoke", "rehearse_workbuddy", "verify_workbuddy",
         "verify_workbuddy_live", "verify_release_listener", "verify_workbuddy_sketch")),
@@ -33,6 +33,7 @@ def build(out):
     with zipfile.ZipFile(io.BytesIO(engine)) as z:
         payload = {name: z.read(name) for name in z.namelist()}
     payload["engine.zip"] = engine
+    payload["engine.zip.sha256"] = pack.checksum(Path("engine.zip"), engine)
     for name in EXTRA:
         if name in payload:
             raise ValueError("duplicate release file")
@@ -53,5 +54,5 @@ def build(out):
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        raise SystemExit("usage: build_beta1.py OUTPUT_DIR")
+        raise SystemExit("usage: build_beta2.py OUTPUT_DIR")
     build(Path(sys.argv[1]))

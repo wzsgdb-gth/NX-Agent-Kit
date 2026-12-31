@@ -4,15 +4,23 @@
 
 Connect a local AI agent to Siemens NX (UG) over MCP. Preview parameters offline, select an installed NX build, then verify the geometry of a test part after saving and reopening it. **V2 Beta is the main development line. V1 remains available on a separate rollback branch.**
 
-**[Download V2 Beta 1 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.1/NX-Agent-Kit-v2.0.0-beta.1.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) · [简体中文](README.md) · [Return to V1](#return-to-v1)
+**[Download V2 Beta 2 for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/NX-Agent-Kit-v2.0.0-beta.2.zip)** · [Release notes](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2) · [简体中文](README.md) · [Return to V1](#return-to-v1)
 
 [Optional local WorkBuddy plugin](docs/V2-WORKBUDDY.md)
 
+**Beta 2 · 0.7.68** adds NX session selection, a one-use read-only bridge launcher, keyed pulleys and chamfered hole arrays. The optional WorkBuddy plugin now has four connectors. Selecting a session does not authorize foreground writes.
+
 ## First run
+
+Compare the ZIP hash with [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/SHA256SUMS.txt) before extraction. Use a fresh, writable local ASCII path such as D:\NXAK\beta2\engine
+
+~~~powershell
+Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.2.zip -Algorithm SHA256
+~~~
 
 Use Windows x64 and an external Python 3.12 installation with the Windows Python Launcher and Tcl/Tk. You need access to a Python package source. Modeling requires an installed, licensed copy of NX. To use an agent, choose a client with local stdio MCP support.
 
-1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.1.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
+1. Extract the entire `NX-Agent-Kit-v2.0.0-beta.2.zip` archive into a new, writable folder you intend to keep. If upgrading, retain your V1 folder and back up client settings and parts.
 2. Run **`01-安装V2.cmd`** to install dependencies into `v2/.venv`. Run **`02-检查V2.cmd`** to check the environment. You can preview sample parts without NX.
 3. Open **`v2/Start-V2.cmd`** and select **6** for the desktop manager. Click **一键预览四件套** to preview a four-hole plate, a profile extrusion, a revolved sleeve and an extruded sector. This displays parameters and theoretical volumes without creating PRT files or consuming an NX license.
 4. With NX installed, choose the installation folder containing `NXBIN` or `UGII`. Select **检查环境** (check environment), **验证 MCP 服务** (verify services) and **新建独立配置** (create a separate profile). Import the JSON into a dedicated test profile in your MCP client. Choose explicitly when multiple installations are detected.
@@ -36,12 +44,14 @@ Expect **1,200 mm³**. After completion, check the file digest and reopen the PR
 |---|---|
 | Version selection | NX 1872.1500 and Designcenter 2612.1700 were tested on one Windows machine. A profile binds to an installation. Switching windows does not change that binding. |
 | Modeling | Isolated processes on both versions exercised polygon extrusion, a revolved tube, a box shell with one open face, a seven-groove pulley and rollback after a conflicting cut. Tests included PRT save and reopen and STEP export. |
-| Tools | The reviewed `nx_vpulley` operation produced a keyed pulley. Background `shape=vpulley` only produces a grooved blank. Sketch rules affect local profiles. Foreground tools depend on connection and authorization. |
-| Clients | The NX Agent Kit 0.7.67 plugin in WorkBuddy returned the selected installation, the tool list and results for an existing flange. The public ZIP excludes machine-specific client settings. Verify other clients and builds, complex drawings and motion simulation separately. |
+| Tools | Use keyed_pulley for keyways and optional axial holes, array_plate for chamfered hole arrays and vpulley for a grooved blank. Foreground writes require separate review. |
+| Clients | WorkBuddy 0.7.68 adds nxak2-live for NX selection and version-bound background jobs. The ZIP excludes machine-specific configurations. |
 
 See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/V2-DEVELOPMENT-PLAN.md). When [reporting a problem](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues), include the NX build, client version, reproduction steps and sanitized errors. Keep client files, license details, customer models and proprietary NX documents private. Cloud agents may receive prompts and tool output.
 
 ## Return to V1
+
+For [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) use a separate folder and restore its matching client configuration after stopping active jobs. Do not mix engines or plugins.
 
 Finish active jobs and save your work. Disable V2 connectors and restore your previous V1 client settings. To reinstall, extract the [V1 archive](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v1-archive/NX-Agent-Kit-V1.zip) separately and follow the [legacy/v1 instructions](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/legacy/v1/README.en.md). The public archive excludes personal profiles. Restoring settings does not undo changes saved to a part.
 

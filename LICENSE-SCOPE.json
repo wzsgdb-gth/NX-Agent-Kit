@@ -135,7 +135,7 @@
     "tools/preview7/audit_workbuddy_inputs.py",
     "tools/preview7/audit_workbuddy_outputs.py",
     "tools/preview7/batch_receipt.py",
-    "tools/preview7/build_beta1.py",
+    "tools/preview7/build_beta2.py",
     "tools/preview7/check_live_receipts.py",
     "tools/preview7/front_readback.py",
     "tools/preview7/front_sequence.py",

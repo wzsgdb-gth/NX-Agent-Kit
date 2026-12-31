@@ -4,13 +4,21 @@
 
 让本机 AI Agent 通过 MCP 连接 Siemens NX（UG）。先离线预览参数，再选择本机 NX 版本，用测试零件验证建模、保存与文件重开。**V2 Beta 是主线版本，V1 保留独立回退分支。**
 
-**[下载 Windows V2 Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.1/NX-Agent-Kit-v2.0.0-beta.1.zip)** · [发布说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1) · [English](README.en.md) · [V1 回退](#回退到-v1)
+**[下载 Windows V2 Beta 2](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/NX-Agent-Kit-v2.0.0-beta.2.zip)** · [发布说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2) · [English](README.en.md) · [V1 回退](#回退到-v1)
+
+**Beta 2 · 0.7.68** 支持按进程选择 UG 版本、引导加载只读桥，以及后台生成键槽带轮和阵列倒角孔板。可选的 WorkBuddy 插件提供四个连接器。选择会话不会授权前台写入。
 
 ## 第一次使用
 
+解压前请将下列命令的结果与 [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.2/SHA256SUMS.txt) 核对。一致后解压到全新的本机纯英文可写目录，例如 D:\NXAK\beta2\engine
+
+~~~powershell
+Get-FileHash .\NX-Agent-Kit-v2.0.0-beta.2.zip -Algorithm SHA256
+~~~
+
 准备 Windows x64、带 Python Launcher 和 Tcl/Tk 的外部 Python 3.12，以及可用的 Python 依赖源。实际建模还需要已安装的 NX 和相应许可。连接 Agent 时，客户端须支持本地 stdio MCP。
 
-1. 将 `NX-Agent-Kit-v2.0.0-beta.1.zip` 完整解压到新的、长期保留的可写目录。已有 V1 的用户请保留原目录、客户端配置和零件备份。
+1. 将 `NX-Agent-Kit-v2.0.0-beta.2.zip` 完整解压到新的、长期保留的可写目录。已有 V1 的用户请保留原目录、客户端配置和零件备份。
 2. 双击 **`01-安装V2.cmd`**，在 `v2/.venv` 安装依赖。完成后运行 **`02-检查V2.cmd`**。如果未安装 NX，可先做下一步的离线预览。
 3. 打开 **`v2/Start-V2.cmd`**，选 **6** 进入管理器，点击「一键预览四件套」。应看到四孔板、轮廓拉伸件、回转套筒和扇形拉伸件的参数与理论体积。预览不会生成 PRT，也不会占用 NX 许可。
 4. 已安装 NX 时，在管理器选择含 `NXBIN` 或 `UGII` 的根目录。点击「检查环境」和「验证 MCP 服务」，通过后「新建独立配置」。将生成的 JSON 导入单独的测试客户端配置，保留其他服务。发现多套 NX 时请明确选版。
@@ -36,12 +44,14 @@
 |---|---|
 | 版本选择 | 同一台 Windows 电脑实测 NX 1872.1500 与 Designcenter 2612.1700。选择会绑定安装标识。切换前台窗口不会自动改绑。 |
 | 零件建模 | 两个版本均在隔离进程中测试多边形拉伸、旋转管件、单面开口长方体抽壳、七槽带轮与冲突回滚。测试包括 PRT 保存、重开和 STEP 导出。 |
-| 工具范围 | 带键槽的带轮通过受审阅的 `nx_vpulley` 验证，独立后台 `shape=vpulley` 只生成毛坯。草图求解作用于本地轮廓。前台工具随连接和授权状态变化。 |
-| 客户端 | WorkBuddy 中的 NX Agent Kit 0.7.67 插件在本机完成版本查询、工具清单与既有法兰结果读取。通用 ZIP 不携带开发机的插件配置。其他客户端、NX 版本和复杂工程图、运动仿真需要单独验证。 |
+| 工具范围 | keyed_pulley 支持键槽和可选轴向减重孔，array_plate 支持阵列倒角孔板，vpulley 仍生成毛坯。前台写入仍需单独审阅。 |
+| 客户端 | NX Agent Kit 0.7.68 在 WorkBuddy 新增 nxak2-live。已实测从 1872 切换至 2612，旧引用随切换失效。通用包不携带个人配置。 |
 
 详见[开发与实测记录](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/V2-DEVELOPMENT-PLAN.md)。[反馈问题](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues)时请附 NX Build、客户端版本、复现步骤和脱敏后的错误。不要上传本机配置、许可信息、客户模型或专有 NX 文档。使用云端 Agent 时，提示词和工具输出可能离开本机。
 
 ## 回退到 V1
+
+如需恢复 [Beta 1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1)，请先等任务结束，停用 Beta 2 连接器，再从单独目录恢复旧引擎及配套配置。不要混用两版插件和引擎。
 
 先等待任务结束并保存工作，停用 V2 的 NX 连接器，恢复原 V1 客户端配置。若需重装，请将 [V1 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v1-archive/NX-Agent-Kit-V1.zip) 解压到单独目录，按 [legacy/v1 分支指南](https://github.com/wzsgdb-gth/NX-Agent-Kit/tree/legacy/v1) 操作。公共归档不含个人配置。回退配置不会撤销已保存的零件修改。
 
