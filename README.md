@@ -47,4 +47,4 @@
 
 完整项目沿用[原基线](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md)的 [GPL-3.0](LICENSE-GPL-3.0)。[MIT 文本](LICENSE)中的版权声明为 Copyright (c) 2026 火条猴，仅适用于权利人以 MIT 授权的部分。各组件来源、作者与许可见[第三方声明](THIRD_PARTY_NOTICES.md)。本项目不提供 Siemens NX、许可、开发文档或模型推理服务。
 
-**独立新组件的授权**　仅明确标注 `LicenseRef-NXAK-Personal-1.0` 的独立新组件适用[个人非商业使用许可](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/LICENSE-PERSONAL.md)。个人非商业使用免费，任何商用、组织使用或再分发均须事先取得火条猴的书面授权。该限制不适用于现有 GPL、MIT 或第三方组件，也不追溯已发布的版本。
+**独立新组件的授权**　仅明确标注 `LicenseRef-NXAK-Personal-1.1` 的独立组件适用[个人与小规模使用许可](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/LICENSE-PERSONAL.md)。个人收费接单免费。同一组织及关联方合计不超过 10 名实际使用者可免费用于内部业务。超过 10 人须事先取得火条猴的书面授权，是否收费由火条猴决定。无论人数或是否收费，使用受限代码开发其他产品、对外分发或提供软件服务均须事先取得书面授权。既有 GPL、MIT、第三方组件和已发布版本的许可不变。
