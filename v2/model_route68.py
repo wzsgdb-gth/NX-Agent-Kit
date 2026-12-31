@@ -106,6 +106,8 @@ class Models:
         # Reject invalid arguments before claiming an ID. Both this path and
         # the actual launcher use the same strict recipe validator.
         request = self._request(args)
+        if request.get("shape") == "native_edit":
+            background._edit_source(request["params"])
         expected = background.shapes.digest(request)
         attempt = Attempt.make(target, request, request_id)
         bound = None

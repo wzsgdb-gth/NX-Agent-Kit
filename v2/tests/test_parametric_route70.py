@@ -64,6 +64,23 @@ class ParametricRoutes(TestCase):
             self.assertEqual(data, request(width))
         self.launch.assert_not_called()
 
+    def test_native_copy_request_in_both_routes(self):
+        sample = batch.read_input(Path(__file__).resolve().parents[1] / "examples/native-parts703.json")[0]
+        params = dict(source_task_id="1"*32, source_sha256="2"*64, kind=sample["shape"],
+                      base=sample["params"], changes={"foot":14})
+        item = dict(shape="native_edit", params=params)
+        with patch.object(bg, "_edit_source", side_effect=ValueError("mismatch")):
+            with self.assertRaises(ValueError):
+                self.menu._tool_manager.get_tool("nxak_model_submit").fn(self.epoch, request_id="change", **item)
+            self.assertEqual(self.models.ledger.recent(), [])
+            self.launch.assert_not_called()
+        with patch.object(bg, "_edit_source"):
+            for name, extra in (("nx_background_submit", {}),
+                                ("nxak_model_submit", dict(epoch=self.epoch, request_id="change"))):
+                reply = asyncio.run(self.menu.call_tool(name, dict(item, **extra)))[1]
+                self.assertEqual(bg.shapes.read_json(bg.folder(reply["task_id"]) / "request.json"), item)
+        self.assertEqual(self.launch.call_count, 2)
+
     def test_native_recipes_keep_dimensions_in_both_routes(self):
         for kind in ("native-hub", "native-shaft"):
             sample, = batch.read_input(Path(__file__).resolve().parents[1] / "examples" / (kind + ".json"))

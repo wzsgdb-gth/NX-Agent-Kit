@@ -91,15 +91,19 @@ def open_copy():
 
 
 def expression_snapshot(part):
-    """Read only dimension values and the two known NXAK formula slots."""
+    """Read only dimension values and known NXAK formula slots."""
     rows = {}
+    names = {expr.Name for expr in part.Expressions}
+    derived = {"nxak_mid", "nxak_reach", "nxak_left", "nxak_right", "nxak_back", "nxak_ycenter"}
+    if "nxak_length" not in names or "nxak_foot" in names:
+        derived.add("nxak_height")
     for expr in part.Expressions:
         key = expr.Name
         if key.startswith("nxak_"):
             if len(rows) >= 11 or key in rows or not re.fullmatch("nxak_[a-z0-9]{1,12}", key):
                 raise ValueError("unexpected native expressions")
             row = {"mm": expr.NumberValue}
-            if key in ("nxak_height", "nxak_mid"):
+            if key in derived:
                 row["formula"] = expr.RightHandSide
             rows[key] = row
     return rows

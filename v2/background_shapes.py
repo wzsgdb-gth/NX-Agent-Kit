@@ -251,6 +251,12 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if k == "native_edit":
+        kind, final = _load("edit703").validate(recipe, p)
+        target = recipe({"shape": kind, "params": final})[2]
+        return {"op": k, "params": p}, [], target
+    if k in ("native_bearing", "native_sketch", "native_pattern", "native_nodes"):
+        return _load(k[7:] + "703").compile_plan(p)
     if k == "native_shaft":
         return _load("native702").compile_shaft(p)
     if k == "native_hub":
@@ -350,6 +356,10 @@ def execute(nx, session, data):
     job, cuts, expected = recipe(data)
     if job is None:
         raise ValueError("use the original block builder")
+    if data["shape"] in ("native_bearing", "native_sketch", "native_pattern", "native_nodes"):
+        return _load(data["shape"][7:] + "703").execute(nx, session, job, expected)
+    if data["shape"] == "native_edit":
+        raise ValueError("edits require the isolated copy worker")
     if job["op"] in ("native_hub", "native_shaft"):
         return _load("native702").execute(nx, session, job, expected)
     if job["op"] == "compound":

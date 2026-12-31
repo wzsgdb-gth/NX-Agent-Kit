@@ -1,0 +1,45 @@
+[
+  {
+    "shape": "native_bearing",
+    "params": {
+      "length": 120,
+      "width": 60,
+      "foot": 12,
+      "span": 64,
+      "web": 32,
+      "boss": 54,
+      "bore": 32,
+      "bolt": 10
+    }
+  },
+  {
+    "shape": "native_sketch",
+    "params": {
+      "length": 80,
+      "width": 50,
+      "height": 12
+    }
+  },
+  {
+    "shape": "native_pattern",
+    "params": {
+      "length": 120,
+      "width": 64,
+      "height": 10,
+      "pitch": 40,
+      "margin": 12,
+      "d": 8
+    }
+  },
+  {
+    "shape": "native_nodes",
+    "params": {
+      "length": 120,
+      "width": 64,
+      "height": 10,
+      "pitch": 40,
+      "margin": 12,
+      "d": 8
+    }
+  }
+]

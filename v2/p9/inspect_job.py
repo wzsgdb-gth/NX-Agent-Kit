@@ -93,7 +93,12 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         preview = dict(intent=dict(kind="hole_rims", diameter_mm=diameter_mm,
                                    expected_count=expected_count, side=side),
                        fingerprint=expected_fingerprint, setback_mm=setback_mm)
-    native = preview is None and result["shape"] in ("native_hub", "native_shaft")
+    import edit703
+    kind = result["shape"]
+    dims = result["dimensions_mm"] if kind in edit703.KINDS or kind == "native_edit" else None
+    if kind == "native_edit":
+        kind, dims = edit703.validate(shapes.recipe, dims)
+    native = preview is None and kind in edit703.KINDS
     data = _read_snapshot(root, source, result["artifact_sha256"], preview,
                           **({"native": True} if native else {}))
     if bg.status(task_id, True) != result:
@@ -133,9 +138,7 @@ def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top"
         "cylinders": sum(f["kind"] == "cylinder" for f in snapshot["faces"]),
     }
     if native:
-        from native702 import checked_expressions
-        report["expressions"] = checked_expressions(result["shape"], result["dimensions_mm"],
-                                                    data["expressions"])
+        report["expressions"] = edit703.check_values(shapes, kind, dims, data["expressions"])
     if cones:
         report["conical_entries"] = cones[:32]
         report["entries_truncated"] = len(cones) > 32

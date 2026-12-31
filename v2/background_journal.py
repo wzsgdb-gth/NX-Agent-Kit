@@ -38,6 +38,14 @@ def build(nx, session, key):
         or session.Parts.Work is not None
     ):
         raise ValueError("expected a new isolated job")
+    if data.get("shape") == "native_edit":
+        phase = os.environ["NXAK_EDIT_PHASE"]
+        volume = shapes._load("edit703").run(nx, session, path, shapes, data, phase,
+                                             os.environ["NXAK_EDIT_SHA"])
+        if phase == "verify":
+            with (path / "saved.json").open("x", encoding="utf8") as f:
+                json.dump({"request": data, "volume_mm3": volume}, f, allow_nan=False)
+        return
     part = session.Parts.NewDisplay(str(output), nx.Part.Units.Millimeters)
     receipt = {"request": data}
     if job is None:

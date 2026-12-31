@@ -5,6 +5,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -146,6 +147,35 @@ def write(path, state, **kwargs):
     tmp.replace(path / "status.json")
 
 
+def _edit_source(params):
+    import edit703
+    return edit703.original(sys.modules[__name__], params)
+
+
+def _edit_worker(path, exe, job, env, pin, params):
+    source = _edit_source(params)
+    copy = path / "editing.prt"
+    with source.open("rb") as src, copy.open("xb") as dst:
+        shutil.copyfileobj(src, dst)
+    sha = params["source_sha256"]
+    for phase in ("edit", "verify"):
+        if artifact(path, copy.name) != sha or runner_binding(exe) != pin:
+            raise ValueError("copy or runner changed")
+        env.update(NXAK_EDIT_PHASE=phase, NXAK_EDIT_SHA=sha)
+        subprocess.run([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       timeout=290, check=True)
+        after = artifact(path, copy.name)
+        if (sha == after) != (phase == "verify"):
+            raise ValueError("unexpected copy state")
+        sha = after
+    if _edit_source(params) != source or runner_binding(exe) != pin:
+        raise ValueError("source or runner changed")
+    if (path / "model.prt").exists():
+        raise ValueError("output exists")
+    copy.rename(path / "model.prt")
+
+
 def worker(root, key, expected_digest=None, expected_runner=None):
     path = folder(key)
     with (path / "started").open("x"):
@@ -167,16 +197,19 @@ def worker(root, key, expected_digest=None, expected_runner=None):
         stage = "runner"
         if expected_runner is not None and runner_binding(exe) != expected_runner:
             raise ValueError("journal runner changed")
-        subprocess.run(
-            [str(exe), str(job)],
-            cwd=path,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=600,
-            check=True,
-        )
+        if expected_digest and submitted.get("shape") == "native_edit":
+            _edit_worker(path, exe, job, env, expected_runner, submitted["params"])
+        else:
+            subprocess.run(
+                [str(exe), str(job)],
+                cwd=path,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=600,
+                check=True,
+            )
         if expected_runner is not None and runner_binding(exe) != expected_runner:
             raise ValueError("journal runner changed")
         stage = "receipt"
@@ -240,10 +273,15 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             "parametric",
             "native_hub",
             "native_shaft",
+            "native_sketch",
+            "native_bearing",
+            "native_pattern",
+            "native_nodes",
+            "native_edit",
         ] = "box",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. Never retry an uncertain submission."""
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -257,6 +295,8 @@ def register(server, root, *, expected_runner=None, before_launch=None):
                 raise ValueError("non-box shapes use params only")
             request = {"shape": shape, "params": params}
         shapes.recipe(request)
+        if shape == "native_edit":
+            _edit_source(params)
         digest = shapes.digest(request)
         runner_pin = runner_binding(runner(root))
         if expected_runner is not None and runner_pin != expected_runner:

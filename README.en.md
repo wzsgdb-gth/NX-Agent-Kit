@@ -1,6 +1,6 @@
 # NX-Agent-Kit V2
 
-This branch adds [native NX expressions for hubs and shafts](v2/NATIVE702.md) and [07.70 parametric part families](v2/PARAMETRIC.md). The published Beta 3 download below predates these features.
+See [fully constrained sketches, associative bearing supports, feature patterns, mirrors and editing copies of existing parts](v2/NATIVE703.md). This branch adds [native NX expressions for hubs and shafts](v2/NATIVE702.md) and [07.70 parametric part families](v2/PARAMETRIC.md). The published Beta 3 download below predates these features.
 
 **V2 Beta 3 · 0.7.69** — Run the [standalone core](v2/CORE_BUNDLE.md) separately from the [optional MCP and Skill host](v2/PLUGINS.md). See the [audit](docs/CORE-INDEPENDENCE-0769.md).
 
