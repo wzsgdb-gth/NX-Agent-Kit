@@ -152,7 +152,8 @@ class WorkBuddyRehearsal(unittest.TestCase):
 
         client = Client()
         wb.asyncio.run(wb.verify_offline_guards(client, self.base))
-        for client.accepted in ("nx_list_features", "nx_save_part", "nx_box", "nx_hole", "nx_measure_distance"):
+        for client.accepted in ("nx_list_features", "nx_save_part", "nx_box", "nx_hole", "nx_measure_distance",
+                                "nx_save", "nx_set_attribute", "nx_mirror", "nx_set_face_color"):
             with self.assertRaises(ValueError):
                 wb.asyncio.run(wb.verify_offline_guards(client, self.base))
         client.accepted = None
