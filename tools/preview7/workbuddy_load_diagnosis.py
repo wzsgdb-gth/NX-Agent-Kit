@@ -75,13 +75,19 @@ def availability(lines, since, snapshot):
     return {k: next(iter(v)) for k, v in signals.items() if len(v) == 1}
 
 
-def diagnose(lines, since, handshake="unknown"):
+def diagnose(lines, since, handshake="unknown", *, version="0.7.64"):
     """handshake is a caller-reported independent stdio result for this same build."""
     if handshake not in HANDSHAKES:
         raise ValueError("unexpected handshake result")
     lines = list(lines)
     snapshot = catalog.latest(recent(lines, since))
     counts = snapshot["counts"]
+    expected = dict(catalog.EXPECTED)
+    if version == "0.7.67":
+        expected["nxak2-runtime"] = 45
+    elif version != "0.7.64":
+        raise ValueError("unknown WorkBuddy target")
+    snapshot["menu_matches"] = counts == expected
     if not snapshot["observed"]:
         menu = "no_evidence"
     elif not any(counts.values()):
@@ -106,12 +112,12 @@ def diagnose(lines, since, handshake="unknown"):
     if state != "handshake_failed" and signals:
         if "unavailable" in signals.values():
             action = "check_workbuddy_service_availability"
-        elif set(signals) == {k for k, n in catalog.EXPECTED.items() if counts.get(k) != n}:
+        elif set(signals) == {k for k, n in expected.items() if counts.get(k) != n}:
             action = "wait_then_refresh_catalog_only"
     return dict(**snapshot, service_signals=signals, state=state, catalog_state=menu, reported_handshake=handshake,
-                missing=[key for key in catalog.EXPECTED if key not in counts],
+                missing=[key for key in expected if key not in counts],
                 empty=[key for key in counts if not counts[key]],
-                mismatched=[key for key in counts if counts[key] and counts[key] != catalog.EXPECTED[key]],
+                mismatched=[key for key in counts if counts[key] and counts[key] != expected[key]],
                 next_action=action, client_call_verified=False, cutover_allowed=False)
 
 
@@ -173,10 +179,10 @@ def with_calls(report, rows, since):
     return report
 
 
-def installation(home):
+def installation(home, *, version_target="0.7.64"):
     """Use the installed build, not the mutable marketplace card, as the evidence boundary."""
     from workbuddy_project import local, read, require
-    from workbuddy_python_plugin import NAME, MANIFEST, EXE, VERSION
+    from workbuddy_python_plugin import NAME, MANIFEST, EXE
 
     plugins = local(home / "plugins")
     index = local(plugins / "installed_plugins.json", True)
@@ -199,7 +205,7 @@ def installation(home):
     updated = datetime.fromisoformat(row["lastUpdated"])
     require(updated.tzinfo is not None)
     return updated.astimezone().replace(tzinfo=None), dict(
-        installed_version=version, expected_version=VERSION, direct_python=direct)
+        installed_version=version, expected_version=version_target, direct_python=direct)
 
 
 def observe(fetch, seconds):
@@ -216,6 +222,7 @@ def observe(fetch, seconds):
 
 def main():
     parser = argparse.ArgumentParser(allow_abbrev=False, description=__doc__)
+    parser.add_argument("--target", choices=("0.7.64", "0.7.67"), default="0.7.67")
     parser.add_argument("--since", type=datetime.fromisoformat,
                         help="local start time, YYYY-MM-DDTHH:MM:SS")
     parser.add_argument("--handshake", choices=HANDSHAKES, default="unknown",
@@ -230,14 +237,14 @@ def main():
     details = {}
     if args.since is None:
         try:
-            args.since, details = installation(Path.home() / ".workbuddy")
+            args.since, details = installation(Path.home() / ".workbuddy", version_target=args.target)
         except (OSError, KeyError, ValueError, TypeError, AttributeError, IndexError):
             print(json.dumps(dict(state="installation_unverified", cutover_allowed=False)))
             return 3
     try:
         def fetch():
             lines = client_rows(Path.home() / ".workbuddy/logs", args.since.timestamp())
-            report = diagnose(lines, args.since, args.handshake)
+            report = diagnose(lines, args.since, args.handshake, version=args.target)
             if details and details["installed_version"] == details["expected_version"] and details["direct_python"]:
                 rows = receipt_rows(Path.home() / ".workbuddy/logs", args.since.timestamp())
                 return with_calls(report, rows, args.since)

@@ -103,7 +103,7 @@ def build(out, files):
     return hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
-async def probe(folder, files, root, installed=False):
+async def probe(folder, files, root, installed=False, *, extra_runtime=()):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     import workbuddy_full_smoke as checker
@@ -111,6 +111,11 @@ async def probe(folder, files, root, installed=False):
     verify(folder, files, installed)
     sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "v2"))
     expected, digest = checker.menus()
+    if extra_runtime:
+        from core_migration import read_catalog
+        catalog, current = read_catalog(checker.HERE.parents[1] / "docs/tools.json")
+        require(current == digest and not set(extra_runtime).intersection(expected["runtime"]))
+        expected["runtime"].update({name: catalog[name] for name in extra_runtime})
     servers = json.loads(files["mcp.json"])["mcpServers"]
 
     async def one(role):
@@ -130,7 +135,7 @@ async def probe(folder, files, root, installed=False):
 
     counts = await asyncio.gather(*(one(role) for role in ROLES))
     verify(folder, files, installed)
-    require(counts == [7, 40, 7])
+    require(counts == [7, 40 + len(extra_runtime), 7])
     return dict(counts=dict(zip(ROLES, counts)), catalog_sha256=digest, client_verified=False)
 
 

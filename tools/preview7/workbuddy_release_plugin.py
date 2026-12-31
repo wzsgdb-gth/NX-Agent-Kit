@@ -28,12 +28,16 @@ def require(ok):
 
 
 def checked_sources(package, archive):
+    _check_pinned(package, archive, ENGINE)
+
+
+def _check_pinned(package, archive, sha256):
     wb.local(package)
     wb.local(wb.executable(package), True)
     require(wb.read(package / "v2/.venv/.nxak-managed-v2") == b"NXAK2")
     require(wb.local(archive, True).stat().st_size <= 8 * 1024 * 1024)
     data = archive.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == ENGINE)
+    require(hashlib.sha256(data).hexdigest() == sha256)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         for name in z.namelist():
             if name.startswith("v2/") and name.endswith(".py"):
