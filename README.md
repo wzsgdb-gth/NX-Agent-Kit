@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> **0.7.72 开发分支** · [浏览社区扩展目录](community/README.md)。使用完整版且已完成本机适配测试后，可以双击 **03-社区投稿.cmd** 自愿分享。源码只发布到投稿人新建的独立公开仓库，需单独确认。当前 Beta 4 下载包尚未包含此入口。
+
 **Beta 4 · 0.7.71**　用本机 AI Agent 连接 Siemens NX（UG），选择目标版本，在后台创建并重开测试件，或经本人确认在前台分步建模。核心负责版本、执行与校验。专业 Skill、知识库和第三方 MCP 由用户按需选择。
 
 **[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 3](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)

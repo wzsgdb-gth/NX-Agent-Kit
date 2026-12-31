@@ -26,6 +26,13 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: v2/requirements.txt
+      - name: Validate the offline community catalog
+        working-directory: .
+        shell: pwsh
+        run: |
+          python -I -B -S community/catalog.py | Out-Null
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B -S community/test_catalog.py
       - name: Audit and run the core before installing SDKs
         working-directory: .
         shell: pwsh

@@ -3,16 +3,22 @@ from contextlib import contextmanager
 import os
 
 PROCESS_MEMORY = 128 * 1024 * 1024
+# Independent of the host's elapsed-time deadline. Windows measures per-process
+# user-mode CPU time in 100 ns units, summed across the worker's threads.
+PROCESS_CPU_MS = 8000
 
 if os.name == "nt":
     import ctypes as c
     from ctypes.wintypes import BOOL, DWORD, HANDLE, LPCWSTR, LPVOID
 
     _EXTENDED_LIMIT_INFORMATION = 9
+    _PROCESS_TIME = 0x00000002
+    _PRIORITY_CLASS = 0x00000020
+    _BELOW_NORMAL = 0x00004000
     _ACTIVE_PROCESS = 0x00000008
     _PROCESS_MEMORY = 0x00000100
     _KILL_ON_JOB_CLOSE = 0x00002000
-    _FLAGS = _ACTIVE_PROCESS | _PROCESS_MEMORY | _KILL_ON_JOB_CLOSE
+    _FLAGS = _ACTIVE_PROCESS | _PROCESS_MEMORY | _KILL_ON_JOB_CLOSE | _PROCESS_TIME | _PRIORITY_CLASS
 
     class _BasicLimits(c.Structure):
         _fields_ = [
@@ -62,6 +68,8 @@ if os.name == "nt":
         request = _ExtendedLimits()
         request.BasicLimitInformation.LimitFlags = _FLAGS
         request.BasicLimitInformation.ActiveProcessLimit = 1
+        request.BasicLimitInformation.PerProcessUserTimeLimit = PROCESS_CPU_MS * 10_000
+        request.BasicLimitInformation.PriorityClass = _BELOW_NORMAL
         request.ProcessMemoryLimit = PROCESS_MEMORY
         _set(job, _EXTENDED_LIMIT_INFORMATION, c.byref(request), c.sizeof(request))
         _assign(job, process)
@@ -71,6 +79,8 @@ if os.name == "nt":
         _query(job, _EXTENDED_LIMIT_INFORMATION, c.byref(actual), c.sizeof(actual), None)
         if (not member.value or actual.BasicLimitInformation.LimitFlags != _FLAGS
                 or actual.BasicLimitInformation.ActiveProcessLimit != 1
+                or actual.BasicLimitInformation.PerProcessUserTimeLimit != PROCESS_CPU_MS * 10_000
+                or actual.BasicLimitInformation.PriorityClass != _BELOW_NORMAL
                 or actual.ProcessMemoryLimit != PROCESS_MEMORY):
             raise OSError("worker job limits not confirmed")
 

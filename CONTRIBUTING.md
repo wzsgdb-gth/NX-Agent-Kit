@@ -2,13 +2,15 @@
 
 维护者专注于核心框架、版本识别、执行与恢复、安装及插件接口。专业工具、知识库与自定义流程由社区作者自行开发、发布和维护。
 
+完整版用户可以双击 **03-社区投稿.cmd**，先预览，再分别决定是否公开源码和打开 Issue。维护者只将通过复核的外部链接写入[独立社区目录](community/README.md)。公司内部配置、未经授权的代码和真实生产数据请勿投稿。
+
 UG 版本适配可以先在本机运行 [local_adapters.py 的 share 命令](v2/LOCAL_ADAPTERS.md#自愿分享-ug-适配)，复查现场并预览脱敏投稿，可附独立 Python 仓库的固定提交链接。07.72 开发版也支持[检查通过并明确确认后创建个人公开快照](v2/LOCAL_ADAPTERS.md#0772-可选的源码上传)。只接受简单适配代码，复杂实现仍按下方流程人工投稿。
 
 ## 分享自己的扩展
 
 1. 将独立实现放在自己的仓库，写明适用版本、依赖、许可、安装与停用方法。参考 [V2 插件接口](v2/PLUGINS.md)、[本机 Python stdio MCP 结构](tools/hot-plugins/sample-volume/)和[文本 Skill 结构](tools/hot-plugins/sample-flange/)。只参考接口和格式，注意[各组件许可](LICENSE-SCOPE.json)及[代码复用限制](LICENSE-PERSONAL.md)。
 2. 在独立环境验证。涉及写入时只用可丢弃的测试件。记录一组输入、预期结果、实际结果和未测范围。
-3. [填写投稿单](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md)或提交仅更新[可选扩展目录](docs/EXTERNAL-SKILLS.md)的 PR。无需把实现复制进本仓库。后续问题由上游作者处理。
+3. [填写投稿单](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md)或提交仅更新[社区目录](community/README.md)的 PR。无需把实现复制进本仓库。后续问题由上游作者处理。
 
 ## 收录和署名
 

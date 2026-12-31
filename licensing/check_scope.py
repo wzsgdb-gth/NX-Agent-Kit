@@ -34,7 +34,7 @@ def check():
                   "tools/preview7/reference_probe.py", "tools/preview7/measure.json",
                   "tools/preview7/roller.json", "tools/preview7/sorting.json")
     require(not retired, "legacy implementation or external snapshot restored, review separately")
-    tracked = set(git('ls-files', '-z', '--', 'tools', 'v2').split('\0')[:-1])
+    tracked = set(git('ls-files', '-z', '--', 'tools', 'v2', 'community', '03-社区投稿.cmd').split('\0')[:-1])
     selected = scope['files']
     excluded = scope['unchanged']
     all_paths = selected + [p for group in excluded.values() for p in group]

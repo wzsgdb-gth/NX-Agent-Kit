@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> **0.7.72 development branch** · The optional 03-社区投稿.cmd wizard previews a verified local profile and can publish a reviewed snapshot to a new personal public repository with explicit confirmation. See the [offline community catalog](community/README.md). Beta 4 does not include the wizard.
+
 **Beta 4 · 0.7.71** connects a local agent to Siemens NX over MCP. Choose an installation, run background jobs and verify saved parts, or review a drawing plan before building in an interactive session.
 
 **[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 3 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)

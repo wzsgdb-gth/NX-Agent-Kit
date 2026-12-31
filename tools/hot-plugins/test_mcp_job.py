@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mcp_job
@@ -55,6 +56,45 @@ else:
     print('started')
 """)
         self.assertEqual(result, b"denied" if WINDOWS else b"started")
+
+    @unittest.skipUnless(WINDOWS, "Windows jobs only")
+    def test_lower_priority(self):
+        priority = self.run_probe("""
+import ctypes
+kernel = ctypes.WinDLL('kernel32')
+kernel.GetPriorityClass.argtypes = [ctypes.c_void_p]
+print(kernel.GetPriorityClass(-1))
+""")
+        self.assertEqual(int(priority), 0x4000)
+
+    @unittest.skipUnless(WINDOWS, "Windows jobs only")
+    def test_user_cpu_limit(self):
+        self.assertEqual(mcp_job.PROCESS_CPU_MS, 8000)
+        with patch.object(mcp_job, "PROCESS_CPU_MS", 300), child("""
+print("ready", flush=True)
+while True:
+    pass
+""") as proc, mcp_job.limits(proc):
+            # Job CPU time is enforced by periodic OS accounting.
+            out, err = proc.communicate(b"!", timeout=20)
+            self.assertEqual(out.strip(), b"ready", err)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(err)
+
+    @unittest.skipUnless(WINDOWS, "Windows jobs only")
+    def test_limit_readback_required_before_worker_start(self):
+        original = mcp_job._query
+
+        def mismatch(*args):
+            original(*args)
+            limits = mcp_job.c.cast(args[2], mcp_job.c.POINTER(mcp_job._ExtendedLimits))
+            limits.contents.BasicLimitInformation.PerProcessUserTimeLimit = 0
+
+        with child("print('unexpected')") as proc, patch.object(mcp_job, "_query", mismatch):
+            with self.assertRaisesRegex(OSError, "limits not confirmed"):
+                with mcp_job.limits(proc):
+                    self.fail("worker gate must remain closed")
+            self.assertEqual(proc.communicate(timeout=5)[0], b"")
 
     def test_memory_limit(self):
         self.assertEqual(mcp_job.PROCESS_MEMORY, 128 * 1024 * 1024)

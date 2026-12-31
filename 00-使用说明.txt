@@ -1,10 +1,11 @@
-﻿NX-Agent-Kit V2 Beta 4 · 0.7.71 · Windows x64
+﻿NX-Agent-Kit V2 开发版 · 0.7.72 · Windows x64
 
 1. 完整解压到新的本机可写目录，推荐使用短英文路径。保留旧版本、现有配置和 engine.zip。
 2. 准备带 py 启动器与 Tcl/Tk 的 Python 3.12。双击 01-安装V2.cmd，安装依赖并自动自检。需要联网或本地依赖源。
 3. 已安装 UG 时按 Y 生成精简 MCP 配置。单版本自动选，多版本输入编号，回车取消。核对 Selected UG，按 Profile 路径打开配置，只合并需要的条目，勿覆盖原有配置。
 4. 只想离线预览时按 N。以后打开 v2\Start-V2.cmd，选 6 进入管理器，选 8 重新配置精简 MCP。
 5. 02-检查V2.cmd 仅用于独立复查。脚本加 --no-pause 可跳过交互，01 此时仅安装并自检。
+6. 可选投稿。适配实测并启用后，双击 03-社区投稿.cmd。上传需单独确认。详见 v2/LOCAL_ADAPTERS.md。
 
 自检和握手不启动 UG，不代表已授权建模。实际操作前先核对 UG 版本和许可，使用空白测试件。
 安装与图纸服务详见 README.md，图纸服务需要单独配置。WorkBuddy 可选，见 docs/V2-WORKBUDDY.md。

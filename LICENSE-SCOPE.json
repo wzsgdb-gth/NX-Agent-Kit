@@ -4,6 +4,10 @@
   "terms": "LICENSE-PERSONAL.md",
   "scope": "Only exact repository paths in files, where present. For flattened packages see the source mapping. Earlier grants remain valid. unchanged is excluded.",
   "files": [
+    "03-社区投稿.cmd",
+    "community/README.md",
+    "community/catalog.py",
+    "community/test_catalog.py",
     "tools/external-sources/fetch.py",
     "tools/hot-plugins/MCP.md",
     "tools/hot-plugins/README.md",
@@ -337,6 +341,7 @@
     "v2/channel.py",
     "v2/community_review.py",
     "v2/community_upload.py",
+    "v2/community_wizard.py",
     "v2/compat.py",
     "v2/compound69.py",
     "v2/conflicts771.py",
@@ -526,6 +531,7 @@
     "v2/tests/test_checked_plan771.py",
     "v2/tests/test_community_review.py",
     "v2/tests/test_community_upload.py",
+    "v2/tests/test_community_wizard.py",
     "v2/tests/test_compat.py",
     "v2/tests/test_complex_background.py",
     "v2/tests/test_complex_parts702.py",
@@ -724,7 +730,8 @@
     ],
     "metadata": [
       "v2/.gitignore",
-      "v2/requirements.txt"
+      "v2/requirements.txt",
+      "community/catalog.json"
     ]
   }
 }

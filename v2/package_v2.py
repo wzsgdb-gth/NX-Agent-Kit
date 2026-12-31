@@ -180,6 +180,8 @@ V2_FILES = [
     "local_adapters.py",
     "community_review.py",
     "community_upload.py",
+    "community_wizard.py",
+    "tests/test_community_wizard.py",
     "tests/test_community_review.py",
     "tests/test_community_upload.py",
     "manager.py",
