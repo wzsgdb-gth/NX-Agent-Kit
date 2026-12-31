@@ -52,7 +52,7 @@ def run(package, root, source=None):
     catalog, digest = read_catalog(source / "docs" / "tools.json")
     extra = {"nx_task_status": schema(["task_id"]), "discard_draft": schema(["sketch_id"])}
     names = (expected_names(False, True) | RUNTIME.keys()) - extra.keys()
-    check(len(names) == 35 and len(API) == 7, "expected 35 runtime and 7 API inputs")
+    check(len(names) == 37 and len(API) == 7, "expected 37 runtime and 7 API inputs")
     runtime = {name: catalog[name] for name in names}
     check(all(compare(runtime[k], v)["equal"] for k, v in RUNTIME.items()), "base catalog drift")
     expected = {"nx_api": API, "nx_runtime": {**runtime, **extra}}
@@ -94,7 +94,7 @@ def run(package, root, source=None):
             check(not any((folder / ".nxak-v2").iterdir()), "unexpected listener or task")
     finally:
         shutil.rmtree(base)
-    check(counts == {"nx_api": 7, "nx_runtime": 37}, "wrong input counts")
+    check(counts == {"nx_api": 7, "nx_runtime": 39}, "wrong input counts")
     return dict(stdio_verified=True, schemas_matched=sum(counts.values()), menus=counts,
                 v1_runtime_matched=len(names), extra_tools=sorted(extra), catalog_sha256=digest,
                 build=build, selected_id_verified=True, listener="offline", gui_calls=0,

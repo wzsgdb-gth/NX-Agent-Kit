@@ -289,3 +289,19 @@ WorkBuddy 兼容服务开启 `--live --inspect --model --edit` 后，在已绑�
 `nx_shell(body_id=实体引用, thickness=1, remove_face_index=面索引, inward=True)`
 提交待审任务。壁厚和内腔各方向尺寸须大于 0.01 毫米。只支持轴对齐长方体向内抽壳，移除一个面。
 切换零件或修改几何后请重新选择。执行后核对开口、内腔与其他实体。
+
+## 文件交换
+
+WorkBuddy 统一入口启用 `--model`。所有文件均使用 `~/.nxak-v2/test-parts` 下的简单文件名。
+每步写入后先在 NX 审阅，等 `nx_task_status` 确认完成再继续。不要重试结果不明的任务。
+
+1. 用 `nx_create_part(path="receiver.prt")` 创建空毫米件，准备可信的 STEP 文件。
+2. 调用 `nx_import(path="source.step")` 导入并适合窗口，再单独调用 `nx_save_part()`。
+   也可以在导入时传入 `save_to="receiver.prt"` 一起审阅首次保存。此名称须与新件相同。
+   `fit=False` 跳过适合窗口。若回执含 `import_completed=True` 但任务失败，先核对工作件和磁盘，禁止重复导入。
+3. 已保存或重新打开的件可用 `nx_export(filename="copy.step")` 导出 STEP AP214，
+   或用 `nx_export(filename="mesh.stl", format="stl")` 导出二进制 STL。省略后缀会自动补齐。
+   改动后须先保存。STL 验证最多 50 万个三角形，要求网格闭合、体积相对误差不超过 2%，复杂或薄壁几何可能被拒绝。
+
+此入口只导入 1 至 32 个实体，不导入装配。NX 1872 使用 AP214。
+暂不支持覆盖已有文件、绝对路径、子目录、IGES 或 Parasolid 导入。已有 PRT 使用 `nx_open_part`。

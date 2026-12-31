@@ -151,7 +151,14 @@ def validate(ops, job):
             raise ValueError("expected an exact short plain note and snapshot")
         return []
     if k in FORMATS:
-        fields(p, "filename sheet" if k == "pdf" else "filename")
+        if k == "stl" and isinstance(p, dict) and "snapshot" in p:
+            fields(p, "filename snapshot")
+            if not isinstance(p["snapshot"], str) or not re.fullmatch(
+                "[0-9a-f]{64}", p["snapshot"]
+            ):
+                raise ValueError("expected STL snapshot from nx_measure")
+        else:
+            fields(p, "filename sheet" if k == "pdf" else "filename")
         export_path(p["filename"], k)
         if k == "pdf" and (
             not isinstance(p["sheet"], str)
@@ -241,7 +248,10 @@ def check(ops, nx, session, job):
             raise ValueError("no solid to export")
     elif len(selection) + len(steps(job)) > 32:
         raise ValueError("result exceeds 32 solids")
-    return part.Tag, ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selection)
+    stamp = ops.snapshot(part, nx.UF.UFSession.GetUFSession(), selection)
+    if k == "stl" and job["params"].get("snapshot", stamp) != stamp:
+        raise ValueError("STL source changed, measure again")
+    return part.Tag, stamp
 
 
 def turn(ops, nx, part, uf, kind, p):
@@ -269,7 +279,68 @@ def turn(ops, nx, part, uf, kind, p):
     )
 
 
-def verify_file(path, kind):
+def _verify_mesh(stream, count, measurements):
+    # Count unmatched oriented edges and integrate tetrahedra around a local
+    # origin to reduce cancellation for parts far from the coordinate origin.
+    if count > 500000:
+        raise ValueError("STL exceeds the 500000 triangle verification limit")
+    boundary = {}
+    origin = None
+    volume = 0.0
+    mins, maxs = [math.inf] * 3, [-math.inf] * 3
+    for _ in range(count):
+        data = struct.unpack("<12f2x", stream.read(50))
+        if not all(math.isfinite(v) for v in data):
+            raise ValueError("invalid STL coordinates")
+        a, b, c = data[3:6], data[6:9], data[9:12]
+        for start, end in ((a, b), (b, c), (c, a)):
+            for i, value in enumerate(start):
+                mins[i] = min(mins[i], value)
+                maxs[i] = max(maxs[i], value)
+            edge = (start, end) if start < end else (end, start)
+            balance = boundary.get(edge, 0) + (1 if start < end else -1)
+            if balance:
+                boundary[edge] = balance
+            else:
+                del boundary[edge]
+        origin = origin or a
+        x, y, z = (a[i] - origin[i] for i in range(3))
+        u, v, w = (b[i] - a[i] for i in range(3))
+        r, s, t = (c[i] - a[i] for i in range(3))
+        dx, dy, dz = v * t - w * s, w * r - u * t, u * s - v * r
+        if not (dx or dy or dz):
+            raise ValueError("degenerate STL triangle")
+        volume += x * dx + y * dy + z * dz
+    if boundary or not volume:
+        raise ValueError("STL does not form a closed solid")
+    if measurements:
+        expected = sum(item["volume_mm3"] for item in measurements)
+        if not math.isclose(abs(volume) / 6, expected, rel_tol=0.02):
+            raise ValueError("STL volume does not match selected solids")
+        for i in range(3):
+            lo = min(item["bounds_mm"][i] for item in measurements)
+            hi = max(item["bounds_mm"][i + 3] for item in measurements)
+            if mins[i] < lo - 0.06 or maxs[i] > hi + 0.06:
+                raise ValueError("STL outside selected bounds")
+
+
+def _stl_source(ops, nx, session, expected):
+    part = session.Parts.Work
+    if (
+        part is None
+        or part.Tag != session.Parts.Display.Tag
+        or part.PartUnits != nx.BasePart.Units.Millimeters
+    ):
+        raise ValueError("display a metric work part")
+    selection = ops.bodies(part)
+    uf = nx.UF.UFSession.GetUFSession()
+    readings = {key: ops.measure(uf, obj) for key, obj in selection.items()}
+    if not selection or (part.Tag, ops.snapshot(part, uf, selection, readings)) != expected:
+        raise ValueError("STL source changed, measure again")
+    return selection, list(readings.values())
+
+
+def verify_file(path, kind, measurements=None):
     size = path.stat().st_size
     with path.open("rb") as f:
         if kind == "pdf":
@@ -285,17 +356,14 @@ def verify_file(path, kind):
             count = struct.unpack("<I", f.read(4))[0]
             if size != 84 + 50 * count:
                 raise ValueError("truncated binary STL")
-            for _ in range(count):
-                if not all(
-                    math.isfinite(v) for v in struct.unpack("<12f2x", f.read(50))
-                ):
-                    raise ValueError("invalid STL coordinates")
+            _verify_mesh(f, count, measurements)
 
 
-def export(ops, nx, session, k, p):
+def export(ops, nx, session, k, p, expected):
     part = session.Parts.Work
     target = export_path(p["filename"], k)
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    measurements = None
     with tempfile.TemporaryDirectory(dir=str(target.parent)) as folder:
         scratch = Path(folder) / ("result." + k)
         if k == "pdf":
@@ -307,24 +375,35 @@ def export(ops, nx, session, k, p):
             finally:
                 b.Destroy()
         else:
+            selection, measurements = _stl_source(ops, nx, session, expected)
             b = session.DexManager.CreateStlCreator()
             try:
+                b.ProcessHoldFlag = True
+                b.ErrorMessageDisplay = False
                 b.OutputType = nx.STLCreator.OutputTypeEnum.Binary
                 b.OutputFile = str(scratch)
                 b.ChordalTol = 0.05
                 b.AdjacencyTol = 0.05
                 b.AutoNormalGen = True
-                for obj in ops.bodies(part).values():
-                    b.ExportSelectionBlock.Add(obj)
+                chosen = b.ExportSelectionBlock
+                for obj in selection.values():
+                    if not chosen.Add(obj):
+                        raise RuntimeError("STL selection failed")
+                if sorted(str(o.Tag) for o in chosen.GetArray()) != sorted(selection):
+                    raise RuntimeError("STL selection changed")
                 b.Commit()
             finally:
                 b.Destroy()
-        verify_file(scratch, k)
+        if scratch.is_symlink() or not scratch.is_file() or scratch.stat().st_nlink != 1:
+            raise ValueError("expected one new export file")
+        verify_file(scratch, k, measurements)
+        if k == "stl":
+            _stl_source(ops, nx, session, expected)
         os.link(str(scratch), str(target))
 
 
 def apply(ops, nx, session, job, mark=None):
-    check(ops, nx, session, job)
+    source = check(ops, nx, session, job)
     part = session.Parts.Work
     k, p = job["kind"], job["params"]
     if k == "delete_note":
@@ -341,7 +420,7 @@ def apply(ops, nx, session, job, mark=None):
             raise RuntimeError("note deletion not confirmed")
         return
     if k in FORMATS:
-        export(ops, nx, session, k, p)
+        export(ops, nx, session, k, p, source)
         return
     if k in NOTES:
         b = part.Annotations.CreateDraftingNoteBuilder(None)

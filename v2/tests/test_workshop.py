@@ -423,6 +423,58 @@ class Workshop(TestCase):
         self.assertFalse(path.exists())
         b.Commit.assert_called_once()
 
+    def bound_import(self, name="new.prt", save=True):
+        path = w.step_path("source.step")
+        path.write_bytes(STEP)
+        self.part.Bodies = []
+        self.part.FullPath = str(tj.part_path(name))
+        self.part.ComponentAssembly.RootComponent = None
+        job = dict(op="workshop", kind="import_bound", snapshot=None,
+                   params=dict(path=path.name, digest=w.step_digest(path),
+                               fit=True, save_to=name if save else None))
+        target = dict(name=name, id=tj.work_id(self.session),
+                      binding=tj.file_binding(dict(op="save", path=name)))
+        self.enterContext(patch.object(tj, "verify_installation"))
+        installation = tj.bound_installation.set("a" * 64)
+        work = tj.bound_work.set(target)
+        try:
+            return tj.stage(job, track_file=save)["task_id"]
+        finally:
+            tj.bound_work.reset(work)
+            tj.bound_installation.reset(installation)
+
+    def test_bound_import_no_save(self):
+        self.bound_import(save=False)
+        builder = self.session.DexManager.CreateStepImporter.return_value
+        builder.Commit.side_effect = lambda: self.part.Bodies.append(self.body)
+        self.execute()
+        self.part.ModelingViews.WorkView.Fit.assert_called_once()
+        self.part.Save.assert_not_called()
+
+    def test_import_save_failure_records_partial_result(self):
+        key = self.bound_import()
+        builder = self.session.DexManager.CreateStepImporter.return_value
+        builder.Commit.side_effect = lambda: self.part.Bodies.append(self.body)
+        self.part.Save.return_value.NumberUnsavedParts = 1
+        with self.assertRaisesRegex(RuntimeError, "save failed"):
+            self.execute()
+        self.assertEqual(tj.task_status(key), dict(task_id=key, state="failed",
+                                                 import_completed=True, manual_review=True))
+        self.part.Save.assert_called_once()
+        self.session.UndoToMark.assert_not_called()
+
+    def test_import_save_raced_destination(self):
+        key = self.bound_import()
+        def create_file():
+            self.part.Bodies.append(self.body)
+            tj.part_path("new.prt").write_bytes(b"other")
+        self.session.DexManager.CreateStepImporter.return_value.Commit.side_effect = create_file
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertTrue(tj.task_status(key)["import_completed"])
+        self.part.Save.assert_not_called()
+        self.assertEqual(tj.part_path("new.prt").read_bytes(), b"other")
+
     def test_step_import(self):
         path = w.step_path("demo.step")
         path.write_bytes(STEP)

@@ -31,6 +31,7 @@ FIELDS = {
     "dimension": "target view first second x y measurement",
     "export_step": "path",
     "import_step": "path digest",
+    "import_bound": "path digest fit save_to",
 }
 VIEWS = {
     "iso": "Isometric",
@@ -343,8 +344,12 @@ def validate(job):
             "vertical",
         ):
             raise ValueError("choose two distinct edges and horizontal or vertical")
-    elif k == "import_step" and not DIGEST.fullmatch(p["digest"]):
-        raise ValueError("invalid fingerprint")
+    elif k in ("import_step", "import_bound"):
+        if type(p["digest"]) is not str or not DIGEST.fullmatch(p["digest"]):
+            raise ValueError("invalid fingerprint")
+        if k == "import_bound" and (type(p["fit"]) is not bool or
+                (p["save_to"] is not None and type(p["save_to"]) is not str)):
+            raise ValueError("invalid import settings")
 
 
 def find(items, key):
@@ -714,7 +719,7 @@ def check(ops, nx, session, job):
     elif k == "thicken":
         state = sheet_data(part)["snapshot"]
         find(sheets(part), p["target"])
-    elif k == "import_step":
+    elif k in ("import_step", "import_bound"):
         if any(True for _ in part.Bodies):
             raise ValueError("use an empty metric test part")
         if step_digest(step_path(p["path"])) != p["digest"]:
@@ -1099,7 +1104,7 @@ def exchange(nx, session, k, p):
     path.parent.mkdir(mode=0o700, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=str(path.parent)) as temp:
         scratch = Path(temp) / "exchange.stp"
-        if k == "import_step":
+        if k in ("import_step", "import_bound"):
             shutil.copyfile(str(path), str(scratch))
             if step_digest(scratch) != p["digest"]:
                 raise ValueError("STEP changed during review")
@@ -1107,6 +1112,15 @@ def exchange(nx, session, k, p):
             _import_step(nx, session.DexManager, scratch)
             if session.Parts.Work.Tag != part.Tag or not any(True for _ in part.Bodies):
                 raise RuntimeError("import did not populate work part")
+            if k == "import_bound":
+                bodies = list(part.Bodies)
+                if (session.Parts.Display.Tag != part.Tag or not 1 <= len(bodies) <= 32
+                        or not all(body.IsSolidBody for body in bodies)
+                        or part.ComponentAssembly.RootComponent is not None
+                        or step_digest(path) != p["digest"]):
+                    raise RuntimeError("expected unchanged STEP source and 1..32 imported solids")
+                if p["fit"]:
+                    part.ModelingViews.WorkView.Fit()
         else:
             source = _export_source(nx, session, path.parent)
             with managed(session.DexManager.CreateStepCreator()) as b:
@@ -1218,7 +1232,7 @@ def apply(ops, nx, session, job, mark):
             raise RuntimeError("sheet or view set changed during refresh")
     elif k in ("sheet", "dimension", "radial"):
         drawing(nx, part, k, p)
-    elif k in ("import_step", "export_step"):
+    elif k in ("import_step", "import_bound", "export_step"):
         exchange(nx, session, k, p)
     else:
         raise ValueError("unknown task")

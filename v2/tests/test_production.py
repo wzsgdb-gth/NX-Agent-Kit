@@ -30,7 +30,21 @@ WHEEL = {
     "origin": [0, 0, 0],
     "dir": [1, 0, 0],
 }
-STL = bytes(80) + struct.pack("<I12fH", 1, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0)
+
+
+def cube(size):
+    points = [(x, y, z) for z in (0, size) for y in (0, size) for x in (0, size)]
+    out = bytes(80) + struct.pack("<I", 12)
+    for a, b, c, d in (
+        (0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4),
+        (2, 6, 7, 3), (0, 4, 6, 2), (1, 3, 7, 5),
+    ):
+        for i, j in ((b, c), (c, d)):
+            out += struct.pack("<12fH", 0, 0, 0, *points[a], *points[i], *points[j], 0)
+    return out
+
+
+STL = cube(10)
 PDF = b"%PDF-1.7\nmock-data\n%%EOF\n"
 
 
@@ -53,6 +67,7 @@ class Manufacturing(TestCase):
         self.session = Mock()
         self.nx = Mock()
         self.part = self.session.Parts.Work
+        self.part.IsModified = False
         self.part.Tag = self.session.Parts.Display.Tag = 60
         self.part.PartUnits = self.nx.BasePart.Units.Millimeters
         self.part.Bodies = []
@@ -245,14 +260,106 @@ class Manufacturing(TestCase):
         self.assertEqual((tj.workspace() / "plate.pdf").read_bytes(), PDF)
         b.Destroy.assert_called_once()
 
+    def stl_setup(self, **kwargs):
+        self.part.Bodies = [body(1, 1000)]
+        stamp = solid_ops.inspect(self.nx, self.session, "nx_measure")["snapshot"]
+        params = dict(filename="plate.stl", snapshot=stamp)
+        params.update(kwargs)
+        submit("stl", params)
+        b = self.session.DexManager.CreateStlCreator.return_value
+        b.ExportSelectionBlock.Add.return_value = True
+        b.ExportSelectionBlock.GetArray.return_value = self.part.Bodies
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(STL)
+        return b
+
     def test_stl(self):
+        b = self.stl_setup()
+        self.execute()
+        self.assertEqual((tj.workspace() / "plate.stl").read_bytes(), STL)
+        b.ExportSelectionBlock.Add.assert_called_once_with(self.part.Bodies[0])
+        b.Destroy.assert_called_once()
+        self.assertIs(b.ProcessHoldFlag, True)
+
+    def test_stl_unbound_native(self):
         self.part.Bodies = [body(1, 1000)]
         submit("stl", {"filename": "plate.stl"})
         b = self.session.DexManager.CreateStlCreator.return_value
+        b.ExportSelectionBlock.GetArray.return_value = self.part.Bodies
         b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(STL)
         self.execute()
         self.assertEqual((tj.workspace() / "plate.stl").read_bytes(), STL)
-        b.ExportSelectionBlock.Add.assert_called_once()
+
+    def test_stl_wrong_snapshot(self):
+        for stamp in (None, 5, "X" * 64, "a" * 63):
+            with self.assertRaises(ValueError):
+                submit("stl", {"filename": "plate.stl", "snapshot": stamp})
+        self.stl_setup(snapshot="0" * 64)
+        approve = Mock()
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            self.execute(approve)
+        approve.assert_not_called()
+
+    def test_stl_review_drift(self):
+        b = self.stl_setup()
+
+        def mutate(_):
+            self.part.Bodies[0].vol += 3
+            return True
+
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            self.execute(mutate)
+        b.Commit.assert_not_called()
+
+    def test_stl_selection(self):
+        b = self.stl_setup()
+        b.ExportSelectionBlock.GetArray.return_value = []
+        with self.assertRaisesRegex(RuntimeError, "selection changed"):
+            self.execute()
+        b.Commit.assert_not_called()
+        b.Destroy.assert_called_once()
+
+    def test_stl_selection_failure(self):
+        b = self.stl_setup()
+        b.ExportSelectionBlock.Add.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "selection failed"):
+            self.execute()
+        b.Commit.assert_not_called()
+        b.Destroy.assert_called_once()
+
+    def test_stl_during_export(self):
+        b = self.stl_setup()
+
+        def drift():
+            Path(b.OutputFile).write_bytes(STL)
+            self.part.Tag = self.session.Parts.Display.Tag = 61
+
+        b.Commit.side_effect = drift
+        with self.assertRaisesRegex(ValueError, "source changed"):
+            self.execute()
+        self.assertFalse((tj.workspace() / "plate.stl").exists())
+        self.session.UndoToMark.assert_called_once()
+
+    def test_stl_missing_file(self):
+        b = self.stl_setup()
+        b.Commit.side_effect = None
+        with self.assertRaisesRegex(ValueError, "export file"):
+            self.execute()
+        self.assertFalse((tj.workspace() / "plate.stl").exists())
+
+    def test_stl_bad_geometry(self):
+        b = self.stl_setup()
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(cube(9))
+        with self.assertRaisesRegex(ValueError, "volume"):
+            self.execute()
+        self.assertFalse((tj.workspace() / "plate.stl").exists())
+
+    def test_stl_open_geometry(self):
+        b = self.stl_setup()
+        open_mesh = STL[:80] + struct.pack("<I", 11) + STL[84:-50]
+        b.Commit.side_effect = lambda: Path(b.OutputFile).write_bytes(open_mesh)
+        with self.assertRaisesRegex(ValueError, "closed"):
+            self.execute()
+        self.assertFalse((tj.workspace() / "plate.stl").exists())
 
     def test_bad_output(self):
         for kind, raw in (("pdf", PDF[:-6]), ("stl", STL[:-1]), ("stl", bytes(84))):

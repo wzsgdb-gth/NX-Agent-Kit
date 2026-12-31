@@ -86,6 +86,31 @@ class WorkBuddyRuntime(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(data["job"], dict(op="save", path=path.name))
         self.assertEqual(path.read_bytes(), b"test")
 
+    async def test_bound_step_import_options(self):
+        import task_journal as tasks
+        from tests.test_workshop import STEP
+
+        app = rt.create(self.root, model=True)
+        tasks.workspace().mkdir(parents=True, exist_ok=True)
+        (tasks.workspace() / "box.step").write_bytes(STEP)
+        args = dict(path="box.step")
+        with self.assertRaises(Exception):
+            await self.call(app, "nx_import", **args)
+        app.tracker.part = "new.prt"
+        app.tracker.work_id = [17, "39"]
+        app.tracker.binding = tasks.file_binding(dict(op="save", path="new.prt"))
+        for change in (dict(path="../box.step"), dict(path="other.x_t"), dict(fit="false"),
+                       dict(overwrite=1), dict(overwrite=True), dict(save_to="other.prt")):
+            with self.assertRaises(Exception):
+                await self.call(app, "nx_import", **dict(args, **change))
+            self.assertFalse(tasks.ticket().exists())
+        result = await self.call(app, "nx_import", **args, fit=False, save_to="new.prt")
+        job = json.loads(tasks.ticket().read_bytes())
+        self.assertTrue(job["track_file"])
+        self.assertFalse(job["job"]["params"]["fit"])
+        self.assertEqual(app.tracker.pending, (result["task_id"], "save", "new.prt"))
+        self.assertEqual(job["bound_work"]["id"], [17, "39"])
+
     async def test_model_owner_and_receipts(self):
         import task_journal as tasks
 

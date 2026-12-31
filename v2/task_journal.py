@@ -346,7 +346,24 @@ def work_id(session):
     return [os.getpid(), str(part.Tag)]
 
 
+def tracked_file_job(job):
+    if job.get("op") == "workshop" and job.get("kind") == "import_bound":
+        name = job["params"]["save_to"]
+        if name is not None:
+            part_path(name)
+            return dict(op="save", path=name)
+    return job
+
+
 def verify_work(data, session):
+    job = data.get("job", {})
+    if job.get("op") == "workshop" and job.get("kind") == "import_bound":
+        bound = data.get("bound_work") or {}
+        name = job["params"]["save_to"]
+        if (not bound.get("id") or not data.get("installation_id")
+                or bound["binding"]["exists"] or (name is not None and name != bound["name"])
+                or (name is not None) != (data.get("track_file") is True)):
+            raise ValueError("import requires a confirmed new work part and matching save target")
     if "bound_work" not in data:
         return
     target = data["bound_work"]
@@ -379,7 +396,7 @@ def stage(job, *, approval=None, expected_file=None, track_file=False):
     if bound_work.get() is not None:
         payload["bound_work"] = bound_work.get()
     if track_file:
-        if job["op"] not in FILE_OPS or "installation_id" not in payload:
+        if tracked_file_job(job)["op"] not in FILE_OPS or "installation_id" not in payload:
             raise ValueError("file session requires a bound installation")
         payload["track_file"] = True
     evidence = None
@@ -549,6 +566,9 @@ def check_part(nx, session, job):
             load_component(), nx, session, job
         )
     if job["op"] == "production":
+        if (job["kind"] == "stl" and "snapshot" in job["params"]
+                and part is not None and load_component(workshop=True).is_modified(nx, part)):
+            raise ValueError("save the modified work part before STL export")
         return load_component(production=True).check(load_component(), nx, session, job)
     if job["op"] == "workshop":
         return load_component(workshop=True).check(load_component(), nx, session, job)
@@ -637,7 +657,11 @@ def task_status(key):
     info = {"task_id": key, "state": state}
     if state == "failed" and isinstance(result.get("failed_item"), int):
         info["failed_item"] = result["failed_item"]
-    if state == "failed" and result.get("save_completed") is True:
+    if state == "failed" and result.get("import_completed") is True:
+        info.update(import_completed=True, manual_review=True)
+        if result.get("save_completed") is True:
+            info["save_completed"] = True
+    elif state == "failed" and result.get("save_completed") is True:
         info.update(save_completed=True, close_verified=False, manual_review=True)
     if state == "completed" and "verified_steps" in result:
         info["verified_steps"] = result["verified_steps"]
@@ -668,6 +692,8 @@ def run(nx, session, approve, preview=None):
         with temp.open("x", encoding="utf8") as f:
             info = {"state": state}
             job = data["job"]
+            if state == "failed" and data.get("_imported") is True:
+                info["import_completed"] = True
             if state == "failed" and data.get("_save_completed") is True:
                 info["save_completed"] = True
             if completed_file is not None:
@@ -687,11 +713,12 @@ def run(nx, session, approve, preview=None):
         finish("expired")
         raise ValueError("expired ticket")
     data.pop("_save_completed", None)
+    data.pop("_imported", None)
     completed_file = None
     try:
         done = execute(nx, session, approve, data, preview)
         if done is True and data.get("track_file") is True:
-            job = data["job"]
+            job = tracked_file_job(data["job"])
             op = job["op"]
             completed_file = dict(operation=op, installation_id=data["installation_id"])
             if op in ("new", "open", "save"):
@@ -766,6 +793,21 @@ def execute(nx, session, approve, data, preview=None):
         except Exception:
             session.UndoToMark(mark, None)
             raise
+        if op == "workshop" and job["kind"] == "import_bound" and job["params"]["save_to"] is not None:
+            # Save is irreversible. Recheck the absent destination outside the modeling undo block.
+            data["_imported"] = True
+            verify_installation(data)
+            verify_work(data, session)
+            check_part(nx, session, tracked_file_job(job))
+            status = session.Parts.Work.Save(
+                nx.BasePart.SaveComponents.FalseValue, nx.BasePart.CloseAfterSave.FalseValue
+            )
+            try:
+                if status.NumberUnsavedParts:
+                    raise RuntimeError("import succeeded but save failed")
+                data["_save_completed"] = True
+            finally:
+                status.Dispose()
         if preview is not None:
             # While the synchronous Journal owns the NX thread no later user edit can enter.
             try:
@@ -883,7 +925,7 @@ def main(preview=None):
             details += [str(row) for row in job["params"].get("profiles", [])]
             if job["kind"] == "dimensions":
                 details.insert(0, "Update cylinder dimensions in mm: d = diameter, h = height.")
-            if job["kind"] in ("import_step", "export_step"):
+            if job["kind"] in ("import_step", "import_bound", "export_step"):
                 details.append(
                     str(load_component(workshop=True).step_path(job["params"]["path"]))
                 )

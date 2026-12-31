@@ -224,7 +224,10 @@ def reports(server):
             from workshop_tools import submit as workshop_submit
 
             return workshop_submit("export_step", {"path": filename}, snapshot)
-        return submit("stl", {"filename": filename})
+        params = {"filename": filename}
+        if snapshot is not None:
+            params["snapshot"] = snapshot
+        return submit("stl", params)
 
 
 def analysis(server, read):

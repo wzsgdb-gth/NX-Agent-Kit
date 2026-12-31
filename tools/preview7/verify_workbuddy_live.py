@@ -52,7 +52,7 @@ def expected_names(connected, integrated):
     if integrated:
         from verify_workbuddy_sketch import V1_NAMES
 
-        names |= V1_NAMES | SHAPES | {"discard_draft", "nx_task_status", "nx_save", "nx_new_part"}
+        names |= V1_NAMES | SHAPES | {"discard_draft", "nx_task_status", "nx_save", "nx_new_part", "nx_export", "nx_import"}
         if connected:
             names |= INSPECT
     return names

@@ -457,7 +457,8 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
         elif integrated:
             expected.insert(1, "shaft" if shaft else "box")
         if edit:
-            expected[2:2] = [*getattr(edit, "pre_ops", ()), getattr(edit, "kind", "hole")]
+            index = getattr(edit, "operation_index", 2)
+            expected[index:index] = [*getattr(edit, "pre_ops", ()), getattr(edit, "kind", "hole")]
         if (result["operations"] != expected
                 or result["empty_after_close"] is not True
                 or files._snapshot(source)[-1] != result["prt_sha256"]

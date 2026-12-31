@@ -284,6 +284,15 @@ class Runtime(serve.BoundMenu):
                 if not tasks.receipt(self.pending).is_file():
                     raise ValueError("missing final receipt; inspect NX")
                 self.pending = None
+            if name == "nx_import":
+                if (type(args.get("path")) is not str
+                        or (args.get("save_to") is not None and type(args["save_to"]) is not str)
+                        or type(args.get("overwrite", False)) is not bool
+                        or type(args.get("fit", True)) is not bool):
+                    raise ValueError("expected simple filenames and JSON boolean flags")
+            if name == "nx_export":
+                import workbuddy_exchange
+                workbuddy_exchange.validate_inputs(name, args)
             if name in shapes.NAMES:
                 shapes.validate_inputs(name, args)
             if name in self.edit_names and name not in self.multi:
@@ -344,6 +353,33 @@ def register_model(app):
         if app.tracker.binding["exists"] and not overwrite:
             raise ValueError("existing part requires explicit overwrite=true")
         return app.tracker.stage("save")
+
+    import workbuddy_exchange
+    workbuddy_exchange.register(app, shapes, app.root)
+
+    @shapes.tool()
+    def nx_import(
+        path: StrictStr, save_to: StrictStr | None = None, overwrite: StrictBool = False,
+        fit: StrictBool = True,
+    ) -> dict[str, object]:
+        """Review a local STEP into a new empty mm part. Optional first save to its exact .prt name."""
+        import workshop
+        if overwrite:
+            raise ValueError("import cannot overwrite an existing part")
+        source = workshop.step_path(path)
+        with app.tracker.selected():
+            tracker = app.tracker
+            if (not app.expected or task_journal.bound_installation.get() != app.expected
+                    or not tracker.work_id or tracker.binding["exists"]):
+                raise ValueError("complete a new part task for this installation first")
+            if save_to is not None and save_to != tracker.part:
+                raise ValueError("save_to must match the exact new part name")
+            params = dict(path=path, digest=workshop.step_digest(source), fit=fit, save_to=save_to)
+            answer = task_journal.stage(dict(op="workshop", kind="import_bound", params=params,
+                                             snapshot=None), track_file=save_to is not None)
+            if save_to is not None:
+                tracker.pending = answer["task_id"], "save", save_to
+            return dict(answer, kind="import_bound")
 
     for service in (drafts, shapes):
         for tool in service._tool_manager.list_tools():
