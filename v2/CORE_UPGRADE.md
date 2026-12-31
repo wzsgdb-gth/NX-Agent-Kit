@@ -333,3 +333,15 @@ PDF 仅导出当前图纸，若提供 sheet_name 必须与当前名称相同，�
 `python tools/preview7/verify_dc_mcp.py --package <解压目录> --root <安装目录> --status`。
 DCMCP-E002 表示需在 Designcenter 中启动 MCP 服务。握手不证明已经绑定指定工作件。
 自研后台独立运行，不依赖官方 MCP。
+
+## V1 读取结果
+
+在独立测试客户端的 `workbuddy_runtime.py --root <安装目录> --live --inspect --queries` 后附加
+`--v1-results`。默认保留原生结果。该选项只转换成功且完整的读取，同步调整 MCP 声明、
+文本与结构化数据。截断、失效或跨进程引用会被拒绝，写入与任务审核流程不变。
+
+- `nx_list_bodies`、`nx_list_features`、`nx_list_sketches` 返回 ObjectListResult。
+- `nx_list_drawing_sheets`、`nx_list_drafting_views`、`nx_list_dimensions`、`nx_list_annotations`
+  将列表 JSON 放入 OperationResult.message。`nx_measure_distance` 保留测量消息。
+- 旧对象结构没有数字标签，因此该模式隐藏 `nx_min_distance` 和 `nx_interference`。
+  需要这两项时使用默认模式，并在同一进程重新列举实体。两种模式均不复用 V1 会话。

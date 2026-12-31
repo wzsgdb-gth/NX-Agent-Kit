@@ -35,7 +35,12 @@ BOX = [0, 0, 0, 20, 15, 5]
 
 async def call(client, name, **arguments):
     reply = await client.call_tool(name, arguments)
-    require(not reply.isError and isinstance(reply.structuredContent, dict), name + " failed")
+    if reply.isError:
+        text = " ".join(c.text for c in reply.content if c.type == "text")
+        reason = next((s for s in ("Journal read failed", "work part changed", "timed out",
+                                   "unavailable tool", "stale topology") if s in text), "tool error")
+        raise ValueError(name + " failed (" + reason + ")")
+    require(isinstance(reply.structuredContent, dict), name + " missing structured result")
     return reply.structuredContent
 
 
@@ -253,10 +258,11 @@ async def licensed(state, expected, v2, root, part):
     journal.write_text(JOURNAL, encoding="ascii")
     profile = folder / "NXProfile"
     profile.mkdir()
+    # 2612 requires the Windows profile for licensing. JOURNAL pins Path.home()
+    # to the private folder for the channel, and the MCP clients use a private home.
     env = capture.nx_process.environment(root, folder)
     env.update(NXAK_LOAD_ENUM=files.load_enum(root), NXAK_PRT_HASH=FIXTURE,
-               NXAK_EXPECTED_INSTALL=expected, UGII_USER_PROFILE_DIR=str(profile),
-               HOME=str(folder), USERPROFILE=str(folder))
+               NXAK_EXPECTED_INSTALL=expected, UGII_USER_PROFILE_DIR=str(profile))
 
     def verify():
         require(files._snapshot(part) == before and files._snapshot(source) == copy

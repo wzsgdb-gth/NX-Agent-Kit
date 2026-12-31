@@ -59,7 +59,7 @@ def gui_available(root):
 
 
 class Runtime(serve.BoundMenu):
-    def __init__(self, root, background, gui, live):
+    def __init__(self, root, background, gui, live, v1_results=False):
         super().__init__("nxak_v2_workbuddy_runtime")
         self.root = root
         self.expected = serve.installation_id(root)
@@ -69,6 +69,7 @@ class Runtime(serve.BoundMenu):
         self.observation = None
 
         self.live = live
+        self.v1_results = v1_results
         self.inspect_names = frozenset()
         self.needs_body = frozenset()
         self.model = {}
@@ -207,6 +208,9 @@ class Runtime(serve.BoundMenu):
                             ("nx_list_attributes", "nx_set_attribute")):
             if read in blocked and write in self.edit_names:
                 blocked.setdefault(write, "requires " + read)
+        if self.v1_results:
+            for name in self.multi & {"nx_min_distance", "nx_interference"}:
+                blocked[name] = "numeric body tags are unavailable with --v1-results"
         if OBSERVE in blocked:
             blocked.setdefault(CANCEL, "requires observation in the same session")
         return blocked
@@ -215,7 +219,11 @@ class Runtime(serve.BoundMenu):
         if self.live and (self.selected is None or self.selected & (LIVE | self.inspect_names)):
             self.discover(refresh=True)
         blocked = self.unavailable()
-        return [t for t in await super().list_tools() if t.name not in blocked]
+        tools = [t for t in await super().list_tools() if t.name not in blocked]
+        if self.v1_results:
+            from workbuddy_outputs import convert_tools
+            return convert_tools(tools)
+        return tools
 
     async def call_tool(self, name, arguments):
         if name not in self.names or name in self.unavailable():
@@ -262,6 +270,14 @@ class Runtime(serve.BoundMenu):
             data = result[1] if isinstance(result, tuple) else result
             ref = data["body_id"]
             self.edge_sets[ref] = (data["snapshot"], {r["index"]: r["tag"] for r in data["edges"]})
+        if self.v1_results:
+            from workbuddy_outputs import convert_call
+            try:
+                return convert_call(name, result)
+            except ValueError:
+                if name in (LIST, "nx_list_features"):
+                    self.invalidate()
+                raise
         return result
 
     async def call_model(self, name, args):
@@ -521,13 +537,13 @@ def register_live(app):
             ref = "body_" + secrets.token_hex(16)
             refs[ref] = row["id"]
             objects.append(dict(row, id=ref))
-        if (app.edit_names or app.multi) and refs:
+        if (app.edit_names or (app.multi and not app.v1_results)) and refs:
             identity = app.live_read("nx_status")
             measured = app.live_read("nx_measure")
             if measured.get("part_id") != app.binding[2] or not measured.get("snapshot"):
                 raise ValueError("cannot establish editing snapshot")
             app.selection = ([identity.get("work_pid"), identity.get("work_id")], measured["snapshot"])
-        if app.multi:
+        if app.multi and not app.v1_results:
             for item in objects:
                 # Exactly representable in JSON clients and outside native tag range.
                 number = (1 << 48) + secrets.randbits(48)
@@ -574,7 +590,7 @@ def register_live(app):
 
 
 def create(root, *, background=False, gui=False, live=False, inspect=False, model=False,
-           edit=False, queries=False):
+           edit=False, queries=False, v1_results=False):
     if edit and not (live and inspect and model):
         raise ValueError("--edit requires --live --inspect --model")
     if queries and not (live and inspect):
@@ -584,7 +600,7 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("select an NX installation directory")
-    app = Runtime(root, background, gui, live)
+    app = Runtime(root, background, gui, live, v1_results)
     if live:
         register_live(app)
     if inspect:
@@ -702,9 +718,12 @@ if __name__ == "__main__":
     parser.add_argument("--model", action="store_true")
     parser.add_argument("--edit", action="store_true")
     parser.add_argument("--queries", action="store_true")
+    parser.add_argument("--v1-results", action="store_true",
+                        help="Strict V1 envelopes for eight reads. Partial reads fail and numeric body queries are hidden.")
     parser.add_argument("--only", action="append")
     args = parser.parse_args()
     server = create(args.root, background=args.background, gui=args.gui, live=args.live,
-                    inspect=args.inspect, model=args.model, edit=args.edit, queries=args.queries)
+                    inspect=args.inspect, model=args.model, edit=args.edit, queries=args.queries,
+                    v1_results=args.v1_results)
     serve.restrict(server, args.only)
     server.run(transport="stdio")
