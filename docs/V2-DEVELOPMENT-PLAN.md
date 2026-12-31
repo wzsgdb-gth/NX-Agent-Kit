@@ -723,6 +723,22 @@ V1 运行时 126 项中，97 项在统一入口匹配输入，11 项走独立入
 
 独立插件重启后，三个只读调用均有成功回执。已安装缓存的独立握手为 7/45/7，WorkBuddy 返回的 visible 原始数组共 45 个不同名称，逐项及顺序均与固定清单一致。启动时插件工具清单曾短暂记录 runtime 为 starting，回执与启动快照分开判断。旧版 V2 的一个已完成法兰样例复制到独立任务目录，客户端核对摘要 matched，未重新提交。最终回退 ZIP 在配置副本中解压演练，恢复与再次切换的配置值一致，WorkBuddy 重排后的 mcp.json 空白格式会有变化。
 
+### 07.68 实时桥选版与带轮减重孔（2026-12-31）
+
+在仓库根目录使用 V2 的 Python。运行 `python -I -B v2/bridge_assist68.py readonly`，只扫描本机。多实例返回 ambiguous 与候选列表，按目标窗口的 PID 加 `--pid <PID>` 重扫。只有一个匹配实例时直接返回 selected。可用 `--root <目录>` 指定安装范围或用 `--fingerprint <指纹>` 限定版本。不要根据窗口顺序猜测。
+
+保留相同选择参数，追加 `--binding <selected.binding> --store <本机绝对缓存目录>`。准备阶段复查安装、进程启动时间和构建输入。遇到 registered 时先检查已有授权，不重复加载。若返回 prepared，核对版本和 PID 后在指定空闲 UG 内按 Ctrl+U 加载 artifact.dll，由本人确认。使用相同安装范围执行下列只读核验，缓存参数取准备结果的 original_store，避免误传内部槽位 store。
+
+```text
+python -I -B v2/agent_local.py readonly --pid <PID> --store <original_store> --binding <binding> --sha256 <artifact.dll_sha256> --verify-and-release
+```
+
+预览使用独立的 preview 通道，需重新扫描和授权。以上 DLL 与 WorkBuddy 的 V2 Journal 分开管理。运行时 nx_status 可刷新已选安装的只读工具绑定，进程、工作件或监听记录改变后旧引用失效，保留待审任务，不重放写入。此项仅做离线回归，未替换已安装的 0.7.67。
+
+- 实测 UG 1872.1500 和 2612.1700 并行时拒绝无选择路由。按 PID 分别完成只读、预览桥编译及缓存复用。两版只读桥均在前台核验两次并释放，旧请求入口失效。预览桥本轮未加载。
+- 审阅式 nx_vpulley 支持 light_holes 为 2 至 32，light_r 为分布半径，light_d 为孔径。轴向为 X，沿 YZ 平面从 +Y 向 +Z 等分，与 V1 的 Z 向孔不同。轮毂、槽底及孔间净距均须超过 0.1 mm。独立后台 vpulley 仍为毛坯。
+- tools/preview7/verify_pulley68.py 在双版本隔离进程内分别验证 9 步。七槽键槽轮加 6 个直径 8 mm、分布半径 53 mm 的孔。保存重开后体积 1724669.791977 mm³，45 面、58 边，STEP 含一个实体。候选包回归 1599 项通过、3 项跳过，工具集 242 项通过。
+
 ### 插件生命周期
 
 1. 收录时只登记来源、版本、权利人、许可证、摘要、能力及依赖。默认关闭，不自动安装或执行代码。

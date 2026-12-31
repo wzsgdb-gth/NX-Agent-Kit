@@ -58,6 +58,10 @@ def gui_available(root):
     return False
 
 
+class _ProcessChanged(ValueError):
+    """Keep the original listener pinned but discard all object references."""
+
+
 class Runtime(serve.BoundMenu):
     def __init__(self, root, background, gui, live, v1_results=False):
         super().__init__("nxak_v2_workbuddy_runtime")
@@ -114,41 +118,42 @@ class Runtime(serve.BoundMenu):
         self.selection = None
 
     def bind(self, value):
-        if value != self.binding:
+        if value != self.binding or (value is not None and value[0] is not self.binding[0]):
             self.invalidate()
             self.binding = value
 
     def read(self, digest, name):
         reply = channel.query(channel.state_path("default"), name, self.expected, pinned=digest)
-        if "error" in reply or not isinstance(reply.get("result"), dict):
+        if not isinstance(reply, dict) or "error" in reply or not isinstance(reply.get("result"), dict):
             raise ValueError("Journal read failed; refresh nx_toolbox")
         return reply["result"]
 
-    def status(self, digest):
-        result = self.read(digest, "nx_status")
+    @staticmethod
+    def identity(result):
         work = result.get("work_id")
         if (result.get("connected") is not True or type(result.get("work_part")) is not bool
                 or (result["work_part"] and (not isinstance(work, str) or not work))
                 or (not result["work_part"] and work is not None)):
             raise ValueError("missing or inconsistent Journal status")
-        return work
+        pid = result.get("work_pid")
+        if "work_pid" in result and (type(pid) is not int or pid <= 0):
+            raise ValueError("invalid Journal process")
+        return work, pid
 
-    def discover(self, *, refresh, toolbox=False):
+    def discover(self, *, toolbox=False):
         try:
             digest = channel.pin(channel.state_path("default"), self.expected)
-            work = self.status(digest)
-            binding = (self.session(), digest, work)
+            work, pid = self.identity(self.read(digest, "nx_status"))
+            binding = (self.session(), digest, work, pid)
             report = dict(state="connected", connected=True, work_part=work is not None,
                           nx_version=None)
             if toolbox:
                 data = self.read(digest, "nx_toolbox")
-                if data.get("work_part") is not report["work_part"] or self.status(digest) != work:
+                if (data.get("work_part") is not report["work_part"]
+                        or self.identity(self.read(digest, "nx_status")) != (work, pid)):
                     raise ValueError("work part changed")
                 report["api_checks"] = data.get("collections_present")
-            if refresh or self.binding == binding:
-                self.bind(binding)
-            else:
-                self.bind(None)
+            self.bind(binding)
             return report
         except (ValueError, TypeError, KeyError, OSError, EOFError, OverflowError, RecursionError):
             self.bind(None)
@@ -158,14 +163,26 @@ class Runtime(serve.BoundMenu):
     def live_read(self, method):
         if self.binding is None or self.binding[0] is not self.session():
             raise ValueError("refresh nx_toolbox in this session")
-        _, digest, work = self.binding
+        _, digest, work, pid = self.binding
+
+        def ensure_bound(status):
+            current, process = self.identity(status)
+            if current != work:
+                raise ValueError("work part changed; refresh nx_toolbox")
+            if process != pid:
+                raise _ProcessChanged("listener is not the bound work part; refresh nx_toolbox")
+
         try:
-            if self.status(digest) != work:
-                raise ValueError("work part changed; refresh nx_toolbox")
+            ensure_bound(self.read(digest, "nx_status"))
             result = self.read(digest, method)
-            if method != RELEASE and self.status(digest) != work:
-                raise ValueError("work part changed; refresh nx_toolbox")
+            if method == "nx_status":
+                ensure_bound(result)
+            if method != RELEASE:
+                ensure_bound(self.read(digest, "nx_status"))
             return result
+        except _ProcessChanged:
+            self.invalidate()
+            raise
         except Exception:
             self.bind(None)
             raise
@@ -221,7 +238,7 @@ class Runtime(serve.BoundMenu):
 
     async def list_tools(self):
         if self.live and (self.selected is None or self.selected & (LIVE | self.inspect_names)):
-            self.discover(refresh=True)
+            self.discover()
         blocked = self.unavailable()
         tools = [t for t in await super().list_tools() if t.name not in blocked]
         if self.v1_results:
@@ -682,12 +699,12 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
     @app.tool()
     def nx_status() -> dict[str, object]:
         """Check the selected V2 Journal. An absent listener does not prove NX is closed."""
-        return app.discover(refresh=False) if live else probe("nx_status")
+        return app.discover() if live else probe("nx_status")
 
     @app.tool()
     def nx_toolbox() -> dict[str, object]:
         """Report available local tools and Journal state. No license or geometry test."""
-        report = app.discover(refresh=True, toolbox=True) if live else probe("nx_toolbox")
+        report = app.discover(toolbox=True) if live else probe("nx_toolbox")
         blocked = app.unavailable()
         return dict(report, visible=sorted(app.names - blocked.keys()), hidden=blocked,
                     installation_id=app.expected, execution_verified=False)

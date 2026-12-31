@@ -88,9 +88,28 @@ def profile(kind, p):
     return points + [(points[-1][0], bore), (0.0, bore)], v
 
 
+def _lightening(p):
+    """Distinct axial holes in the full-width annulus, starting on +Y."""
+    if "light_holes" not in p:
+        return [], 0.0
+    count = p["light_holes"]
+    if type(count) is not int or not 2 <= count <= 32:
+        raise ValueError("expected 2..32 lightening holes")
+    r, d = positive(p["light_r"]), positive(p["light_d"])
+    if (r - d/2 <= p["hub_d"]/2 + 0.1 or r + d/2 >= p["pitch_d"]/2 - 8.5 - 0.1
+            or 2*r*math.sin(math.pi/count) <= d + 0.1):
+        raise ValueError("lightening holes need >0.1 mm clearance to hub, roots and neighbors")
+    width = 25.0 + 19*(p["grooves"]-1)
+    angles = (2*math.pi*i/count for i in range(count))
+    cutters = [dict(origin=[-width/2-1, r*math.cos(a), r*math.sin(a)],
+                    dir=[1., 0., 0.], d=d, h=width+2) for a in angles]
+    return cutters, math.pi * (d/2)**2 * width
+
+
 def keyed_profile(p):
     """Belt pulley along X, centered on the origin. All coordinates in mm."""
-    fields(p, "pitch_d bore grooves angle hub_d hub_w key_w key_h")
+    extra = " light_holes light_r light_d" if isinstance(p, dict) and "light_holes" in p else ""
+    fields(p, "pitch_d bore grooves angle hub_d hub_w key_w key_h" + extra)
     n = p["grooves"]
     if type(n) is not int or not 1 <= n <= 16:
         raise ValueError("expected 1..16 grooves")
@@ -128,12 +147,17 @@ def keyed_profile(p):
     arc = half_key * math.sqrt(inner**2 - half_key**2) + inner**2 * math.asin(half_key/inner)
     removed = (2*half_key*(inner-1+height) - arc) * span
     cutter = dict(origin=[-span/2-1, -half_key, inner-1], l=span+2, w=2*half_key, h=height)
-    return points, volume-removed, cutter
+    holes, per_hole = _lightening(p)
+    return points, volume-removed-len(holes)*per_hole, cutter
 
 
 def keyed_turn(ops, nx, part, uf, params):
     polygon, expected, cutter = keyed_profile(params)
-    prior = set(ops.bodies(part))
+    holes, per_hole = _lightening(params)
+    prior = ops.bodies(part)
+    if len(prior) > 30:
+        raise ValueError("need room for pulley and cutter")
+    untouched = ops.snapshot(part, uf, prior) if prior else None
     revolve_polygon(ops, nx, part, uf, polygon, [0., 0., 0.], [1., 0., 0.])
     turned = ops.bodies(part)
     key, = turned.keys() - prior
@@ -142,9 +166,36 @@ def keyed_turn(ops, nx, part, uf, params):
     tool, = tmp.keys() - turned.keys()
     ops.combine(nx, part, tmp[key], tmp[tool], "subtract")
     result = ops.bodies(part)
-    if result.keys() != turned.keys() or not math.isclose(
-            ops.measure(uf, result[key])["volume_mm3"], expected, rel_tol=1e-7, abs_tol=0.001):
-        raise RuntimeError("keyed pulley failed volume or identity check")
+    if result.keys() != turned.keys() or not prior.keys() < result.keys():
+        raise RuntimeError("keyed pulley failed identity check")
+    reading = ops.measure(uf, result[key])
+    if not math.isclose(reading["volume_mm3"], expected + len(holes)*per_hole,
+                        rel_tol=1e-7, abs_tol=0.001):
+        raise RuntimeError("keyed pulley failed volume check")
+    for hole in holes:
+        previous = reading
+        ops.create(nx, part, "cylinder", hole)
+        tmp = ops.bodies(part)
+        tool, = tmp.keys() - turned.keys()
+        if not turned.keys() < tmp.keys():
+            raise RuntimeError("lost body during hole creation")
+        ops.combine(nx, part, tmp[key], tmp[tool], "subtract")
+        result = ops.bodies(part)
+        if result.keys() != turned.keys():
+            raise RuntimeError("pulley cut failed identity check")
+        reading = ops.measure(uf, result[key])
+        area = math.pi * hole["d"] * (hole["h"] - 2 - hole["d"]/2)
+        if (not math.isclose(previous["volume_mm3"] - reading["volume_mm3"],
+                             per_hole, rel_tol=1e-5, abs_tol=1e-9)
+                or not math.isclose(reading["area_mm2"] - previous["area_mm2"],
+                                    area, rel_tol=1e-5, abs_tol=1e-6)
+                or reading["face_count"] != previous["face_count"] + 1
+                or reading["edge_count"] != previous["edge_count"] + 2):
+            raise RuntimeError("expected one isolated axial pulley hole")
+    if not math.isclose(reading["volume_mm3"], expected, rel_tol=1e-7, abs_tol=0.001):
+        raise RuntimeError("unexpected final pulley volume")
+    if prior and ops.snapshot(part, uf, {k: result[k] for k in prior}) != untouched:
+        raise RuntimeError("pulley operation changed other solids")
 
 
 def steps(job):
