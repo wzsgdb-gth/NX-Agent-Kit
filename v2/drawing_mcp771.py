@@ -48,7 +48,8 @@ class Session:
             self.pending = (summary["digest"], time.monotonic()+900, plan771.canonical(doc))
             return dict(summary, reviewed=True, image_bound=bool(self.image),
                         nx_executed=False, dimensions=doc["drawing"]["dimensions"],
-                        expanded_steps=steps, target=doc["target"])
+                        expanded_steps=steps, target=doc["target"],
+                        chains=doc.get("chains", []), hole_groups=doc.get("hole_groups", []))
 
     def submit(self, digest):
         with self.lock:

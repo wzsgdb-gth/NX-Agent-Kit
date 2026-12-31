@@ -14,7 +14,7 @@
 
 ## 数据格式
 
-顶层为 drawing、target、steps，可选 image_sha256。示例见 examples/drawing771.json，数值仅用于说明。请根据当前图纸独立编排。
+顶层为 drawing、target、steps，可选 image_sha256、chains、hole_groups。示例见 examples/drawing771.json，数值仅用于说明。请根据当前图纸独立编排。
 
 - drawing 含 title（1..64 个可打印 ASCII 字符）、units 固定 mm、views（1..16 个可打印 ASCII 视图名）、dimensions、assumptions 和 unresolved。后两者为字符串数组，各最多 8 条，每条不超过 96 字符。unresolved 非空拒绝执行。dimensions 为名称到 {"mm":12,"view":"Plan","source":"marked"} 的映射。名称以英文字母开头，仅含字母数字下划线。标注 marked、推导 derived、估算 estimated，估算必须说明假设。几何至少引用一项尺寸。
 - target 含 size_mm（XYZ 三个正跨度），可选独立计算的 volume_mm3。实际单实体用 UG 精确测量，尺寸允许差 0.01 mm，体积相对误差 1e-5。外廓或体积相符不能单独证明孔位和局部细节准确。
@@ -22,6 +22,28 @@
 - shape 为 box 时增加 rect=[u_min,v_min,u_max,v_max]，cyl 增加 center=[u,v] 和 radius，poly 增加 points 数组。首点 [u,v]，后续可用 [终点u,终点v,经过点u,经过点v] 画三点圆弧。自动闭合，勿重复首点。
 - 数值可用毫米数、"$name" 或嵌套二元 ["add"或"sub"或"mul"或"div",a,b]。不接受脚本。每步可选其一：mirror={"axis":"X","at":0}、repeat={"count":3,"delta":[0,8,0]}、repeat={"count":6,"center":[0,0]}。数量含原件，圆周等分 360 度。通过复制特征操作实现，未建立原生阵列关联。
 - 限制为展开 200 步、40 阶段、4096 轮廓点、单次请求转义后 26000 字节以内。单个轮廓最多 150 点。当前仅支持正交轴向拉伸、圆柱和布尔。不自动生成任意曲面、螺纹、公差或装配。演示结果用于设计审阅，生产前逐项核图。
+
+## 尺寸链、孔位和材料冲突
+
+在图上同时读到总尺寸与分段标注时，优先用顶层 chains 添加独立等式。对安装孔、销孔等关键位置使用顶层 hole_groups，并从图上独立读取目标中心、直径和允许偏差。不要直接把待检查的计算结果复制成校验目标。两个数组均可省略以兼容旧计划；未声明的项目不计为已验证。
+
+~~~json
+{
+  "chains": [
+    {"name":"Height","left":["add","$foot","$rise"],"right":"$h","tolerance_mm":0.01}
+  ],
+  "hole_groups": [
+    {"name":"Feet","axis":"Z","indices":[5,6],"centers":[[-45,-25],[45,-25]],"diameter":8,"tolerance_mm":0.01,"min_web_mm":10}
+  ]
+}
+~~~
+
+- 每份计划最多 64 条尺寸链。链名唯一，至少一端引用图纸尺寸，绝对差不能超过数值 tolerance_mm。无法闭合时先核对基准和标注，禁止自动放宽公差。
+- 每份计划最多 200 个孔组。indices 与 centers 一一对应，序号按 expanded_steps 从 1 开始计。中心沿 X、Y、Z 钻孔时分别填 YZ、XZ、XY。一个序号只能归入一个孔组。不同直径的台阶孔分别分组。孔心的二维距离误差和直径绝对误差都不能超过本组 tolerance_mm。同组轴向有交叠的孔还检查孔边净距 min_web_mm（默认 0）。不检查组间净距和到零件外缘的壁厚。
+- 在 UG 中建模结束后，对声明的孔检查切削区间内是否留有匹配的内圆柱面，按 0.001 mm 匹配孔心和直径，再按图纸容差复核。一次穿过两个耳板只计一条钻孔指令。回执中 chain_count、hole_count、measured_holes 分别表示闭合等式数、计划孔数和成品复核孔数。圆柱面存在并不能证明贯穿、深度、全圆或螺纹均正确。
+- 冲突诊断自动启用。对能够证明包含关系的矩形、圆柱检查空腔内重复切削及已有实体中的冗余加料。先前区域可能被回填或切除时不作肯定判断。最终结果仍需 UG 和人工核对。
+
+完整输入见 [双耳支架](examples/checked-fork771.json) 和 [六孔凸台](examples/checked-mount771.json)。
 
 ## 未配置客户端时的本地调用
 

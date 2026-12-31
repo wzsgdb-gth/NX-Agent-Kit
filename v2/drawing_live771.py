@@ -14,7 +14,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "plan771")
+ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "chains771", "holes771", "conflicts771", "plan771")
 SOURCES = ("drawing_live771", "channel") + ENGINE
 PROFILE = "drawing771"
 REQUEST = "nxak_draw_once:"
@@ -128,6 +128,7 @@ def dialog(summary, task):
         "Drawing " + summary["title"],
         "Volume check " + ("yes" if summary.get("volume_checked") else "no")
         + "    Unused dimensions " + str(len(summary.get("unused", []))),
+        "Chains %d    Hole locations %d" % (summary.get("chain_count", 0), summary.get("hole_count", 0)),
         "Assumptions (" + str(len(summary["assumptions"])) + ")",
     ] + ["- " + text for text in summary["assumptions"]])
 
@@ -166,6 +167,7 @@ def execute(nx, session, ask):
     record.update(digest=summary["digest"], operations=summary["operations"],
                   image_sha256=summary.get("image_sha256", ""),
                   volume_checked=summary.get("volume_checked", False),
+                  chain_count=summary.get("chain_count", 0), hole_count=summary.get("hole_count", 0),
                   stage_count=len(summary["stages"]))
     report("awaiting_nx_confirmation")
     until = time.monotonic() + 300
@@ -212,7 +214,10 @@ def execute(nx, session, ask):
         if type(volume) not in (int, float) or not math.isfinite(volume) or volume <= 0:
             raise RuntimeError("invalid measured volume")
         display(nx, part)
-        record.update(solid_count=1, volume_mm3=volume, bounds_mm=result["bounds_mm"],
+        readings = result.get("hole_readings", [])
+        if len(readings) != record["hole_count"]:
+            raise ValueError("incomplete hole readback")
+        record.update(measured_holes=len(readings), solid_count=1, volume_mm3=volume, bounds_mm=result["bounds_mm"],
                       feature_count=sum(1 for _ in part.Features))
         return report("completed")
     except (Exception, KeyboardInterrupt) as exc:

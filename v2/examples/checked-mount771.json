@@ -1,0 +1,204 @@
+{
+  "drawing": {
+    "title": "Piloted mount - six bolts",
+    "units": "mm",
+    "views": [
+      "Plan",
+      "Section"
+    ],
+    "dimensions": {
+      "baseR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 48
+      },
+      "bossR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 24
+      },
+      "boltR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 4
+      },
+      "spacing": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 36
+      },
+      "boreR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 12
+      },
+      "foot": {
+        "view": "Section",
+        "source": "marked",
+        "mm": 10
+      },
+      "h": {
+        "view": "Section",
+        "source": "marked",
+        "mm": 24
+      },
+      "rise": {
+        "mm": 14,
+        "view": "Section",
+        "source": "marked"
+      }
+    },
+    "assumptions": [],
+    "unresolved": []
+  },
+  "target": {
+    "size_mm": [
+      96,
+      96,
+      24
+    ],
+    "volume_mm3": 83842.8247390044
+  },
+  "steps": [
+    {
+      "stage": "Plate",
+      "mode": "add",
+      "start": 0,
+      "end": "$foot",
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$baseR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Pilot",
+      "mode": "add",
+      "start": "$foot",
+      "end": "$h",
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$bossR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Through bore",
+      "mode": "cut",
+      "start": -1,
+      "end": 25,
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$boreR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Bolt circle",
+      "mode": "cut",
+      "start": -1,
+      "end": 11,
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$boltR",
+      "center": [
+        "$spacing",
+        0
+      ],
+      "repeat": {
+        "count": 6,
+        "center": [
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "chains": [
+    {
+      "name": "Total height",
+      "left": [
+        "add",
+        "$foot",
+        "$rise"
+      ],
+      "right": "$h",
+      "tolerance_mm": 0.01
+    },
+    {
+      "name": "Pitch circle",
+      "left": [
+        "mul",
+        2,
+        "$spacing"
+      ],
+      "right": 72,
+      "tolerance_mm": 0.01
+    }
+  ],
+  "hole_groups": [
+    {
+      "name": "Bore",
+      "axis": "Z",
+      "indices": [
+        3
+      ],
+      "centers": [
+        [
+          0,
+          0
+        ]
+      ],
+      "diameter": 24,
+      "tolerance_mm": 0.01,
+      "min_web_mm": 0
+    },
+    {
+      "name": "Bolts",
+      "axis": "Z",
+      "indices": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "centers": [
+        [
+          36,
+          0
+        ],
+        [
+          18,
+          31.176915
+        ],
+        [
+          -18,
+          31.176915
+        ],
+        [
+          -36,
+          0
+        ],
+        [
+          -18,
+          -31.176915
+        ],
+        [
+          18,
+          -31.176915
+        ]
+      ],
+      "diameter": 8,
+      "tolerance_mm": 0.01,
+      "min_web_mm": 20
+    }
+  ]
+}

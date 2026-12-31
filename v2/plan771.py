@@ -7,6 +7,9 @@ import re
 import drawing771
 import feature_plan
 import operations771
+import chains771
+import holes771
+import conflicts771
 
 
 def unique(pairs):
@@ -114,13 +117,14 @@ def _check_layout(steps, size):
 
 
 def compile_plan(document):
-    if type(document) is not dict or set(document) - {"image_sha256"} != {"drawing", "steps", "target"}:
-        raise ValueError("expected drawing, steps, target and optional image_sha256")
+    if type(document) is not dict or set(document) - {"image_sha256", "chains", "hole_groups"} != {"drawing", "steps", "target"}:
+        raise ValueError("expected drawing, steps, target and optional image_sha256, chains, hole_groups")
     image = document.get("image_sha256", "")
     if "image_sha256" in document and (type(image) is not str or not re.fullmatch("[0-9a-f]{64}", image)):
         raise ValueError("invalid image digest")
     d = document["drawing"]
     dims = drawing771.validate_drawing(d)
+    chain_count = chains771.check_chains(document.get("chains", []), dims)
     target = document["target"]
     drawing771.check_target(target)
     steps = operations771.compile_steps(document["steps"], dims)
@@ -132,11 +136,16 @@ def compile_plan(document):
     if len(stages) > 40:
         raise ValueError("limit to 40 display stages")
     _check_layout(steps, target["size_mm"])
+    conflicts771.check_conflicts(steps)
+    hole_count = holes771.check_holes(document.get("hole_groups", []), dims, steps)
+    check_refs = set(_refs(document.get("chains", []))) | set(_refs(document.get("hole_groups", [])))
     return steps, dict(title=d["title"], image_sha256=image,
                        digest=hashlib.sha256(canonical(document).encode("ascii")).hexdigest(),
                        operations=len(steps), stages=stages, assumptions=d["assumptions"],
                        size_mm=target["size_mm"], linked=sorted(refs & set(dims)),
-                       unused=sorted(set(dims)-refs), volume_checked="volume_mm3" in target)
+                       chain_count=chain_count, hole_count=hole_count,
+                       check_only=sorted((check_refs & set(dims))-refs),
+                       unused=sorted(set(dims)-refs-check_refs), volume_checked="volume_mm3" in target)
 
 
 def exact_bounds(nx, session):
@@ -148,9 +157,56 @@ def exact_bounds(nx, session):
     return list(low) + [low[i]+spans[i] for i in range(3)]
 
 
+def _bore_faces(nx, session):
+    body, = list(session.Parts.Work.Bodies)
+    uf = nx.UF.UFSession.GetUFSession()
+    for face in body.GetFaces():
+        if face.SolidFaceType != nx.Face.FaceType.Cylindrical:
+            continue
+        _, point, direction, _, radius, _, sign = uf.Modeling.AskFaceData(face.Tag)
+        if sign != -1:
+            continue
+        k = max(range(3), key=lambda i: abs(direction[i]))
+        if abs(abs(direction[k])-1) > 1e-9:
+            continue
+        low, axes, spans = uf.ModlGeneral.AskBoundingBoxExact(face.Tag, 0)
+        if any(abs(axes[i][j]-int(i == j)) > 1e-8 for i in range(3) for j in range(3)):
+            raise ValueError("expected absolute hole axes")
+        u, v = [point[i] for i in range(3) if i != k]
+        yield "XYZ"[k], low[k], low[k]+spans[k], u, v, radius
+
+
+def read_holes(nx, session, document, steps):
+    """Confirm remaining inner cylindrical surfaces, not a thread or depth certificate."""
+    groups = document.get("hole_groups", [])
+    if not groups:
+        return []
+    faces = list(_bore_faces(nx, session))
+    measured = list(steps)
+    rows = []
+    for group in groups:
+        for index in group["indices"]:
+            op = steps[index-1]
+            _, _, _, axis, start, end, u, v, r = op
+            matches = []
+            for other, low, high, a, b, radius in faces:
+                if (axis == other and min(high, end)-max(low, start) > 1e-7
+                        and math.hypot(a-u, b-v) <= .001 and abs(2*(r-radius)) <= .001):
+                    matches.append((a, b, radius))
+            if not matches:
+                raise ValueError("step %d (%s): internal cylindrical surface missing" % (index, op[0]))
+            a, b, radius = min(matches, key=lambda row: math.hypot(row[0]-u, row[1]-v)+abs(row[2]-r))
+            measured[index-1] = tuple(op[:6]) + (a, b, radius)
+            rows.append(dict(index=index, axis=axis, center=[a,b], diameter=2*radius,
+                             surfaces=len(matches)))
+    holes771.check_holes(groups, drawing771.validate_drawing(document["drawing"]), measured)
+    return rows
+
+
 def execute(nx, session, document, progress):
     steps, summary = compile_plan(document)
     result = feature_plan.execute(nx, session, steps, progress)
     result["bounds_mm"] = exact_bounds(nx, session)
     drawing771.check_target(document["target"], result)
-    return dict(result, digest=summary["digest"])
+    readings = read_holes(nx, session, document, steps)
+    return dict(result, digest=summary["digest"], hole_readings=readings)

@@ -1,0 +1,285 @@
+{
+  "drawing": {
+    "title": "Fork bearing test",
+    "units": "mm",
+    "views": [
+      "Plan",
+      "Elevation"
+    ],
+    "dimensions": {
+      "length": {
+        "mm": 110,
+        "view": "Plan",
+        "source": "marked"
+      },
+      "width": {
+        "mm": 70,
+        "view": "Plan",
+        "source": "marked"
+      },
+      "t": {
+        "mm": 10,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "ear": {
+        "mm": 10,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "r": {
+        "mm": 18,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "bore": {
+        "mm": 7,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "pinZ": {
+        "mm": 45,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "inner": {
+        "mm": 22,
+        "view": "Elevation",
+        "source": "marked"
+      },
+      "hole": {
+        "mm": 4,
+        "view": "Plan",
+        "source": "marked"
+      }
+    },
+    "assumptions": [],
+    "unresolved": []
+  },
+  "steps": [
+    {
+      "stage": "Base",
+      "mode": "add",
+      "shape": "box",
+      "axis": "Z",
+      "start": 0,
+      "end": "$t",
+      "rect": [
+        [
+          "div",
+          "$length",
+          -2
+        ],
+        [
+          "div",
+          "$width",
+          -2
+        ],
+        [
+          "div",
+          "$length",
+          2
+        ],
+        [
+          "div",
+          "$width",
+          2
+        ]
+      ]
+    },
+    {
+      "stage": "Twin ears",
+      "mode": "add",
+      "shape": "poly",
+      "axis": "X",
+      "start": "$inner",
+      "end": [
+        "add",
+        "$inner",
+        "$ear"
+      ],
+      "points": [
+        [
+          [
+            "sub",
+            0,
+            "$r"
+          ],
+          9
+        ],
+        [
+          "$r",
+          9
+        ],
+        [
+          "$r",
+          "$pinZ"
+        ],
+        [
+          [
+            "sub",
+            0,
+            "$r"
+          ],
+          "$pinZ",
+          0,
+          [
+            "add",
+            "$pinZ",
+            "$r"
+          ]
+        ]
+      ],
+      "mirror": {
+        "axis": "X",
+        "at": 0
+      }
+    },
+    {
+      "stage": "Pin bore",
+      "mode": "cut",
+      "axis": "X",
+      "shape": "cyl",
+      "start": -35,
+      "end": 35,
+      "center": [
+        0,
+        "$pinZ"
+      ],
+      "radius": "$bore"
+    },
+    {
+      "stage": "Mounting holes",
+      "mode": "cut",
+      "axis": "Z",
+      "shape": "cyl",
+      "start": -1,
+      "end": [
+        "add",
+        "$t",
+        1
+      ],
+      "center": [
+        -45,
+        -25
+      ],
+      "radius": "$hole",
+      "repeat": {
+        "count": 2,
+        "delta": [
+          90,
+          0,
+          0
+        ]
+      }
+    },
+    {
+      "stage": "Mounting holes",
+      "mode": "cut",
+      "axis": "Z",
+      "shape": "cyl",
+      "start": -1,
+      "end": [
+        "add",
+        "$t",
+        1
+      ],
+      "center": [
+        -45,
+        25
+      ],
+      "radius": "$hole",
+      "repeat": {
+        "count": 2,
+        "delta": [
+          90,
+          0,
+          0
+        ]
+      }
+    }
+  ],
+  "target": {
+    "size_mm": [
+      110,
+      70,
+      63
+    ],
+    "volume_mm3": 107289.38009881547
+  },
+  "chains": [
+    {
+      "name": "Overall height",
+      "left": [
+        "add",
+        "$pinZ",
+        "$r"
+      ],
+      "right": 63,
+      "tolerance_mm": 0.01
+    },
+    {
+      "name": "Width across ears",
+      "left": [
+        "mul",
+        2,
+        [
+          "add",
+          "$inner",
+          "$ear"
+        ]
+      ],
+      "right": 64,
+      "tolerance_mm": 0.01
+    }
+  ],
+  "hole_groups": [
+    {
+      "name": "Pin",
+      "axis": "X",
+      "indices": [
+        4
+      ],
+      "centers": [
+        [
+          0,
+          45
+        ]
+      ],
+      "diameter": 14,
+      "tolerance_mm": 0.01,
+      "min_web_mm": 0
+    },
+    {
+      "name": "Feet",
+      "axis": "Z",
+      "indices": [
+        5,
+        6,
+        7,
+        8
+      ],
+      "centers": [
+        [
+          -45,
+          -25
+        ],
+        [
+          45,
+          -25
+        ],
+        [
+          -45,
+          25
+        ],
+        [
+          45,
+          25
+        ]
+      ],
+      "diameter": 8,
+      "tolerance_mm": 0.01,
+      "min_web_mm": 10
+    }
+  ]
+}
