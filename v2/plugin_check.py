@@ -16,6 +16,8 @@ SWITCH = "test_plugins_live.PluginsLive.test_shared_connection_hot_switch"
 
 REQUIRED = {
     DEFAULT, SWITCH,
+    "test_plugins.PluginCommands.test_profile_requires_explicit_dependencies",
+    "test_plugins_live.PluginsLive.test_dependency_rechecked_on_same_connection",
     "test_plugins_live.PluginsLive.test_digest_pinned_session",
     "test_plugins.PluginCommands.test_pins_select_enabled_revisions",
     "plugin_suite_grant_policy.GrantTests.test_reject_conflicting_grants",

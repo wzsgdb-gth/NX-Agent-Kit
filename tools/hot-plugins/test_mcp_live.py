@@ -69,6 +69,33 @@ class McpLive(unittest.IsolatedAsyncioTestCase):
         self.assertIsInstance(data["text"], str)
         self.assertAlmostEqual(json.loads(data["text"])["volume_mm3"], 252 * math.pi, places=5)
 
+    async def test_local_dependencies_snapshot(self):
+        async with self.host(allow=True) as client:
+            old = mcp_store.stage(self.store, self.folder)
+            mcp_store.enable(self.store, "volume", old)
+            self.manifest.write_bytes(json.dumps(dict(self.meta, local_modules=["nx_shape", "nx_consts"])).encode())
+            script = self.folder / "server.py"
+            script.write_bytes(b"from nx_shape import area\n" + script.read_bytes().replace(
+                b"math.pi * radius * radius", b"area(radius)"))
+            (self.folder / "nx_shape.py").write_bytes(
+                b"import nx_consts\ndef area(r): return nx_consts.PI * r * r\n")
+            constants = self.folder / "nx_consts.py"
+            constants.write_bytes(b"from math import pi as PI\n")
+            new = mcp_store.stage(self.store, self.folder)
+            review = mcp_store.inspect(self.store, "volume", new)
+            self.assertEqual(review["sources"]["nx_consts.py"], "from math import pi as PI\n")
+            constants.write_bytes(b"raise RuntimeError\n")
+            mcp_store.enable(self.store, "volume", new)
+            await self.volume(client, new)
+            await self.volume(client, old, denied=True)
+            broken = mcp_store.stage(self.store, self.folder)
+            with self.assertRaises(ValueError):
+                mcp_store.enable(self.store, "volume", broken)
+            await self.volume(client, new)
+            mcp_store.rollback(self.store, "volume")
+            await self.volume(client, old)
+            await self.volume(client, new, denied=True)
+
     async def test_multi_tool_revisions(self):
         async with self.host(extra=["volume/alternate"]) as client:
             old = mcp_store.stage(self.store, self.folder)

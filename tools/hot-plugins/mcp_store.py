@@ -9,12 +9,19 @@ else:
 
 _registry = SnapshotStore("mcps.sqlite3", mcp_format)
 stage = _registry.stage
-inspect = _registry.inspect
 rollback = _registry.rollback
 disable = _registry.disable
 remove = _registry.remove
 catalog = _registry.catalog
 history = _registry.history
+
+
+def inspect(store, name, digest):
+    result = _registry.inspect(store, name, digest)
+    if "local_modules" in result["meta"]:
+        files = mcp_format.sources(result["text"].encode("utf8"))
+        result["sources"] = {key: value.decode("utf8") for key, value in files.items()}
+    return result
 
 
 def fetch(store, name, digest, tool):

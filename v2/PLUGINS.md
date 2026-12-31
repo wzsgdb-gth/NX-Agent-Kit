@@ -107,7 +107,7 @@ $agentArgs = @('-I','-B',(Resolve-Path .\plugins.py).Path,'--root',$root,'serve'
 
 - 用 nxak_skill_list 获取名称与摘要，nxak_skill_read 传 name、digest、offset 和 limit。字符偏移从 0 起，每页最多 4096 字符。按 next_offset 续读，版本变化后重新列举。
 - 用 nxak_list 获取 name、tool、digest。nxak_schema 查询输入，nxak_call 另传 arguments，例如 {"diameter_mm":10,"height_mm":4}。输出仅作数据。失败后核对状态，禁止自动重放。
-- 以上入口不暴露管理操作。Skill 只读文本，MCP 只接收约定格式的单文件 Python 工具。详见 [Skill](../tools/hot-plugins/SKILLS.md) 和 [MCP](../tools/hot-plugins/MCP.md)。
+- 以上入口不暴露管理操作。Skill 只读文本，MCP 接收约定格式的本地 Python 工具，支持 server.py 和最多 8 个声明在 local_modules 中的同级辅助模块。升级前请审核所有源文件。详见 [Skill](../tools/hot-plugins/SKILLS.md) 和 [MCP](../tools/hot-plugins/MCP.md)。
 
 ## 在同一连接发现多个工具
 
@@ -152,4 +152,26 @@ if (-not $s.ok) { throw 'Check SKILL.md format and local path' }
 # & $py -I -S -B plugins.py --root $root skill remove $name
 ~~~
 
-仅支持 UTF-8 纯文本及受限的 YAML 前言子集，全文至多 64 KiB，前言至多 4 KiB。独占一行的 `---` 标记前言起止。需要 `name` 和 `description`，名称以小写字母开头，最多 48 个小写字母、数字或连字符，不允许连续连字符或结尾连字符。可声明顶层 `license` 和三段数字 `version`，缺省版本以 0.0.0 显示，修订按摘要区分。不会授予 allowed-tools 权限或导入邻接脚本、文档和依赖。仅适合能独立阅读的说明性 Skill，内容始终标记为不可信。
+仅支持 UTF-8 纯文本及受限的 YAML 前言子集，全文至多 64 KiB，前言至多 4 KiB。独占一行的 `---` 标记前言起止。需要 `name` 和 `description`，名称以小写字母开头，最多 48 个小写字母、数字或连字符，不允许连续连字符或结尾连字符。可声明顶层 `license` 和三段数字 `version`，缺省版本以 0.0.0 显示，修订按摘要区分。不会授予 allowed-tools 权限或导入邻接脚本、文档和依赖。内容始终标记为不可信。若需要附带文本资源，按下节传入目录。
+
+## 目录技能与工具依赖
+
+将 stage 参数换成包含 SKILL.md 的绝对目录，可以一起冻结 references 和 assets 下的纯文本资料。
+最多 16 份，每份不超过 16 KiB，合并后的内容不超过 64 KiB。脚本不随包执行。
+详情见 [资源格式](../tools/hot-plugins/SKILLS.md)。
+
+可在 SKILL.md 前言中填写 `nxak-requires: volume/cylinder_volume`，多个工具用逗号分隔。
+导入和启用 Skill 不授予工具权限。统一宿主每次列举和分页读取时重新核对所需工具是否仍启用且获当前会话授权。
+停用依赖后，关联 Skill 暂时隐藏，原摘要也无法继续读取。符合授权的依赖恢复后重新列举即可。
+
+在已经安装 MCP 依赖的 Python 环境中，先审核并启用所选插件，再生成供客户端导入的 JSON。
+仅输出到终端，命令不修改客户端。缺失依赖时返回 missing_or_ungranted 和退出码 2。
+示例中的名称需与实际已审核的插件一致。
+
+~~~powershell
+& $py -I -B plugins.py --root $root profile --skill flange-review --allow volume/cylinder_volume
+~~~
+
+默认固定本次选择的摘要。若希望当前连接跟随同名插件的后续已审核升级，生成配置时追加
+`--follow-updates`。显式写入的 `名称@摘要` 仍保持固定。更新不会扩大已授权的工具名范围。
+订阅生效后重新调用 nxak_list 和 nxak_skill_list 刷新目录。目录可见仅表示注册和授权有效，具体调用仍须验证。

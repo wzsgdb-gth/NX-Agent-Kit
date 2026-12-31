@@ -28,8 +28,10 @@ def main():
     for kind in ("skill", "mcp"):
         admin = ops.add_parser(kind, add_help=False)
         admin.add_argument("command", nargs=argparse.REMAINDER)
-    for op in ("serve", "pins"):
+    for op in ("serve", "pins", "profile"):
         server = ops.add_parser(op, allow_abbrev=False)
+        if op == "profile":
+            server.add_argument("--follow-updates", action="store_true")
         server.add_argument("--skill", action="append", default=[], metavar="NAME[@SHA256]")
         server.add_argument("--allow", action="append", default=[], metavar="PLUGIN/TOOL[@SHA256]")
     args = cli.parse_args()
@@ -49,10 +51,32 @@ def main():
             import registry_admin
             module, folder = (skill_store, skills) if args.op == "skill" else (mcp_store, mcp)
             return registry_admin.main(module, args.command, directory=folder)
-        if args.op == "pins":
+        if args.op in ("pins", "profile"):
             import grant_policy
             argv = grant_policy.pins(args.skill, args.allow, lambda: skill_store.catalog(skills),
                                      lambda: mcp_store.catalog(mcp))
+            policy = grant_policy.parse([a.split("=", 1)[1] for a in argv if a.startswith("--allow=")],
+                                        grant_policy.TOOL)
+            missing = {}
+            for item in argv:
+                if item.startswith("--skill="):
+                    name, digest = item.split("=", 1)[1].split("@")
+                    required = skill_store.dependencies(skills, name, digest)
+                    absent = grant_policy.missing_tools(required, policy, lambda: mcp_store.catalog(mcp))
+                    if absent:
+                        missing[name] = absent
+            if missing:
+                print(json.dumps(dict(ok=False, missing_or_ungranted=missing, untrusted=True)))
+                return 2
+            if args.op == "profile":
+                if args.follow_updates:
+                    # Preserve any explicit digest even in a session following other upgrades.
+                    argv = ["--skill=" + s for s in args.skill] + ["--allow=" + t for t in args.allow]
+                command = dict(command=sys.executable,
+                               args=["-I", "-B", str(Path(__file__).resolve()),
+                                     "--root", str(root), "serve", *argv])
+                print(json.dumps({"mcpServers": {"nxak_plugins": command}}))
+                return 0
             print(json.dumps(dict(ok=True, args=argv)))
             return 0
         if args.op == "serve":

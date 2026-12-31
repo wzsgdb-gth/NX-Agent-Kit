@@ -75,6 +75,34 @@ class SkillLive(unittest.IsolatedAsyncioTestCase):
         self.assertIn("next_offset", reply)
         return reply["next_offset"]
 
+    async def test_bundle_hot_switch(self):
+        (self.source / "SKILL.md").write_bytes(
+            b"---\nname: flange\ndescription: check\nnxak-requires: gear/calculate\n---\nReview")
+        refs = self.source / "references"
+        refs.mkdir()
+        file = refs / "size.md"
+        file.write_bytes(b"Old revision")
+        old = stage(self.store, self.source)
+        before = inspect_snapshot(self.store, "flange", old)
+        self.assertIn("Old revision", before["text"])
+        self.assertEqual(before["meta"]["dependencies"], ["gear/calculate"])
+        enable(self.store, "flange", old)
+        file.write_bytes(b"New revision")
+        new = stage(self.store, self.source)
+        after = inspect_snapshot(self.store, "flange", new)
+        self.assertNotEqual(old, new)
+        self.assertIn("New revision", after["text"])
+        file.unlink()
+        await self.read(old, before["text"], limit=4096)
+        enable(self.store, "flange", new)
+        await self.read(old)
+        await self.read(new, after["text"], limit=4096)
+        rollback(self.store, "flange")
+        await self.read(new)
+        await self.read(old, before["text"], limit=4096)
+        disable(self.store, "flange")
+        await self.read(old)
+
     async def test_external_markdown_hot_switch(self):
         entry = self.source / "SKILL.md"
         first = "---\nname: flange\ndescription: Check shape\n---\n法兰"

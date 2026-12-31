@@ -43,6 +43,40 @@ py -3.12 -I -S -B skill_admin.py --store $store history
 
 ## 收录范围
 
-参考 sample-flange，每个候选目录恰有 skill.json 和 SKILL.md 两个普通文件，分别最多 4096 和 65536 字节。元数据包含名称、三段数字版本、来源、权利人、许可、变更、能力和依赖。只接受 read_text 与空依赖，最多同时启用 128 项。脚本、资源包和自动安装均不支持。收录第三方文本前须人工核对使用和分发许可。摘要用于检测内容变更，不能证明权利归属。数据库及管理工具属于本地信任范围，未提供操作系统级隔离。
+参考 sample-flange，旧格式目录恰有 skill.json 和 SKILL.md 两个普通文件，分别最多 4096 和 65536 字节。元数据包含名称、三段数字版本、来源、权利人、许可、变更、能力和依赖。只接受 read_text 与空依赖，最多同时启用 128 项。不执行附带脚本，也不自动安装依赖。收录第三方文本前须人工核对使用和分发许可。摘要用于检测内容变更，不能证明权利归属。数据库及管理工具属于本地信任范围，未提供操作系统级隔离。
+
+## 带纯文本资源的第三方 Skill
+
+向 stage 传递 SKILL.md 文件本身时只读取该文件。传递包含下列文件的本机绝对目录时，宿主将所有资源打包进同一份待审文本。旧式 skill.json 目录仍限定两个文件，不能混用。
+
+~~~text
+flange-check/
+  SKILL.md
+  references/
+    tolerance.md
+  assets/
+    sizes.csv
+~~~
+
+SKILL.md 使用 UTF-8 和受限的前言格式，示例如下。
+
+~~~markdown
+---
+name: flange-check
+description: 根据本地表格复核法兰
+version: 1.0.0
+license: MIT
+nxak-requires: volume/cylinder_volume,gear/calculate
+---
+读取附录中的 references/tolerance.md 和 assets/sizes.csv，核对法兰尺寸。
+~~~
+
+name 和 description 必填。省略 version 时按 0.0.0 管理，以摘要区分修订。
+可选顶层 nxak-requires 用逗号分隔至多 16 个不同的“插件名/工具名”。可以为空。
+这些需求只写入审核元数据，不自动授权，不安装工具。allowed-tools 也不授予权限。
+
+- references 和 assets 均可省略。存在时必须非空，限一层，总共最多 16 个 UTF-8 文本文件。文件名主体限 1 至 64 个文字、数字、下划线或连字符，后缀限 .md、.txt、.csv、.json。不会解释或执行内容。
+- 每个资源上限 16 KiB，完整快照含 JSON 附录上限 64 KiB。脚本、额外目录、链接、控制字符及过大的文件会导致收录失败。
+- 资源按路径排序，作为 JSON 对象附在正文末尾。inspect 审核所有文本，启用后沿用原有分页读取方式。任何资源内容或文件名变化均需要新摘要审批，回退会同时恢复旧资源。运行中不会重新读取来源目录。
 
 自测命令为 py -3.12 -I -S -B -m unittest discover -s . -p "test_skill*.py"。

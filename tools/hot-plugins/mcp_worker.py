@@ -12,9 +12,9 @@ import threading
 import time
 
 if __package__:
-    from . import mcp_job
+    from . import mcp_format, mcp_job
 else:
-    import mcp_job
+    import mcp_format, mcp_job
 
 # The trusted bootstrap must receive exactly one start byte before importing the
 # staged candidate. EOF (including parent death before assignment) means stop.
@@ -22,6 +22,15 @@ _BOOT = """import sys
 if sys.stdin.buffer.read(1) != b'G':
     raise SystemExit(2)
 import runpy
+if len(sys.argv) > 1:
+    import importlib.util, os
+    names = frozenset(sys.argv[1:])
+    del sys.argv[1:]
+    class LocalModules:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname in names:
+                return importlib.util.spec_from_file_location(fullname, os.path.abspath(fullname + ".py"))
+    sys.meta_path.append(LocalModules())
 runpy.run_path('server.py', run_name='__main__')
 """
 
@@ -128,7 +137,7 @@ def _communicate(proc, selection, call, future):
         future.set_exception(ValueError())
 
 
-def _run(folder, selection, call, deadline):
+def _run(folder, selection, call, deadline, modules):
     env = {key: str(folder) for key in ("TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE")}
     if os.name == "nt":
         env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
@@ -139,7 +148,7 @@ def _run(folder, selection, call, deadline):
     executable = sys._base_executable if os.name == "nt" else sys.executable
     if time.monotonic() >= deadline:
         raise TimeoutError()
-    proc = subprocess.Popen([executable, "-I", "-S", "-B", "-c", _BOOT],
+    proc = subprocess.Popen([executable, "-I", "-S", "-B", "-c", _BOOT, *modules],
                             cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, shell=False,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -205,9 +214,12 @@ def _execute(body, tool, arguments, timeout, listing, approved):
         folder = Path(tmp.name).resolve()
         original = folder.lstat()
         try:
-            with (folder / "server.py").open("xb") as stream:
-                stream.write(body)
-            return _run(folder, (tool, approved), None if listing else call, deadline)
+            files = mcp_format.sources(body)
+            for name, content in files.items():
+                with (folder / name).open("xb") as stream:
+                    stream.write(content)
+            modules = [name[:-3] for name in files if name != "server.py"]
+            return _run(folder, (tool, approved), None if listing else call, deadline, modules)
         finally:
             _cleanup(tmp, folder, original)
     except Exception:

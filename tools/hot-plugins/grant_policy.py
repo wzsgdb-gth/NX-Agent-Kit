@@ -51,3 +51,15 @@ def pins(skills, grants, skill_rows, tool_rows):
     if not args:
         raise ValueError("select at least one plugin")
     return args
+
+
+def missing_tools(required, policy, rows):
+    """Only active, explicitly granted tools can satisfy a Skill dependency."""
+    if not required:
+        return []
+    available = set()
+    for row in rows():
+        key = row["name"] + "/" + row["tool"]
+        if permits(policy, key, row["digest"]):
+            available.add(key)
+    return sorted(set(required) - available)

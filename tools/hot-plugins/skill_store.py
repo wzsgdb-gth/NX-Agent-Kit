@@ -20,3 +20,7 @@ history = _registry.history
 
 def fetch(store, name, digest):
     return _registry.fetch(store, name, digest)[1].decode("utf-8-sig")
+
+
+def dependencies(store, name, digest):
+    return _registry.fetch(store, name, digest)[0]["dependencies"]

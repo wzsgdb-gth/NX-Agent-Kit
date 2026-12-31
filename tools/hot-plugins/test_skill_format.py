@@ -77,6 +77,95 @@ class Candidate(unittest.TestCase):
         with self.assertRaises(ValueError):
             skill.read_candidate(self.text)
 
+    def bundle(self):
+        self.manifest.unlink()
+        self.text.write_bytes(b"---\nname: flange\ndescription: test\n---\nStart")
+        refs = self.folder / "references"
+        refs.mkdir()
+        file = refs / "size.md"
+        file.write_bytes("厚度 5".encode())
+        return file
+
+    def test_bundle_contents(self):
+        file = self.bundle()
+        assets = self.folder / "assets"
+        assets.mkdir()
+        (assets / "表格.csv").write_bytes(b"x,y\r\n1,2")
+        meta, body, old = skill.read_candidate(self.folder)
+        resources = json.loads(body.rsplit(b"\n\n", 1)[1])
+        self.assertEqual(resources, {"references/size.md": "厚度 5", "assets/表格.csv": "x,y\r\n1,2"})
+        self.assertEqual(old, skill.fingerprint(meta, body))
+        self.assertEqual(skill.read_candidate(self.text)[1], self.text.read_bytes())
+        file.rename(file.with_name("length.md"))
+        self.assertNotEqual(skill.read_candidate(self.folder)[2], old)
+        self.manifest.write_bytes(json.dumps(self.meta).encode())
+        self.reject()
+
+    def test_bundle_excludes_scripts_links_and_binary(self):
+        file = self.bundle()
+        for path in (self.folder / "run.py", file.parent / "run.py", file.parent / ".env"):
+            path.write_bytes(b"raise Exception")
+            self.reject()
+            path.unlink()
+        nested = file.parent / "notes.md"
+        nested.mkdir()
+        self.reject()
+        nested.rmdir()
+        for value in (b"", b"x\0", b"\xff", b" "):
+            file.write_bytes(value)
+            self.reject()
+        file.write_bytes(b"ok")
+        os.link(file, self.root / "alias")
+        self.reject()
+
+    def test_bundle_limits(self):
+        file = self.bundle()
+        file.write_bytes(b"a"*16385)
+        self.reject()
+        for i in range(3):
+            file.with_name(f"r{i}.txt").write_bytes(b"x"*16384)
+        file.write_bytes(b"x"*16384)
+        self.reject()
+        for i in range(15):
+            file.with_name(f"r{i}.txt").write_bytes(b"x")
+        skill.read_candidate(self.folder)
+        file.with_name("last.txt").write_bytes(b"x")
+        self.reject()
+
+    def test_bundle_mutation(self):
+        file = self.bundle()
+        original = skill._read
+
+        def change(path, *args):
+            result = original(path, *args)
+            if path == file:
+                file.write_bytes(b"changed after reading")
+            return result
+
+        with patch.object(skill, "_read", change):
+            self.reject()
+
+    def test_requirements(self):
+        self.bundle()
+        def write(required):
+            self.text.write_bytes(("---\nname: flange\ndescription: test\nnxak-requires: "
+                                   + required + "\n---\nStart").encode())
+        write("volume/cylinder_volume, gear/calculate")
+        for path in (self.text, self.folder):
+            meta, body, digest = skill.read_candidate(path)
+            self.assertEqual(meta["dependencies"], ["volume/cylinder_volume", "gear/calculate"])
+            self.assertEqual(meta["capabilities"], ["read_text"])
+            self.assertNotEqual(skill.fingerprint(dict(meta, dependencies=[]), body), digest)
+        write("")
+        self.assertEqual(skill.read_candidate(self.text)[0]["dependencies"], [])
+        maximum = ",".join("a/tool"+str(i) for i in range(16))
+        write(maximum)
+        self.assertEqual(len(skill.read_candidate(self.text)[0]["dependencies"]), 16)
+        for value in (maximum+",x/y", "a/t,a/t", "one", "a/t,", "a/t@sha", "A/t", "a/1", "[]", "a/t\n  - b/r"):
+            write(value)
+            self.reject()
+        self.assertRaises(ValueError, skill.fingerprint, dict(meta, dependencies=[42]), body)
+
     def test_manifest_bytes(self):
         raw = self.manifest.read_bytes()
         self.manifest.write_bytes(raw.ljust(4096))

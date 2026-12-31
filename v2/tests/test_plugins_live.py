@@ -140,6 +140,33 @@ class PluginsLive(unittest.IsolatedAsyncioTestCase):
                 await self.catalog()
                 await check_pair(skill, tool, False)
 
+    async def test_dependency_rechecked_on_same_connection(self):
+        body = ("---\nname: flange-review\ndescription: Review flange\n"
+                "nxak-requires: volume/cylinder_volume\n---\nUse the cylinder tool.")
+        path = self.root.parent / "SKILL.md"
+        path.write_bytes(body.encode())
+        skill = skill_store.stage(self.skills, path)
+        tool = mcp_store.stage(self.mcp, self.volume)
+        skill_store.enable(self.skills, "flange-review", skill)
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=["-I", "-B", str(V2 / "plugins.py"), "--root", str(self.root), "serve",
+                  "--allow", "volume/cylinder_volume", "--skill", "flange-review"],
+            cwd=str(self.root.parent))
+        async with stdio_client(params) as streams, ClientSession(*streams) as client:
+            self.client = client
+            await client.initialize()
+            await self.catalog()
+            await self.page(skill)
+            mcp_store.enable(self.mcp, "volume", tool)
+            await self.catalog(skill, tool)
+            await self.page(skill, body)
+            mcp_store.disable(self.mcp, "volume")
+            await self.catalog()
+            await self.page(skill, offset=1)
+            mcp_store.enable(self.mcp, "volume", tool)
+            await self.page(skill, body)
+
     async def test_shared_connection_hot_switch(self):
         params = StdioServerParameters(
             command=sys.executable,

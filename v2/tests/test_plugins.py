@@ -58,6 +58,25 @@ class PluginCommands(unittest.TestCase):
         self.cmd("skill", "remove", name)
         self.assertEqual(self.cmd("skill", "history")["events"][0]["action"], "remove")
 
+    def test_profile_requires_explicit_dependencies(self):
+        self.cmd("init")
+        path = self.root.parent / "SKILL.md"
+        path.write_bytes(b"---\nname: review\ndescription: test\nnxak-requires: volume/cylinder_volume\n---\nReview")
+        digest = self.cmd("skill", "stage", path)["digest"]
+        self.cmd("skill", "enable", "review", digest)
+        tool = self.cmd("mcp", "stage", SAMPLES / "sample-volume")["digest"]
+        self.cmd("mcp", "enable", "volume", tool)
+        self.cmd("profile", "--skill", "review", ok=False)
+        self.cmd("pins", "--skill", "review", ok=False)
+        args = ["profile", "--skill", "review", "--allow", "volume/cylinder_volume"]
+        profile = self.cmd(*args)["mcpServers"]["nxak_plugins"]
+        self.assertEqual(profile["args"][-2:], ["--skill=review@" + digest,
+                                                 "--allow=volume/cylinder_volume@" + tool])
+        args[2] += "@" + digest
+        follow = self.cmd(*args, "--follow-updates")["mcpServers"]["nxak_plugins"]
+        self.assertEqual(follow["args"][-2:], ["--skill=review@" + digest,
+                                               "--allow=volume/cylinder_volume"])
+
     def test_pins_select_enabled_revisions(self):
         self.cmd("init")
         skill = self.cmd("skill", "stage", SAMPLES / "sample-flange")["digest"]

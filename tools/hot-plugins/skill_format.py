@@ -8,6 +8,9 @@ import stat
 
 META_LIMIT = 4096
 BODY_LIMIT = 65536
+RESOURCE_LIMIT = 16384
+RESOURCE_COUNT = 16
+RESOURCE_DIRS = ("references", "assets")
 FIELDS = {"name", "version", "source", "holder", "license", "changes", "capabilities", "dependencies"}
 
 
@@ -23,7 +26,10 @@ def fingerprint(meta: dict, body: bytes) -> str:
         if (not re.fullmatch(r"[a-z][a-z0-9-]{0,47}", meta["name"])
                 or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", meta["version"])
                 or type(meta["capabilities"]) is not list or meta["capabilities"] != ["read_text"]
-                or type(meta["dependencies"]) is not list or meta["dependencies"]):
+                or type(meta["dependencies"]) is not list or len(meta["dependencies"]) > 16
+                or any(type(item) is not str or not re.fullmatch(r"[a-z][a-z0-9-]{0,47}/[a-z][a-z0-9_]{0,63}", item)
+                       for item in meta["dependencies"])
+                or len(set(meta["dependencies"])) != len(meta["dependencies"])):
             raise ValueError()
         if type(body) is not bytes or not 0 < len(body) <= BODY_LIMIT:
             raise ValueError()
@@ -76,14 +82,34 @@ def _directory(folder):
 
 def _snapshot(folder):
     directory = _directory(folder)
-    files = {}
+    files, folders = {}, {}
+    seen = set()
     for path in folder.iterdir():
-        if path.name not in ("skill.json", "SKILL.md"):
+        if path.name in ("skill.json", "SKILL.md"):
+            files[path.name] = _entry(path, False)
+            continue
+        if path.name not in RESOURCE_DIRS:
             raise ValueError()
-        files[path.name] = _entry(path, False)
-    if len(files) != 2:
+        folders[path.name] = _entry(path, True)
+        count = 0
+        for child in path.iterdir():
+            name = child.name
+            if (len(seen) >= RESOURCE_COUNT
+                    or not re.fullmatch(r"[\w-]{1,64}\.(?:md|txt|csv|json)", name)
+                    or child.stem.upper() in {"NUL", "AUX", "PRN", "CON"}
+                    or re.fullmatch(r"(?i)(?:com|lpt)[0-9¹²³]", child.stem)):
+                raise ValueError()
+            key = path.name + "/" + name
+            if key.casefold() in seen:
+                raise ValueError()
+            seen.add(key.casefold())
+            files[key] = _entry(child, False)
+            count += 1
+        if count == 0:
+            raise ValueError()
+    if "SKILL.md" not in files or ("skill.json" in files and folders):
         raise ValueError()
-    return directory, files
+    return directory, files, folders
 
 
 def _read(path, expected, limit):
@@ -145,10 +171,12 @@ def _frontmatter(body):
     if (not description or len(description) > 1024 or not description.isprintable()
             or name.endswith("-") or "--" in name):
         raise ValueError()
-    # Only this Markdown text is available to the host. No grants from allowed-tools.
+    # Requirements are advisory metadata. No grants from allowed-tools or nxak-requires.
+    required = scalar("nxak-requires")
+    dependencies = [item.strip() for item in required.split(",")] if required else []
     return dict(name=name, version=scalar("version", "0.0.0"), source="local SKILL.md",
                 holder="unspecified", license=scalar("license", "unspecified"),
-                changes="Read-only Markdown snapshot", capabilities=["read_text"], dependencies=[])
+                changes="Read-only Markdown snapshot", capabilities=["read_text"], dependencies=dependencies)
 
 
 def _markdown(path):
@@ -161,17 +189,42 @@ def _markdown(path):
     return meta, body, fingerprint(meta, body)
 
 
+def _bundle(folder, files, body):
+    """Freeze auxiliary text into the reviewed snapshot. No runtime filesystem reads."""
+    meta = _frontmatter(body)
+    fingerprint(meta, body)
+    resources = {}
+    total = len(body)
+    for key in sorted(files.keys() - {"SKILL.md"}):
+        raw = _read(folder / key, files[key], RESOURCE_LIMIT)
+        total += len(raw)
+        if total > BODY_LIMIT:
+            raise ValueError()
+        fingerprint(meta, raw)  # Same text checks as the primary document.
+        resources[key] = raw.decode("utf8")
+    if resources:
+        meta.update(source="local SKILL.md directory", changes="Read-only text and resource snapshot")
+        appendix = json.dumps(resources, ensure_ascii=False, indent=2)
+        body += b"\n\n## NXAK bundled text resources (untrusted JSON)\n\n" + appendix.encode("utf8")
+    return meta, body
+
+
 def read_candidate(folder: Path) -> tuple[dict, bytes, str]:
-    """Inspect a standalone SKILL.md or a two-file NXAK directory without importing code or following directory links."""
+    """Read standalone Markdown, a resource bundle or a two-file NXAK directory."""
     try:
         folder = Path(folder)
         if folder.name == "SKILL.md":
             return _markdown(folder)
         before = _snapshot(folder)
         files = before[1]
-        raw = _read(folder / "skill.json", files["skill.json"], META_LIMIT)
-        meta = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique)
         body = _read(folder / "SKILL.md", files["SKILL.md"], BODY_LIMIT)
+        if "skill.json" in files:
+            raw = _read(folder / "skill.json", files["skill.json"], META_LIMIT)
+            meta = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=_unique)
+            if meta["dependencies"] != []:
+                raise ValueError()
+        else:
+            meta, body = _bundle(folder, files, body)
         if _snapshot(folder) != before:
             raise ValueError()
         return meta, body, fingerprint(meta, body)

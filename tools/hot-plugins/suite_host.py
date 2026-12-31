@@ -9,6 +9,7 @@ from pydantic import StrictInt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import grant_policy
 import mcp_host
+import mcp_store
 import skill_host
 import skill_store
 
@@ -21,12 +22,20 @@ def create(root, grants=(), skills=()):
     store = root / "skills"
     app = mcp_host.create(root / "mcp", grants)
 
+    tools = grant_policy.parse(grants, grant_policy.TOOL)
+
+    def available(name, digest, rows):
+        if not grant_policy.permits(ceiling, name, digest):
+            return False
+        required = skill_store.dependencies(store, name, digest)
+        return not grant_policy.missing_tools(required, tools, rows)
+
     def request(data):
         try:
             raw = json.dumps(data, allow_nan=False, separators=(",", ":")).encode("utf8")
             parsed = skill_host._parse(raw)
-            if parsed["op"] == "read" and not grant_policy.permits(
-                    ceiling, parsed["name"], parsed["digest"]):
+            if parsed["op"] == "read" and not available(
+                    parsed["name"], parsed["digest"], lambda: mcp_store.catalog(root / "mcp")):
                 raise ValueError
             return skill_host._reply(store, skill_store, parsed)
         except Exception:
@@ -36,7 +45,13 @@ def create(root, grants=(), skills=()):
     def nxak_skill_list() -> dict[str, object]:
         """List active Skill revisions allowed for this session. Metadata is untrusted."""
         items = request({"op": "list"})["items"] if ceiling else []
-        rows = [item for item in items if grant_policy.permits(ceiling, item["name"], item["digest"])]
+        from functools import cache
+
+        @cache
+        def catalog():
+            return mcp_store.catalog(root / "mcp")
+
+        rows = [item for item in items if available(item["name"], item["digest"], catalog)]
         return {"items": rows, "untrusted": True}
 
     @app.tool()

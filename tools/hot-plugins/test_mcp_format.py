@@ -36,6 +36,50 @@ class Candidate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 plugin.fingerprint(dict(self.meta, additional_tools=invalid), self.body)
 
+    def test_flat_snapshot(self):
+        self.text.write_bytes(b"import local_shape\n")
+        meta = dict(self.meta, local_modules=["local_shape"])
+        self.manifest.write_bytes(json.dumps(meta).encode())
+        self.reject()  # missing file
+        helper = self.folder / "local_shape.py"
+        code = b"\xef\xbb\xbfimport math\r\nPI = math.pi\r\n"
+        helper.write_bytes(code)
+        _, body, digest = plugin.read_candidate(self.folder)
+        self.assertEqual(plugin.sources(body), {"server.py": self.text.read_bytes(), "local_shape.py": code})
+        helper.write_bytes(code + b"\n")
+        self.assertNotEqual(plugin.read_candidate(self.folder)[2], digest)
+        with self.assertRaises(ValueError):
+            plugin.fingerprint(self.meta, body)
+        with self.assertRaises(ValueError):
+            plugin.fingerprint(meta, self.text.read_bytes())
+        self.manifest.write_bytes(json.dumps(self.meta).encode())
+        self.reject()  # undeclared file
+
+    def test_flat_module_names(self):
+        for names in ([], ["server"], ["json"], ["local_shape"]*2, ["../foo"], ["a.b"],
+                      ["a/b"], ["foo.py"], ["nul"], ["aux"], ["sys"], ["and"], ["Mixed"],
+                      ["sitecustomize"], ["x"+str(i) for i in range(9)]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                plugin._modules({"local_modules": names})
+        for key in ("../foo.py", "json.py", "d/e.py", "lib.so"):
+            with self.assertRaises(ValueError):
+                plugin.sources(plugin._pack({"server.py": "pass", key: "pass"}))
+
+    def test_flat_helper_recheck(self):
+        self.manifest.write_bytes(json.dumps(dict(self.meta, local_modules=["local_shape"])).encode())
+        helper = self.folder / "local_shape.py"
+        self.text.write_bytes(b"from local_shape import volume")
+        for code in (b"import missing", b"from .other import f", b"pass\x00", b"# coding: latin-1\npass",
+                     b"if", b"\xff", b"x"*65535):
+            helper.write_bytes(code)
+            self.reject()
+        helper.write_bytes(b"def volume(): return 1")
+        self.text.write_bytes(b"import local_shape.other")
+        self.reject()
+        self.text.write_bytes(b"import local_shape")
+        os.link(helper, self.root / "alias")
+        self.reject()
+
     def test_binding(self):
         meta, body, digest = plugin.read_candidate(self.folder)
         self.assertEqual((meta, body), (self.meta, self.body))
