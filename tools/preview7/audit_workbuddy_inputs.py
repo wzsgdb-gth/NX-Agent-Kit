@@ -129,6 +129,8 @@ def run(package, catalog):
         extra["edit"] = True
     if (code / "sketch_constraints66.py").is_file():
         extra["constraints"] = True
+    if (code / "workbuddy_profile663.py").is_file():
+        extra["legacy_model"] = True
     runtime = workbuddy_runtime.create(code, live=True, background=False, gui=False, **extra)
     menus = dict(native=native, workbuddy_runtime=registered(runtime),
                  release_mcp=registered(release_mcp.create(code)),

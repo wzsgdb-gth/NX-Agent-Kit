@@ -477,7 +477,9 @@ def run(package, root, session=False, *, step_check=None, sketch=False, tube=Fal
             expected.insert(1, "revolve" if tube else "extrude")
         elif integrated:
             expected.insert(1, "shaft" if shaft else "box")
-        if edit:
+        if edit and hasattr(edit, "replacement"):
+            expected[1] = edit.replacement
+        elif edit:
             index = getattr(edit, "operation_index", 2)
             expected[index:index] = [*getattr(edit, "pre_ops", ()), getattr(edit, "kind", "hole")]
         if (result["operations"] != expected

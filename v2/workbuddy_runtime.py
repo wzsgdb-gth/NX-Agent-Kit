@@ -83,6 +83,7 @@ class Runtime(serve.BoundMenu):
         self.dimension_state = {}
         self.plane_refs = {}
         self.edit_validators = {}
+        self.legacy_validators = {}
         self.attribute_snapshot = None
         self.selection = None
         self.owner = None
@@ -321,6 +322,8 @@ class Runtime(serve.BoundMenu):
                 workbuddy_exchange.validate_inputs(name, args)
             if name in shapes.NAMES:
                 shapes.validate_inputs(name, args)
+            if name in self.legacy_validators:
+                self.legacy_validators[name](name, args)
             if name in self.edit_names and name not in self.multi:
                 self.edit_validators[name](name, args)
             self.owner = session
@@ -337,7 +340,7 @@ class Runtime(serve.BoundMenu):
         return result
 
 
-def register_model(app, *, constraints=False):
+def register_model(app, *, constraints=False, legacy_model=False):
     import workbuddy_sketch
     import workbuddy_shapes
     import task_journal
@@ -349,6 +352,14 @@ def register_model(app, *, constraints=False):
     workbuddy_shapes.register(shapes, app.root, drafts.file_session)
     if {t.name for t in shapes._tool_manager.list_tools()} != workbuddy_shapes.NAMES:
         raise ValueError("inconsistent shape registrations")
+
+    if legacy_model:
+        import workbuddy_profile663
+        import workbuddy_pulley663
+        for adapter in (workbuddy_profile663, workbuddy_pulley663):
+            adapter.register(shapes, app.root, drafts.file_session)
+            for name in adapter.NAMES:
+                app.legacy_validators[name] = adapter.validate_inputs
 
     @shapes.tool()
     def nx_task_status(task_id: str) -> dict[str, object]:
@@ -510,7 +521,8 @@ def register_edit(app):
     import workbuddy_pattern66
     import workbuddy_cut66
     import workbuddy_surface66
-    additions = (workbuddy_mirror66, workbuddy_hole66, workbuddy_pattern66, workbuddy_cut66, workbuddy_surface66)
+    import workbuddy_shell663
+    additions = (workbuddy_mirror66, workbuddy_hole66, workbuddy_pattern66, workbuddy_cut66, workbuddy_surface66, workbuddy_shell663)
     for module in additions:
         module.register(service, app.root, app)
     import workbuddy_selection as selection
@@ -605,7 +617,9 @@ def register_live(app):
 
 
 def create(root, *, background=False, gui=False, live=False, inspect=False, model=False,
-           edit=False, queries=False, v1_results=False, constraints=False):
+           edit=False, queries=False, v1_results=False, constraints=False, legacy_model=False):
+    if legacy_model and not model:
+        raise ValueError("--legacy-model requires --model")
     if constraints and not model:
         raise ValueError('--constraints requires --model')
     if edit and not (live and inspect and model):
@@ -637,7 +651,7 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
         app.needs_body |= workbuddy_queries.NEEDS_BODY
         app.names |= app.queries
     if model:
-        register_model(app, constraints=constraints)
+        register_model(app, constraints=constraints, legacy_model=legacy_model)
     if edit:
         register_edit(app)
     if edit or queries:
@@ -733,6 +747,7 @@ if __name__ == "__main__":
     parser.add_argument("--gui", action="store_true")
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--model", action="store_true")
+    parser.add_argument("--legacy-model", action="store_true")
     parser.add_argument("--constraints", action="store_true")
     parser.add_argument("--edit", action="store_true")
     parser.add_argument("--queries", action="store_true")
@@ -742,6 +757,6 @@ if __name__ == "__main__":
     args = parser.parse_args()
     server = create(args.root, background=args.background, gui=args.gui, live=args.live,
                     inspect=args.inspect, model=args.model, edit=args.edit, queries=args.queries,
-                    v1_results=args.v1_results, constraints=args.constraints)
+                    v1_results=args.v1_results, constraints=args.constraints, legacy_model=args.legacy_model)
     serve.restrict(server, args.only)
     server.run(transport="stdio")

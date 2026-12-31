@@ -30,7 +30,10 @@ RISKS = {
     "nx_thicken": "one_sheet_full_surface_only",
     "nx_sketch_add_constraint": "explicit_local_draft_axis_rules_only",
     "nx_sketch_add_dimension": "explicit_local_draft_lengths_and_circles_only",
-    "nx_vpulley": "blank_not_finished_pulley",
+    "nx_vpulley": "reviewed_keyed_pulley_no_lightening_holes_or_auto_save",
+    "nx_legacy_shell": "one_box_opening_only",
+    "nx_legacy_extrude": "xy_polygon_create_only",
+    "nx_legacy_revolve": "convex_xy_polygon_in_plane_axis_only",
     "nx_undo": "review_undo_scope",
     "nx_legacy_undo": "review_undo_scope",
 }
@@ -100,7 +103,7 @@ def run(catalog):
         raise ValueError("catalog changed")
     # No live discovery: the registry includes gated and hidden operations.
     runtime = audit.registered(workbuddy_runtime.create(
-        code, live=True, inspect=True, model=True, edit=True, queries=True, constraints=True))
+        code, live=True, inspect=True, model=True, edit=True, queries=True, constraints=True, legacy_model=True))
     api = audit.registered(workbuddy_api.create(code, code / "unused.sqlite"))
 
     def matches(old, actual):

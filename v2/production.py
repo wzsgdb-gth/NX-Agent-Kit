@@ -88,6 +88,65 @@ def profile(kind, p):
     return points + [(points[-1][0], bore), (0.0, bore)], v
 
 
+def keyed_profile(p):
+    """Belt pulley along X, centered on the origin. All coordinates in mm."""
+    fields(p, "pitch_d bore grooves angle hub_d hub_w key_w key_h")
+    n = p["grooves"]
+    if type(n) is not int or not 1 <= n <= 16:
+        raise ValueError("expected 1..16 grooves")
+    radius = positive(p["pitch_d"]) / 2 + 3.5
+    inner = positive(p["bore"]) / 2
+    hub = positive(p["hub_d"]) / 2
+    half_key = positive(p["key_w"]) / 2
+    height = positive(p["key_h"])
+    angle = positive(p["angle"])
+    width = 25.0 + 19 * (n - 1)
+    span = positive(p["hub_w"])
+    if (not 20 <= angle <= 50 or radius > 5000 or span > 5000 or span < width
+            or 0 < span - width < 0.1 or hub >= radius - 12.1
+            or inner <= 1.1 or half_key >= inner or height <= 1.01
+            or math.hypot(half_key, inner - 1 + height) >= hub - 0.1
+            or math.hypot(half_key, inner - 1) >= inner - 0.01):
+        raise ValueError("incompatible groove, hub, bore or key dimensions")
+    slope = math.tan(math.radians(angle / 2))
+    top, foot = 7 + 3.5*slope, 7 - 8.5*slope
+    r = radius - 12
+    points = [(-width/2, radius)]
+    for i in range(n):
+        c = -width/2 + 12.5 + 19*i
+        points.extend([(c-top, radius), (c-foot, r), (c+foot, r), (c+top, radius)])
+    points.append((width/2, radius))
+    volume = math.pi * math.fsum((b-a) * ((u*u + u*v + v*v)/3 - inner*inner)
+                                for (a,u), (b,v) in zip(points, points[1:]))
+    if span > width:
+        points.extend([(width/2, hub), (span/2, hub)])
+        volume += math.pi * (span-width) * (hub*hub-inner*inner)
+    points.extend([(span/2, inner), (-span/2, inner)])
+    if span > width:
+        points.extend([(-span/2, hub), (-width/2, hub)])
+    # Only the portion of the rectangular tool outside the circular bore removes material.
+    arc = half_key * math.sqrt(inner**2 - half_key**2) + inner**2 * math.asin(half_key/inner)
+    removed = (2*half_key*(inner-1+height) - arc) * span
+    cutter = dict(origin=[-span/2-1, -half_key, inner-1], l=span+2, w=2*half_key, h=height)
+    return points, volume-removed, cutter
+
+
+def keyed_turn(ops, nx, part, uf, params):
+    polygon, expected, cutter = keyed_profile(params)
+    prior = set(ops.bodies(part))
+    revolve_polygon(ops, nx, part, uf, polygon, [0., 0., 0.], [1., 0., 0.])
+    turned = ops.bodies(part)
+    key, = turned.keys() - prior
+    ops.create(nx, part, "box", cutter)
+    tmp = ops.bodies(part)
+    tool, = tmp.keys() - turned.keys()
+    ops.combine(nx, part, tmp[key], tmp[tool], "subtract")
+    result = ops.bodies(part)
+    if result.keys() != turned.keys() or not math.isclose(
+            ops.measure(uf, result[key])["volume_mm3"], expected, rel_tol=1e-7, abs_tol=0.001):
+        raise RuntimeError("keyed pulley failed volume or identity check")
+
+
 def steps(job):
     if job["kind"] not in ("batch", "script"):
         return [{"op": job["kind"], "params": job["params"]}]
@@ -195,6 +254,8 @@ def validate(ops, job):
         ):
             raise ValueError("use 1..6 plain text lines without NX markup")
         return []
+    if k == "keyed_pulley":
+        return [keyed_profile(p)[1]]
     volumes = []
     for item in steps(job):
         fields(item, "op params")
@@ -262,6 +323,10 @@ def turn(ops, nx, part, uf, kind, p):
     polygon, _ = profile(kind, p)
     origin = ops.vector(p["origin"])
     axis = ops.axis(p["dir"])
+    revolve_polygon(ops, nx, part, uf, polygon, origin, axis)
+
+
+def revolve_polygon(ops, nx, part, uf, polygon, origin, axis):
     x, y, z = axis
     radial = ops.axis([-y, x, 0.0] if abs(z) < 0.9 else [0.0, -z, y])
     vertices = [
@@ -447,7 +512,9 @@ def apply(ops, nx, session, job, mark=None):
     for index, (item, expected) in enumerate(zip(steps(job), validate(ops, job)), 1):
         try:
             before = set(ops.bodies(part))
-            if item["op"] in ROTARY:
+            if k == "keyed_pulley":
+                keyed_turn(ops, nx, part, uf, item["params"])
+            elif item["op"] in ROTARY:
                 turn(ops, nx, part, uf, item["op"], item["params"])
             else:
                 ops.create(nx, part, item["op"], item["params"])
