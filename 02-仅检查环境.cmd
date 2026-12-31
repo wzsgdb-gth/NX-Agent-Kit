@@ -1,8 +1,3 @@
 @echo off
-setlocal
-pushd "%~dp0" || exit /b 1
-powershell.exe -NoProfile -File ".\install-lite.ps1" -CheckOnly %*
-set "result=%errorlevel%"
-popd
-if "%~1"=="" pause
-exit /b %result%
+chcp 65001 >nul
+"%~dp002-检查V2.cmd" %*

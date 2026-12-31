@@ -1,0 +1,65 @@
+{
+  "protocol": "nxak.batch/1",
+  "items": [
+    {
+      "protocol": "nxak.plan/1",
+      "request_id": "flange-80",
+      "operation": "flange",
+      "target": {
+        "kind": "new_part",
+        "revision": 0
+      },
+      "units": "mm",
+      "params": {
+        "od": 80,
+        "id": 30,
+        "h": 10,
+        "pcd": 60,
+        "hole_d": 8,
+        "count": 4
+      },
+      "scope": "validate",
+      "preview": true
+    },
+    {
+      "protocol": "nxak.plan/1",
+      "request_id": "flange-inch-6",
+      "operation": "flange",
+      "target": {
+        "kind": "new_part",
+        "revision": 0
+      },
+      "units": "in",
+      "params": {
+        "od": 4,
+        "id": 1.5,
+        "h": 0.5,
+        "pcd": 3,
+        "hole_d": 0.25,
+        "count": 6
+      },
+      "scope": "validate",
+      "preview": true
+    },
+    {
+      "protocol": "nxak.plan/1",
+      "request_id": "flange-120",
+      "operation": "flange",
+      "target": {
+        "kind": "new_part",
+        "revision": 0
+      },
+      "units": "mm",
+      "params": {
+        "od": 120,
+        "id": 42,
+        "h": 15,
+        "pcd": 92,
+        "hole_d": 9,
+        "count": 8
+      },
+      "scope": "validate",
+      "preview": true
+    }
+  ]
+}

@@ -2,12 +2,90 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'v2/independent-core', 'v2/core-*']
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  v2-offline:
+    name: V2 offline tests (Windows, Python 3.12)
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: v2
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: v2/requirements.txt
+      - name: Install V2 dependencies
+        run: python -I bootstrap.py install
+      - name: Verify generated MCP profile with a simulated NX folder
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'Mock NX1872'
+          New-Item -ItemType Directory -Path "$root/NXBIN" -Force | Out-Null
+          New-Item -ItemType File -Path "$root/NXBIN/ugraf.exe" | Out-Null
+          python -I bootstrap.py profile --root "$root"
+      - name: Run V2 suite without NX
+        run: python -I bootstrap.py test
+
+      - name: Build and check isolated V2 preview
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'preview/NX-Agent-Kit-V2.zip'
+          python -I package_v2.py build "$zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I package_v2.py verify "$zip"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $target = Join-Path $env:RUNNER_TEMP 'V2 clean checkout'
+          Expand-Archive -LiteralPath $zip -DestinationPath $target
+          $entry = @(Get-ChildItem $target -Recurse -Filter background_batch.py)
+          if ($entry.Count -ne 1) { throw 'Missing or ambiguous V2 entry' }
+          $python = (Resolve-Path '.venv/Scripts/python.exe').Path
+          Set-Location $entry[0].DirectoryName
+          & $python background_batch.py examples/profile-parts.json
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $python -c "import manager; assert len(manager.run('sample').rows) >= 4"
+      - name: Gate the packaged core in a separate environment and check activation
+        shell: pwsh
+        run: |
+          $lab = Join-Path $env:RUNNER_TEMP 'core-gate'
+          $zip = Join-Path $env:RUNNER_TEMP 'preview/NX-Agent-Kit-V2.zip'
+          python -I -m venv "$lab/runtime"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $p = "$lab/runtime/Scripts/python.exe"
+          & $p -I -m pip install -r requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_gate.py $zip --report "$lab/check.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_versions.py --store "$lab/store" install $zip
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $id = (Get-Content "$lab/check.json" -Raw | ConvertFrom-Json).package_sha256
+          & $p -I -B core_versions.py --store "$lab/store" activate $id --report "$lab/check.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & $p -I -B core_versions.py --store "$lab/store" status
+      - name: Attach V2 preview to this CI run
+        if: github.event_name == 'push' && github.ref == 'refs/heads/v2/independent-core'
+        uses: actions/upload-artifact@v4
+        with:
+          name: NX-Agent-Kit-V2-preview
+          path: |
+            ${{ runner.temp }}/preview/NX-Agent-Kit-V2.zip
+            ${{ runner.temp }}/preview/NX-Agent-Kit-V2.zip.sha256
+          if-no-files-found: error
+          retention-days: 14
+
   test-and-docs:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: windows-latest
     steps:
       - name: Checkout repository

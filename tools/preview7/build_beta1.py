@@ -1,0 +1,57 @@
+"""Reproducible Windows Beta with fixed engine and a local WorkBuddy generator."""
+from hashlib import sha256
+from pathlib import Path
+import io
+import sys
+import tempfile
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "v2"))
+import package_v2 as pack
+
+ENGINE = "19d2107f3018b5654bb1b6c7604bacafb54173df20bea736fdad1a4a17bfff2a"
+NAME = "NX-Agent-Kit-v2.0.0-beta.1.zip"
+EXTRA = (
+    "01-安装V2.cmd", "02-检查V2.cmd", "00-使用说明.txt", "README.md", "README.en.md",
+    "tools/preview7/workbuddy_full_modeling.md", "docs/tools.json", "docs/V2-WORKBUDDY.md",
+    *("tools/preview7/" + module + ".py" for module in (
+        "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
+        "workbuddy_full_plugin", "workbuddy_release_plugin", "workbuddy_check_plugin",
+        "workbuddy_project", "workbuddy_full_smoke", "rehearse_workbuddy", "verify_workbuddy",
+        "verify_workbuddy_live", "verify_release_listener", "verify_workbuddy_sketch")),
+)
+
+
+def build(out):
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp).resolve() / "engine.zip"
+        pack.build(archive)
+        engine = archive.read_bytes()
+    if sha256(engine).hexdigest() != ENGINE:
+        raise ValueError("engine differs from the tested rc5")
+    with zipfile.ZipFile(io.BytesIO(engine)) as z:
+        payload = {name: z.read(name) for name in z.namelist()}
+    payload["engine.zip"] = engine
+    for name in EXTRA:
+        if name in payload:
+            raise ValueError("duplicate release file")
+        payload[name] = pack.source_bytes(ROOT / name)
+    out.mkdir(exist_ok=True, parents=True)
+    target = out / NAME
+    with zipfile.ZipFile(target, "x") as z:
+        for name, data in sorted(payload.items()):
+            z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
+    with zipfile.ZipFile(target) as z:
+        if z.namelist() != sorted(payload) or any(z.read(k) != v for k, v in payload.items()):
+            raise ValueError("release verification failed")
+    line = sha256(target.read_bytes()).hexdigest() + "  " + NAME
+    with (out / "SHA256SUMS.txt").open("x", encoding="ascii", newline="\n") as f:
+        print(line, file=f)
+    print(len(payload), "files", line)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        raise SystemExit("usage: build_beta1.py OUTPUT_DIR")
+    build(Path(sys.argv[1]))

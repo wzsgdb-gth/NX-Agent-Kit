@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.sqlite*
+*.local.json
+.ruff_cache/
+
+.venv.retired-*/

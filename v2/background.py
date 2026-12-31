@@ -1,0 +1,335 @@
+"""Optional isolated solid task, launched only from an explicitly configured root."""
+
+import hashlib
+import json
+import os
+import re
+import secrets
+import subprocess
+import sys
+import time
+from pathlib import Path
+from typing import Literal
+
+import background_shapes as shapes
+import nx_process
+
+
+def folder(key):
+    if not re.fullmatch("[a-f0-9]{32}", key):
+        raise ValueError("invalid task id")
+    base = Path.home() / ".nxak-v2" / "jobs"
+    path = base / key
+    if path.resolve() != path.absolute():
+        raise ValueError("redirected job folder")
+    return path
+
+
+def runner(root):
+    if not root:
+        raise ValueError("configure a trusted --root first")
+    root = Path(root).resolve()
+    return nx_process.runner(root)
+
+
+def runner_binding(exe):
+    # The same executable bytes in the other layout are a different target.
+    before = exe.stat()
+    with exe.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = exe.stat()
+    if (not os.path.samestat(before, after) or before.st_size != after.st_size
+            or before.st_mtime_ns != after.st_mtime_ns or runner(exe.parent.parent) != exe):
+        raise ValueError("journal runner changed")
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(exe))) + digest.encode()).hexdigest()
+
+
+def artifact(path, filename):
+    out = path / filename
+    if out.is_symlink() or not out.is_file():
+        raise ValueError("missing or unsafe artifact")
+    before = out.stat()
+    if not before.st_size or before.st_nlink != 1:
+        raise ValueError("missing or unsafe artifact")
+    with out.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    after = out.stat()
+    if (
+        out.is_symlink()
+        or not os.path.samestat(before, after)
+        or before.st_size != after.st_size
+        or before.st_mtime_ns != after.st_mtime_ns
+        or after.st_nlink != 1
+    ):
+        raise ValueError("artifact changed during verification")
+    return digest
+
+
+def status(key, details=False):
+    path = folder(key)
+    source = path / "status.json"
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("unknown task")
+    record = shapes.read_json(source)
+    state = record["state"]
+    if state not in ("queued", "running", "failed", "completed", "interrupted"):
+        raise ValueError("unknown state")
+    if state in ("queued", "running") and time.time() - record["time"] > 660:
+        state = "unknown"
+    result = {"task_id": key, "state": state}
+    if state in ("failed", "interrupted") and record.get("stage") in (
+        "launch",
+        "request",
+        "runner",
+        "receipt",
+    ):
+        result["stage"] = record["stage"]
+    if details and state == "completed":
+        shape = record.get("shape", "box")
+        params = record["dimensions_mm"]
+        request = params if shape == "box" else {"shape": shape, "params": params}
+        job, _, expected = shapes.recipe(request)
+        filename = "model.prt" if job else "block.prt"
+        digest = artifact(path, filename)
+        if "artifact_sha256" in record:
+            if digest != record["artifact_sha256"]:
+                raise ValueError("artifact changed since completion")
+            receipt = shapes.read_json(path / "saved.json")
+            if shapes.digest(receipt["request"]) != shapes.digest(request) or (
+                job and receipt["volume_mm3"] != record["volume_mm3"]
+            ):
+                raise ValueError("saved receipt changed since completion")
+            result.update(artifact_integrity="matched", artifact_sha256=digest)
+        else:
+            result["artifact_integrity"] = "legacy_unverified"
+        if job:
+            shapes.verify_volume(record["volume_mm3"], expected)
+            result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
+        result.update(
+            shape=shape,
+            relative_path="jobs/" + key + "/" + filename,
+            dimensions_mm=params,
+        )
+    return result
+
+
+def write(path, state, **kwargs):
+    tmp = path / "status.tmp"
+    with tmp.open("x", encoding="utf8") as f:
+        json.dump({"state": state, "time": time.time(), **kwargs}, f)
+    tmp.replace(path / "status.json")
+
+
+def worker(root, key, expected_digest=None, expected_runner=None):
+    path = folder(key)
+    with (path / "started").open("x"):
+        pass
+    write(path, "running")
+    stage = "request"
+    try:
+        exe = runner(root)
+        if expected_digest is not None:
+            submitted = shapes.read_json(path / "request.json")
+            shapes.recipe(submitted)
+            if shapes.digest(submitted) != expected_digest:
+                raise ValueError("request changed")
+        job = Path(__file__).resolve().with_name("background_journal.py")
+        env = nx_process.environment(exe.parent.parent, path)
+        env.update(NXAK_BLOCK_JOB=key, NXAK_REQUEST_DIGEST=expected_digest or "")
+        stage = "runner"
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
+        subprocess.run(
+            [str(exe), str(job)],
+            cwd=path,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=600,
+            check=True,
+        )
+        if expected_runner is not None and runner_binding(exe) != expected_runner:
+            raise ValueError("journal runner changed")
+        stage = "receipt"
+        data = shapes.read_json(path / "request.json")
+        if expected_digest is not None and shapes.digest(data) != expected_digest:
+            raise ValueError("request changed")
+        plan, _, volume = shapes.recipe(data)
+        receipt = shapes.read_json(path / "saved.json")
+        if shapes.digest(receipt["request"]) != shapes.digest(data):
+            raise ValueError("receipt mismatch")
+        digest = artifact(path, "model.prt" if plan else "block.prt")
+        if plan:
+            shapes.verify_volume(receipt["volume_mm3"], volume)
+            details = {
+                "shape": data["shape"],
+                "dimensions_mm": data["params"],
+                "volume_mm3": receipt["volume_mm3"],
+            }
+        else:
+            details = {"shape": "box", "dimensions_mm": data}
+    except subprocess.TimeoutExpired:
+        write(path, "interrupted", stage=stage)
+    except (
+        ValueError,
+        TypeError,
+        KeyError,
+        RecursionError,
+        OverflowError,
+        OSError,
+        subprocess.SubprocessError,
+    ):
+        write(path, "failed", stage=stage)
+    else:
+        write(path, "completed", artifact_sha256=digest, **details)
+
+
+def register(server, root, *, expected_runner=None):
+    from pydantic import StrictFloat, StrictInt
+
+    @server.tool()
+    def nx_background_submit(
+        length: StrictFloat | None = None,
+        width: StrictFloat | None = None,
+        height: StrictFloat | None = None,
+        shape: Literal[
+            "box",
+            "sphere",
+            "cylinder",
+            "cone",
+            "shaft",
+            "tube",
+            "vpulley",
+            "flange",
+            "plate",
+            "extrude",
+            "revolve",
+            "arc_extrude",
+        ] = "box",
+        params: dict[str, object] | None = None,
+    ) -> dict[str, object]:
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
+        if shape == "box":
+            if params is not None:
+                raise ValueError("box uses length, width and height")
+            request = {
+                "l": 40 if length is None else length,
+                "w": 30 if width is None else width,
+                "h": 20 if height is None else height,
+            }
+        else:
+            if any(v is not None for v in (length, width, height)):
+                raise ValueError("non-box shapes use params only")
+            request = {"shape": shape, "params": params}
+        shapes.recipe(request)
+        digest = shapes.digest(request)
+        runner_pin = runner_binding(runner(root))
+        if expected_runner is not None and runner_pin != expected_runner:
+            raise ValueError("journal runner changed")
+        if sys.platform != "win32":
+            raise RuntimeError("Windows runner required")
+        key = secrets.token_hex(16)
+        path = folder(key)
+        path.mkdir(parents=True, mode=0o700)
+        with (path / "request.json").open("x", encoding="utf8") as f:
+            json.dump(request, f, allow_nan=False)
+        write(path, "queued")
+        try:
+            subprocess.Popen(
+                [
+                    sys.executable,
+                    "-E",
+                    "-B",
+                    str(Path(__file__).resolve()),
+                    str(Path(root).resolve()),
+                    runner_pin,
+                    key,
+                    digest,
+                ],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError:
+            write(path, "failed", stage="launch")
+            raise
+        return {"task_id": key, "state": "queued"}
+
+    @server.tool()
+    def nx_background_status(task_id: str) -> dict[str, object]:
+        """Read isolated model job status. Never retry an uncertain job automatically."""
+        return status(task_id)
+
+    @server.tool()
+    def nx_background_result(task_id: str) -> dict[str, object]:
+        """Return relative PRT path after file checks. Legacy artifacts lack a completion digest."""
+        return status(task_id, True)
+
+    @server.tool()
+    def nx_background_inspect(
+        task_id: str,
+        diameter_mm: StrictFloat | None = None,
+        expected_count: StrictInt | None = None,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen a verified job copy in a separate licensed NX process. Return counts,
+        bounds, volume and a change fingerprint. Supply both diameter_mm and expected_count
+        to resolve straight Z through-hole rims. IDs apply only to this report, never to edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        return inspect_job(root, task_id, diameter_mm, expected_count, side)
+
+    @server.tool()
+    def nx_background_compare_holes(
+        before_id: str,
+        after_id: str,
+        diameter_mm: StrictFloat,
+        expected_count: StrictInt,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Reopen two verified job copies serially and compare Z through-hole positions.
+        Both must use the same coordinate frame and have the requested count and diameter.
+        Removed and added coordinates do not establish feature identity.
+        """
+        from p9.inspect_job import compare_holes
+
+        return compare_holes(root, before_id, after_id, diameter_mm, expected_count, side)
+
+    @server.tool()
+    def nx_background_select(
+        task_id: str, expected_fingerprint: str, intent: dict[str, object]
+    ) -> dict[str, object]:
+        """Reopen a verified job copy, check the inspection fingerprint and resolve
+        a read-only selection. Intent must be {"kind":"end_plane","side":"top"}
+        or {"kind":"hole_rims","side":"bottom","diameter_mm":8,"expected_count":4}.
+        Either side is allowed. No NX tags or edits.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, intent=intent, expected_fingerprint=expected_fingerprint)
+
+    @server.tool()
+    def nx_background_preview_chamfer(
+        task_id: str, expected_fingerprint: str, diameter_mm: StrictFloat,
+        expected_count: StrictInt, setback_mm: StrictFloat,
+        side: Literal["top", "bottom"] = "top",
+    ) -> dict[str, object]:
+        """Preview symmetric 45 degree chamfers on all matching Z through-hole rims.
+        Uses a verified job copy in a separate licensed NX process. Checks measured geometry
+        and removal volume, then undoes. No save, no edits to the open part.
+        """
+        from p9.inspect_job import inspect_job
+
+        if not re.fullmatch("[a-f0-9]{64}", expected_fingerprint):
+            raise ValueError("Expected the fingerprint from nx_background_inspect")
+        return inspect_job(root, task_id, diameter_mm, expected_count, side,
+                           expected_fingerprint=expected_fingerprint, setback_mm=setback_mm)
+
+
+if __name__ == "__main__":
+    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2])

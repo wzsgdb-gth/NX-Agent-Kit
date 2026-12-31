@@ -1,0 +1,5 @@
+[
+  {"length":48,"width":32,"height":16},
+  {"shape":"shaft","params":{"segments":[{"d":20,"l":10},{"d":12,"l":20}]}},
+  {"shape":"flange","params":{"od":80,"id":30,"h":10,"pcd":60,"hole_d":8,"count":4}}
+]
