@@ -9,10 +9,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workbuddy_plugin767 as previous
 from workbuddy_plugin767 import NAME, MANIFEST, EXE, direct, wb, require, _check_pinned
 
-VERSION = "0.7.69"
-ENGINE = "b2bf5c95cfdee4abebbacdf9b113b418dd4c2d9e16542c42f9066395bd41555f"
+VERSION = "0.7.70"
+ENGINE = "7f1e7e038058c2d2fb59996f671fe5d48d3e844c8d4640fe8ce8204b8d534b98"
 SHAPES = ("box sphere cylinder cone shaft tube vpulley keyed_pulley flange plate "
-          "array_plate extrude revolve arc_extrude compound").split()
+          "array_plate extrude revolve arc_extrude compound parametric").split()
 LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
         "nxak_model_submit", "nxak_model_status", "nxak_model_result", "nxak_model_inspect"}
 
@@ -53,6 +53,7 @@ def render(package, root):
 - 只读检查用 nxak_live_connect(epoch)。若 prepared，提示用户在选中窗口用 Alt+F8 运行 journal 并核对授权，限五分钟一次。本人确认后用相同 epoch 再核验。检查结束先用 nxak_live_release 释放，再切换。只读授权不用于写操作。
 - 用户明确要求独立新件且 model_ready 为真，核对所选版本后用 nxak_model_submit 提交一次，传 epoch、shape 和参数。后台不需要先加载前台桥。为每次明确的建模请求指定稳定的 request_id，重连后查原任务。跟踪 nxak_model_status、nxak_model_result，必要时用 nxak_model_inspect 按原版本重开副本。服务重启后用 nxak_model_status 按 request_id 或 task_id 查询，结果不明禁止重提。
 - keyed_pulley 支持键槽轮及可选 X 向减重孔。array_plate 使用 l、w、h、rows、cols、pitch_x、pitch_y、hole_d、chamfer，可选 corner_r。确认尺寸，勿推测设计值。
+- parametric 支持独立新件的参数变型。先读 v2/PARAMETRIC.md。仅改模板变量，核对约束和理论体积。每个新尺寸单独确认，不覆盖原件。
 - compound 用于新建组合实体。先校验 steps 和独立计算的 expected_mm3，操作见引擎目录 v2/COMPOUND.md。禁止不确定时重提。
 - 前台写入仍使用绑定版本的 nxak2-runtime 和 V2 Journal。切换只读目标不会迁移待审操作。
 """).encode()

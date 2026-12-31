@@ -251,8 +251,13 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
-    if k == "compound":
+    if k in ("compound", "parametric"):
         digest(data)
+        if k == "parametric":
+            # Keep space for the raw template in saved.json and status.json.
+            # Persist and hash the source request, expand only at recipe time.
+            digest({"request": data, "receipt_margin": " " * 512})
+            p = _load("parametric70").expand(p)
         return _load("compound69").compile_plan(ops, profile_recipe, p)
     if k == "keyed_pulley":
         # Already centered along X. Placement keys would defeat the fixed recipe.

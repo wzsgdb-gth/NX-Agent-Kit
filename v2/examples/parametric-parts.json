@@ -1,0 +1,88 @@
+[
+  {
+    "shape": "parametric",
+    "params": {
+      "variables": {"length": 100, "base": 10, "wall": 8, "rise": 36, "bore": 12, "bolt": 8},
+      "derived": {
+        "web": ["sub","$length",20],
+        "right": ["sub","$length",35],
+        "bore_z": ["add","$base",["div","$rise",2]],
+        "blank": ["add",["mul","$length",60,"$base"],["mul","$web","$wall","$rise"],["mul",2,6,11,20]],
+        "cuts": ["add",["mul",2,"$bore","$bore","$wall"],["mul",4,"$bolt","$bolt","$base"]]
+      },
+      "constraints": [
+        ["le",90,"$length"],["le",4,"$base"],["le",4,"$wall"],["le","$wall",16],
+        ["le",24,"$rise"],["le",2,"$bore"],["le","$bore",14],["le",2,"$bolt"],["le","$bolt",14]
+      ],
+      "steps": [
+        {"op":"box","l":"$length","w":60,"h":"$base"},
+        {"op":"box","l":"$web","w":"$wall","h":"$rise","origin":[10,26,"$base"],"mode":"unite"},
+        {"op":"box","l":6,"w":11,"h":20,"origin":[21,15,"$base"],"mode":"unite"},
+        {"op":"box","l":6,"w":11,"h":20,"origin":[["sub","$length",27],15,"$base"],"mode":"unite"},
+        {"op":"cylinder","d":"$bore","h":"$wall","origin":[35,26,"$bore_z"],"dir":[0,1,0],"mode":"subtract"},
+        {"op":"cylinder","d":"$bore","h":"$wall","origin":["$right",26,"$bore_z"],"dir":[0,1,0],"mode":"subtract"},
+        {"op":"grid","x":10,"y":10,"rows":2,"cols":2,"pitch_x":"$web","pitch_y":40,"d":"$bolt","top":"$base","depth":"$base","through":true}
+      ],
+      "expected_mm3": ["sub","$blank",["mul",0.25,"$pi","$cuts"]]
+    }
+  },
+  {
+    "shape": "parametric",
+    "params": {
+      "variables": {"od":100, "plate":12, "hub":48, "rise":16, "bore":20, "recess":32, "depth":6, "pcd":74, "bolt":8},
+      "derived": {
+        "height":["add","$plate","$rise"],
+        "web":["sub","$height","$depth"],
+        "ring":["sub",["mul","$od","$od"],["mul",6,"$bolt","$bolt"]],
+        "outer":["add",["mul","$ring","$plate"],["mul","$hub","$hub","$rise"]],
+        "inner":["add",["mul","$bore","$bore","$web"],["mul","$recess","$recess","$depth"]]
+      },
+      "constraints": [
+        ["le",2,"$plate"],["le",1,"$depth"],["lt","$depth","$rise"],["le",2,"$bore"],
+        ["lt","$bore","$recess"],["lt","$recess","$hub"],["le",2,"$bolt"],
+        ["lt",["add","$hub","$bolt"],"$pcd"],["lt",["add","$pcd","$bolt"],"$od"],["lt",["mul",2,"$bolt"],"$pcd"]
+      ],
+      "steps": [
+        {"op":"cylinder","d":"$od","h":"$plate"},
+        {"op":"cylinder","d":"$hub","h":"$rise","origin":[0,0,"$plate"],"mode":"unite"},
+        {"op":"hole","x":0,"y":0,"top":"$height","depth":"$depth","d":"$recess","through":false},
+        {"op":"hole","x":0,"y":0,"top":"$web","depth":"$web","d":"$bore","through":true},
+        {"op":"circle","x":0,"y":0,"radius":["div","$pcd",2],"count":6,"top":"$plate","depth":"$plate","d":"$bolt","through":true}
+      ],
+      "expected_mm3": ["mul",0.25,"$pi",["sub","$outer","$inner"]]
+    }
+  },
+  {
+    "shape": "parametric",
+    "params": {
+      "variables": {"groove":4, "root":12, "tip":20, "bore":8, "bolt":5},
+      "derived": {
+        "end":["add",68,"$tip"],
+        "inner":["div","$bore",2],
+        "grooved":["mul",2,"$groove"],
+        "stem":["add",["mul",225,["sub",60,"$grooved"]],["mul","$root","$root","$grooved"]],
+        "outside":["add",5000,"$stem",["mul",100,"$tip"]],
+        "inside":["add",["mul","$inner","$inner","$end"],["mul",8,"$bolt","$bolt"]]
+      },
+      "constraints": [
+        ["le",1,"$groove"],["le","$groove",16],["le",2,"$tip"],["le",2,"$bolt"],["le","$bolt",8],
+        ["le",2,"$bore"],["lt","$inner",10],["lt","$inner","$root"],["lt","$root",15]
+      ],
+      "steps": [
+        {"op":"cylinder","d":50,"h":8,"dir":[1,0,0]},
+        {"op":"cylinder","d":30,"h":12,"origin":[8,0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":["mul",2,"$root"],"h":"$groove","origin":[20,0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":30,"h":["sub",20,"$groove"],"origin":[["add",20,"$groove"],0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":["mul",2,"$root"],"h":"$groove","origin":[40,0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":30,"h":["sub",28,"$groove"],"origin":[["add",40,"$groove"],0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":20,"h":"$tip","origin":[68,0,0],"dir":[1,0,0],"mode":"unite"},
+        {"op":"cylinder","d":"$bore","h":"$end","dir":[1,0,0],"mode":"subtract"},
+        {"op":"cylinder","d":"$bolt","h":8,"origin":[0,20,0],"dir":[1,0,0],"mode":"subtract"},
+        {"op":"cylinder","d":"$bolt","h":8,"origin":[0,-20,0],"dir":[1,0,0],"mode":"subtract"},
+        {"op":"cylinder","d":"$bolt","h":8,"origin":[0,0,20],"dir":[1,0,0],"mode":"subtract"},
+        {"op":"cylinder","d":"$bolt","h":8,"origin":[0,0,-20],"dir":[1,0,0],"mode":"subtract"}
+      ],
+      "expected_mm3": ["mul","$pi",["sub","$outside","$inside"]]
+    }
+  }
+]

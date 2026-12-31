@@ -5,10 +5,10 @@ import sys
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_workbuddy_plugin767 as fixtures
-import workbuddy_plugin769 as plugin
+import workbuddy_plugin770 as plugin
 
 
-class Plugin769(unittest.TestCase):
+class Plugin770(unittest.TestCase):
     def setUp(self):
         fixtures.Plugin767.setUp(self)
         (self.package / "v2/live_agent68.py").touch()
@@ -16,7 +16,7 @@ class Plugin769(unittest.TestCase):
     def test_fixed_identity_and_four_menus(self):
         files = plugin.render(self.package, self.root)
         manifest = json.loads(files[plugin.MANIFEST])
-        self.assertEqual(manifest["version"], "0.7.69")
+        self.assertEqual(manifest["version"], "0.7.70")
         self.assertEqual(manifest["name"], plugin.NAME)
         connectors = manifest["extensions"]["ai.workbuddy"]["connectors"]
         servers = json.loads(files["mcp.json"])["mcpServers"]
@@ -36,10 +36,10 @@ class Plugin769(unittest.TestCase):
     def test_diagnostic_requires_live_in_current_session(self):
         from test_workbuddy_load_diagnosis import line, START, diagnose
         rows = [line("api", 7), line("runtime", 45), line("background", 7)]
-        self.assertEqual(diagnose(rows, START, version="0.7.69")["missing"], ["nxak2-live"])
+        self.assertEqual(diagnose(rows, START, version="0.7.70")["missing"], ["nxak2-live"])
         rows.append(line("live", 7))
         self.assertTrue(diagnose(rows, START, version="0.7.68")["menu_matches"])
-        self.assertTrue(diagnose(rows, START, version="0.7.69")["menu_matches"])
+        self.assertTrue(diagnose(rows, START, version="0.7.70")["menu_matches"])
         self.assertFalse(diagnose(rows, START, version="0.7.67")["menu_matches"])
 
     def test_missing_live_entry(self):

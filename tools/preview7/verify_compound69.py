@@ -22,7 +22,15 @@ CASES = {
 }
 
 
-async def run(package, root, home, only):
+PARAMETRIC = {
+    "ribbed": ([0, 0, 0, 100, 60, 46], 81859.82333323482),
+    "hub": ([-50, -50, 0, 50, 50, 28], 107844.59261243042),
+    "grooved": ([0, -25, -25, 88, 25, 25], 57315.21637209219),
+    "hub112": ([-56, -56, 0, 56, 56, 28], 131821.22774462771),
+}
+
+
+async def run(package, root, home, only, parametric=False):
     code = package / "v2"
     sys.path.insert(0, str(code))
     import nx_process
@@ -30,10 +38,19 @@ async def run(package, root, home, only):
     home.mkdir(parents=True, exist_ok=False)
     env = {k: v for k, v in os.environ.items() if k.upper() in nx_process.INHERIT}
     env.update(TEMP=str(home), TMP=str(home))
-    fixtures = json.loads((code / "examples/compound-parts.json").read_bytes())
-    cases = dict(zip(CASES, fixtures, strict=True))
-    for item in fixtures:
-        background_shapes.recipe(item)
+    shape = "parametric" if parametric else "compound"
+    fixtures = json.loads((code / "examples" / (shape + "-parts.json")).read_bytes())
+    if parametric:
+        import family70
+        fixtures.extend(json.loads(family70.family(fixtures[1], [{"od": 112}])))
+    bounds = {k: v[0] for k, v in PARAMETRIC.items()} if parametric else CASES
+    cases = dict(zip(bounds, fixtures, strict=True))
+    targets = {}
+    for key in only or cases:
+        item = cases[key]
+        targets[key] = background_shapes.recipe(item)[2]
+        if parametric and not math.isclose(targets[key], PARAMETRIC[key][1], abs_tol=.001):
+            raise ValueError("fixture volume mismatch " + key)
     params = StdioServerParameters(command=sys.executable, env=env, cwd=str(home),
         args=["-I", "-B", str(code / "serve.py"), "background", "--root", str(root),
               "--jobs-home", str(home)])
@@ -47,9 +64,9 @@ async def run(package, root, home, only):
             return reply.structuredContent or json.loads(reply.content[0].text)
 
         submit, = [t for t in (await client.list_tools()).tools if t.name == "nx_background_submit"]
-        if "compound" not in submit.inputSchema["properties"]["shape"]["enum"]:
-            raise RuntimeError("missing compound capability")
-        for key in only or CASES:
+        if shape not in submit.inputSchema["properties"]["shape"]["enum"]:
+            raise RuntimeError("missing requested capability")
+        for key in only or cases:
             item = cases[key]
             job = (await call("submit", **item))["task_id"]
             print(key, job, flush=True)
@@ -67,14 +84,14 @@ async def run(package, root, home, only):
             path = folder / "model.prt"
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if (result["artifact_integrity"] != "matched" or digest != result["artifact_sha256"]
-                    or result["dimensions_mm"] != item["params"] or result["shape"] != "compound"):
+                    or result["dimensions_mm"] != item["params"] or result["shape"] != shape):
                 raise RuntimeError("wrong artifact")
             audit = await call("inspect", task_id=job)
-            target = item["params"]["expected_mm3"]
+            target = targets[key]
             if (audit["scope"] != "reopened_copy" or audit["units"] != "mm"
                     or not all(math.isclose(v, target, rel_tol=1e-6, abs_tol=.001)
                                for v in [result["volume_mm3"], audit["volume_mm3"]])
-                    or not all(abs(a-b) <= .002 for a,b in zip(audit["bounds_mm"], CASES[key], strict=True))
+                    or not all(abs(a-b) <= .002 for a,b in zip(audit["bounds_mm"], bounds[key], strict=True))
                     or hashlib.sha256(path.read_bytes()).hexdigest() != digest):
                 raise RuntimeError(audit)
             evidence = dict(audit, case=key, sha256=digest, expected_mm3=target)
@@ -87,9 +104,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser()
     for name in ("package", "root", "home"):
         cli.add_argument("--" + name, type=Path, required=True)
-    cli.add_argument("--only", choices=CASES, action="append")
+    cli.add_argument("--parametric", action="store_true")
+    cli.add_argument("--only", action="append")
     options = cli.parse_args()
+    if options.only and set(options.only).difference(PARAMETRIC if options.parametric else CASES):
+        cli.error("case does not belong to selected suite")
     if options.only and len(set(options.only)) != len(options.only):
         cli.error("duplicate case")
     asyncio.run(run(options.package.resolve(strict=True), options.root.resolve(strict=True),
-                    options.home.resolve(), options.only))
+                    options.home.resolve(), options.only, options.parametric))

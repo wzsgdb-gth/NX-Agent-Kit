@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+本分支正在开发 **07.70 参数化组合件**。见[改尺寸与生成系列零件](v2/PARAMETRIC.md)。下方公开下载仍为 Beta 3，不含开发版功能。
+
 **V2 Beta 3 · 0.7.69**　[标准库核心](v2/CORE_BUNDLE.md)可以独立运行。[MCP 与 Skill 宿主](v2/PLUGINS.md)可单独安装或撤下。见[独立性核查](docs/CORE-INDEPENDENCE-0769.md)。
 
 > 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。

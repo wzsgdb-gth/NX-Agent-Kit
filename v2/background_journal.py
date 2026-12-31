@@ -48,7 +48,7 @@ def build(nx, session, key):
         try:
             receipt["volume_mm3"] = shapes.execute(nx, session, data)
         except Exception as exc:
-            if data.get("shape") == "compound":
+            if job["op"] == "compound":
                 step = getattr(exc, "step_index", None)
                 failure = {"step": step if type(step) is int and 1 <= step <= 64 else None,
                            "error": type(exc.__cause__ or exc).__name__}

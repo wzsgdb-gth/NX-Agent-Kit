@@ -10,13 +10,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "b2bf5c95cfdee4abebbacdf9b113b418dd4c2d9e16542c42f9066395bd41555f"
-NAME = "NX-Agent-Kit-v2.0.0-beta.3.zip"
+ENGINE = "7f1e7e038058c2d2fb59996f671fe5d48d3e844c8d4640fe8ce8204b8d534b98"
+NAME = "NX-Agent-Kit-0.7.70-dev.zip"
 EXTRA = (
     "01-安装V2.cmd", "02-检查V2.cmd", "00-使用说明.txt", "README.md", "README.en.md",
     "tools/preview7/workbuddy_full_modeling.md", "docs/tools.json", "docs/V2-WORKBUDDY.md", "docs/LICENSE-AUDIT.md", "docs/V2-BETA3.md", "docs/CORE-INDEPENDENCE-0769.md",
     *("tools/preview7/" + module + ".py" for module in (
-        "workbuddy_plugin769", "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
+        "workbuddy_plugin770", "workbuddy_plugin767", "workbuddy_python_plugin", "workbuddy_native_plugin",
         "workbuddy_full_plugin", "workbuddy_release_plugin", "workbuddy_check_plugin",
         "workbuddy_project", "workbuddy_full_smoke", "rehearse_workbuddy", "verify_workbuddy",
         "verify_workbuddy_live", "verify_release_listener", "verify_workbuddy_sketch")),

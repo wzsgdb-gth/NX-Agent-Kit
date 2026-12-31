@@ -18,6 +18,7 @@ SAMPLE = Path(__file__).resolve().parent / "examples" / "profile-parts.json"
 SHAPES = {
     "plate": "孔板",
     "compound": "组合建模",
+    "parametric": "参数化组合件",
     "array_plate": "倒角阵列孔板",
     "extrude": "轮廓拉伸",
     "revolve": "旋转体",
@@ -65,12 +66,13 @@ def run(action, selected="", item=""):
         )
 
     root = None
-    if selected and action != "sample":
+    if selected and action not in ("sample", "parametric"):
         root = Path(selected).resolve(strict=True)
         if not adapt.installed(root):
             raise Hint("请选择含 NXBIN 或 UGII 的 NX 安装根目录。")
-    if action in ("sample", "preview"):
-        source = SAMPLE if action == "sample" else Path(item)
+    if action in ("sample", "preview", "parametric"):
+        source = (SAMPLE.with_name("parametric-parts.json") if action == "parametric"
+                  else SAMPLE if action == "sample" else Path(item))
         plan = background_batch.preview(source, root)
         rows = []
         for i, entry in enumerate(plan["items"], 1):
@@ -81,12 +83,12 @@ def run(action, selected="", item=""):
             rows.append(
                 (
                     f"{i:02d}   {SHAPES.get(request['shape'], request['shape'])}    ·    {entry['expected_mm3']:,.3f} mm³",
-                    json.dumps(params, ensure_ascii=False),
+                    json.dumps(params["variables"] if request["shape"] == "parametric" else params, ensure_ascii=False),
                 )
             )
         rows.append(("计划指纹", plan["fingerprint"]))
         scope = "已绑定所选安装" if root else "未绑定安装"
-        if action == "sample":
+        if action in ("sample", "parametric"):
             scope = "随附样例，未绑定安装"
         return Result(
             f"{len(plan['items'])} 个零件  ·  理论体积",
@@ -221,6 +223,7 @@ def worker(messages, action, selected, item):
         result = Result("操作未完成", str(exc), [], "未通过")
     except Exception:  # noqa: BLE001 - keep private paths and malformed inputs out of the UI
         hint = {
+            "parametric": "请检查 examples 下的 parametric-parts.json 是否完整。",
             "sample": "无法读取随附四件套。请检查 examples 下的 profile-parts.json 是否完整。",
             "preview": "请检查 JSON 结构、参数和文件大小。仅支持 1 至 12 项，最大 32 KiB。",
             "heartbeat": "请检查插件、会话标识和授权。重新发现后再手动选择。",
@@ -364,6 +367,7 @@ class Manager:
         )
         group("03    离线预览")
         self.sample = navbutton("一键预览四件套", lambda: self.start("sample"), True)
+        navbutton("参数化零件预览", lambda: self.start("parametric"))
         navbutton("预览批处理计划…", self.preview)
         pane = tk.Frame(body, bg="white", padx=20, pady=16)
         pane.grid(row=0, column=1, sticky="nsew")
