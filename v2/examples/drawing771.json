@@ -1,0 +1,118 @@
+{
+  "drawing": {
+    "title": "Piloted mount - six bolts",
+    "units": "mm",
+    "views": [
+      "Plan",
+      "Section"
+    ],
+    "dimensions": {
+      "baseR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 48
+      },
+      "bossR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 24
+      },
+      "boltR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 4
+      },
+      "spacing": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 36
+      },
+      "boreR": {
+        "view": "Plan",
+        "source": "marked",
+        "mm": 12
+      },
+      "foot": {
+        "view": "Section",
+        "source": "marked",
+        "mm": 10
+      },
+      "h": {
+        "view": "Section",
+        "source": "marked",
+        "mm": 24
+      }
+    },
+    "assumptions": [],
+    "unresolved": []
+  },
+  "target": {
+    "size_mm": [
+      96,
+      96,
+      24
+    ],
+    "volume_mm3": 83842.8247390044
+  },
+  "steps": [
+    {
+      "stage": "Plate",
+      "mode": "add",
+      "start": 0,
+      "end": "$foot",
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$baseR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Pilot",
+      "mode": "add",
+      "start": "$foot",
+      "end": "$h",
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$bossR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Through bore",
+      "mode": "cut",
+      "start": -1,
+      "end": 25,
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$boreR",
+      "center": [
+        0,
+        0
+      ]
+    },
+    {
+      "stage": "Bolt circle",
+      "mode": "cut",
+      "start": -1,
+      "end": 11,
+      "axis": "Z",
+      "shape": "cyl",
+      "radius": "$boltR",
+      "center": [
+        "$spacing",
+        0
+      ],
+      "repeat": {
+        "count": 6,
+        "center": [
+          0,
+          0
+        ]
+      }
+    }
+  ]
+}

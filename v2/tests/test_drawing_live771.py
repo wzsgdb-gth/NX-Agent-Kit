@@ -1,0 +1,141 @@
+import ast
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace as NS
+import unittest
+from unittest.mock import Mock, patch
+
+import drawing_live771 as bridge
+
+
+class DrawingLive(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.status = Path(self.tmp.name).resolve() / "state.json"
+        self.replace(bridge, "STATUS", self.status)
+        self.replace(bridge.time, "sleep", Mock())
+        self.summary = dict(title="Example", stages=["Base", "Drill"], operations=3,
+                            digest="d"*64, assumptions=["Approximate"], size_mm=[40,20,5])
+        self.engine = Mock()
+        self.engine.compile_plan.return_value = ([], self.summary)
+        self.replace(bridge, "load_engine", Mock(return_value=self.engine))
+        self.replace(bridge, "identity", Mock(return_value="screened"))
+        self.wait = self.replace(bridge, "wait_for_request",
+                                 Mock(return_value=("{}", self.summary)))
+        self.ask = Mock(return_value=1)
+        self.session = Mock()
+        self.nx = NS(Part=NS(Units=NS(Millimeters=1)), BasePart=NS(Units=NS(Millimeters=1)),
+                     Session=NS(MarkVisibility=NS(Visible=1)),
+                     View=NS(Canned=NS(Isometric=1), ScaleAdjustment=NS(Fit=1)))
+        self.part = Mock(Tag=100, PartUnits=1, Bodies=[], Features=[])
+        self.session.Parts.Work = self.session.Parts.Display = self.part
+        self.session.Parts.NewDisplay.side_effect = self.new
+        self.engine.execute.side_effect = self.create
+
+    def replace(self, obj, key, value):
+        p = patch.object(obj, key, value)
+        self.addCleanup(p.stop)
+        return p.start()
+
+    def new(self, target, units):
+        self.part.FullPath = target
+        return self.part
+
+    def create(self, nx, session, document, progress):
+        self.part.Bodies = [NS(IsSolidBody=True)]
+        self.part.Features = [NS(Tag=1), NS(Tag=2)]
+        for name in self.summary["stages"]:
+            progress(name)
+        return dict(digest=self.summary["digest"], operations=3,
+                    bounds_mm=[0,0,0,40,20,5], volume_mm3=3800.)
+
+    def run_plan(self):
+        return bridge.execute(self.nx, self.session, self.ask)
+
+    def test_syntax(self):
+        ast.parse(Path(bridge.__file__).read_bytes(), feature_version=(3, 7))
+
+    def test_denied(self):
+        self.ask.return_value = 2
+        self.assertEqual(self.run_plan()["state"], "cancelled")
+        self.session.Parts.NewDisplay.assert_not_called()
+        self.engine.execute.assert_not_called()
+
+    def test_no_request(self):
+        self.wait.return_value = None
+        self.assertEqual(self.run_plan()["state"], "expired")
+        self.ask.assert_not_called()
+        self.session.Parts.NewDisplay.assert_not_called()
+
+    def test_stale_approval(self):
+        self.replace(bridge.time, "monotonic", Mock(side_effect=[0, 301]))
+        self.assertEqual(self.run_plan()["state"], "expired")
+        self.session.Parts.NewDisplay.assert_not_called()
+
+    def test_identity_changed(self):
+        bridge.identity.side_effect = ["v1", "v1", "v2"]
+        self.assertEqual(self.run_plan()["state"], "plan_changed")
+        self.session.Parts.NewDisplay.assert_not_called()
+
+    def test_changed_document(self):
+        self.engine.compile_plan.return_value = ([], dict(self.summary, digest="0"*64))
+        self.assertEqual(self.run_plan()["state"], "plan_changed")
+        self.session.Parts.NewDisplay.assert_not_called()
+
+    def test_displayed_stages(self):
+        result = self.run_plan()
+        self.assertEqual(result["state"], "completed")
+        self.assertEqual(result["digest"], self.summary["digest"])
+        self.assertEqual(result["stages"], 2)
+        self.assertEqual(result["solid_count"], 1)
+        self.assertEqual(result["feature_count"], 2)
+        self.assertEqual(result["volume_mm3"], 3800.)
+        self.assertEqual(self.part.ModelingViews.WorkView.UpdateDisplay.call_count, 3)
+        self.session.Parts.NewDisplay.assert_called_once()
+        self.part.Save.assert_not_called()
+        self.session.UndoToMark.assert_not_called()
+        self.assertEqual(json.loads(self.status.read_bytes())["task_id"], result["task_id"])
+
+    def test_bad_measurement(self):
+        self.engine.execute.side_effect = RuntimeError("step 2 (Drill): cut failed")
+        with self.assertRaises(RuntimeError):
+            self.run_plan()
+        receipt = json.loads(self.status.read_bytes())
+        self.assertEqual(receipt["state"], "rolled_back")
+        self.assertEqual(receipt["step_index"], 2)
+        self.session.UndoToMark.assert_called_once()
+
+    def test_no_undo_in_another_part(self):
+        def changed(*args):
+            self.session.Parts.Work = NS(Tag=202)
+            raise RuntimeError()
+        self.engine.execute.side_effect = changed
+        with self.assertRaises(RuntimeError):
+            self.run_plan()
+        self.assertEqual(json.loads(self.status.read_bytes())["state"], "rollback_uncertain")
+        self.session.UndoToMark.assert_not_called()
+
+
+class DrawingListener(unittest.TestCase):
+    def test_only_one_valid_request(self):
+        channel = Mock()
+        engine = Mock()
+        engine.parse.side_effect = [ValueError("bad"), {"sample": 1}]
+        engine.compile_plan.return_value = ([], {"digest": "a"*64})
+        def host(path, send, **kw):
+            self.assertEqual(send("other")["state"], "rejected")
+            self.assertEqual(send(bridge.REQUEST + "X"*26001)["state"], "rejected")
+            self.assertEqual(send(bridge.REQUEST + "{")["reason"], "invalid_plan")
+            ack = send(bridge.REQUEST + "{}")
+            self.assertEqual(ack["task_id"], "test")
+            self.assertEqual(ack["state"], "awaiting_nx_confirmation")
+            self.assertTrue(kw["stop"].is_set())
+            self.assertEqual(send(bridge.REQUEST + "{}")["state"], "rejected")
+        channel.host.side_effect = host
+        with patch.object(bridge,"sibling",return_value=channel), \
+                patch.object(bridge,"identity",return_value="v"):
+            result = bridge.wait_for_request(engine, "v", "test")
+        self.assertEqual(result, ("{}", {"digest":"a"*64}))
+        engine.compile_plan.assert_called_once()
