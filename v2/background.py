@@ -15,10 +15,28 @@ import background_shapes as shapes
 import nx_process
 
 
+_home = None
+
+
+def select_home(path):
+    """Local launch option only. Keep NX's real Windows profile intact."""
+    global _home
+    from resident import candidates
+    candidates._local(path)
+    if (not path.is_absolute() or path.resolve(strict=True) != path or path == path.parent
+            or not str(path).isascii() or _home is not None):
+        raise ValueError("expected a fixed local ASCII job home")
+    _home = path
+
+
+def job_home():
+    return _home if _home is not None else Path.home()
+
+
 def folder(key):
     if not re.fullmatch("[a-f0-9]{32}", key):
         raise ValueError("invalid task id")
-    base = Path.home() / ".nxak-v2" / "jobs"
+    base = job_home() / ".nxak-v2" / "jobs"
     path = base / key
     if path.resolve() != path.absolute():
         raise ValueError("redirected job folder")
@@ -135,6 +153,8 @@ def worker(root, key, expected_digest=None, expected_runner=None):
                 raise ValueError("request changed")
         job = Path(__file__).resolve().with_name("background_journal.py")
         env = nx_process.environment(exe.parent.parent, path)
+        if _home is not None:
+            env["NXAK_JOB_HOME"] = str(_home)
         env.update(NXAK_BLOCK_JOB=key, NXAK_REQUEST_DIGEST=expected_digest or "")
         stage = "runner"
         if expected_runner is not None and runner_binding(exe) != expected_runner:
@@ -204,13 +224,14 @@ def register(server, root, *, expected_runner=None):
             "keyed_pulley",
             "flange",
             "plate",
+            "array_plate",
             "extrude",
             "revolve",
             "arc_extrude",
         ] = "box",
         params: dict[str, object] | None = None,
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
+        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -247,6 +268,7 @@ def register(server, root, *, expected_runner=None):
                     runner_pin,
                     key,
                     digest,
+                    *([str(_home)] if _home is not None else []),
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -333,4 +355,6 @@ def register(server, root, *, expected_runner=None):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 6:
+        select_home(Path(sys.argv[5]))
     worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2])

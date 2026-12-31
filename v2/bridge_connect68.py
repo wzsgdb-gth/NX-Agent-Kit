@@ -45,7 +45,8 @@ def _args(route, roots, base, digest):
     return args
 
 
-def run(roots, *, pid=None, fingerprint=None, store=None, started=None, binding=None, sha256=None):
+def run(roots, *, pid=None, fingerprint=None, store=None, started=None, binding=None, sha256=None,
+        on_verified=None):
     """One attempt. Supplying both pins makes this strictly verify-only."""
     if (binding is None) != (sha256 is None):
         raise agent_local.Stop("supply_both_binding_and_digest")
@@ -81,6 +82,8 @@ def run(roots, *, pid=None, fingerprint=None, store=None, started=None, binding=
     if (check["status"] != "readonly_verified" or check["build_verified"] is not True
             or check["heartbeat_attempted"] is not True):
         return dict(check, connected=False, retry_allowed=False)
+    if on_verified is not None:
+        on_verified(profiles[0])
     release = ["readonly", "--verify-and-release"]
     release.extend(_args(route, roots, base, digest))
     return dict(route, connected=True, status="readonly_verified", build_verified=True,

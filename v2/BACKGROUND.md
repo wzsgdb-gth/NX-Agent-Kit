@@ -27,6 +27,8 @@ nx_background_status 仅报告运行状态。新任务在后台进程退出并�
 | 圆锥或圆台 | `{"shape":"cone","params":{"d1":6,"d2":0,"h":8}}` |
 | 阶梯轴 | `{"shape":"shaft","params":{"segments":[{"d":20,"l":10},{"d":12,"l":20}]}}` |
 | 套筒 | `{"shape":"tube","params":{"od":20,"id":10,"h":40}}` |
+| 带键槽带轮 | `{"shape":"keyed_pulley","params":{"pitch_d":140,"bore":42,"grooves":7,"angle":34,"hub_d":90,"hub_w":150,"key_w":12,"key_h":4.3,"light_holes":6,"light_r":53,"light_d":8}}` |
+| 阵列倒角孔板 | `{"shape":"array_plate","params":{"l":100,"w":60,"h":20,"rows":2,"cols":2,"pitch_x":76,"pitch_y":36,"hole_d":8,"chamfer":1,"corner_r":5}}` |
 | 简化带轮 | `{"shape":"vpulley","params":{"outer_d":80,"bore":20,"grooves":2,"angle":40,"depth":4,"pitch":12,"margin":3}}` |
 | 简化法兰 | `{"shape":"flange","params":{"od":80,"id":30,"h":10,"pcd":60,"hole_d":8,"count":4}}` |
 

@@ -1,4 +1,20 @@
-# WorkBuddy 本机插件 0.7.67
+# WorkBuddy 本机插件
+
+## 0.7.68 开发版
+
+面向本机的四连接器插件。0.7.67 的 beta.1 安装说明仍适用于对应发布标签。0.7.68 必须配合匹配的候选引擎与受管 Python 3.12 环境，不能混用旧 ZIP。构建器 tools/preview7/workbuddy_plugin768.py 会校验固定摘要和 Python 源码。保留上一个插件目录、引擎与任务数据供回退。
+
+1. 在独立纯英文目录下准备 engine.zip、解压后的 engine 和同级 background-home。使用 engine 内的 v2/bootstrap.py install --workbuddy 安装受管依赖。以下命令在源码仓库根目录运行，替换本机路径。
+2. 四个本地 stdio 服务均无需令牌，首次启用可能需要确认本机进程。插件含绝对路径，仅供当前电脑使用。新增连接器后通过 WorkBuddy 本地校验与注册脚本升级，确认已安装版本后用新任务检查工具列表。
+3. 固定入口 nxak2-api、nxak2-runtime、nxak2-background 离线分别 7、45、7 项。动态入口 nxak2-live 共 7 项。用 nxak_live_select 核对版本和 model_ready，再按需使用独立后台或只读引导。后台任务在 background-home 下，桥使用同级 bridge-cache。勿将动态选择当成已授权前台写入。
+
+~~~powershell
+$base = 'D:\NXAK-V2\0.7.68'
+$nx = 'D:\Program Files\Siemens\NX1872'
+& "$base\engine\v2\.venv\Scripts\python.exe" -I -B tools/preview7/workbuddy_plugin768.py --package "$base\engine" --archive "$base\engine.zip" --root $nx --out "$base\plugin"
+~~~
+
+## 0.7.67 已发布版本
 
 通用 stdio MCP 配置见 [快速开始](../README.md)。以下是可选的 Windows 本机插件构建流程，适合能使用 WorkBuddy 本地插件注册工具的用户。开发机的插件和配置文件不随包发布。
 

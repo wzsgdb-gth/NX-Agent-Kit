@@ -134,6 +134,112 @@ def profile_recipe(kind, p):
     return job, [], expected
 
 
+def array_recipe(p):
+    """Centered XY array of straight holes, with a 45-degree top entry."""
+    args = {"corner_r": 0, **p}
+    production.fields(args, "l w h rows cols pitch_x pitch_y hole_d chamfer corner_r")
+    rows, cols = args["rows"], args["cols"]
+    if any(type(n) is not int or not 1 <= n <= 32 for n in (rows, cols)) or not 2 <= rows*cols <= 32:
+        raise ValueError("expected a grid of 2..32 holes")
+    l, w, h, d, c = (production.positive(args[k]) for k in ("l", "w", "h", "hole_d", "chamfer"))
+    r = ops.scalar(args["corner_r"], 0)
+    if (d < .02 or c > 10 or c + .01 >= h or (r and r < .01) or 2*r + .01 >= min(l, w)):
+        raise ValueError("invalid hole, chamfer or corner dimensions")
+
+    def axis(span, count, pitch):
+        pitch = ops.scalar(pitch, 0)
+        if (count == 1 and pitch != 0) or (count > 1 and pitch <= d + 2*c + .01):
+            raise ValueError("use zero pitch for a singleton axis, otherwise separate the mouths")
+        start = (span - (count-1)*pitch)/2
+        # Match the half-gap limit in p9.edge_analysis for the square blank.
+        if start <= d/2 + 2*c + .01:
+            raise ValueError("insufficient edge clearance")
+        return [start + i*pitch for i in range(count)]
+
+    xs, ys = axis(l, cols, p["pitch_x"]), axis(w, rows, p["pitch_y"])
+    if (xs[0] < r and ys[0] < r
+            and math.hypot(r-xs[0], r-ys[0]) + d/2 + c + .01 >= r):
+        raise ValueError("hole mouth intersects rounded corner")
+    holes = [[x, y, d] for x in xs for y in ys]
+    job, cuts, volume = profile_recipe("plate", dict(l=l, w=w, h=h, holes=holes))
+    volume -= len(holes) * math.pi * c*c * (d/2 + c/3)
+    volume -= (4-math.pi) * r*r * h
+    if not math.isfinite(volume) or volume <= 0:
+        raise ValueError("invalid finished plate volume")
+    return job, cuts, volume
+
+
+def _corners(snapshot, p):
+    """Re-resolve vertical edges after chamfer, never reuse the prior edge list."""
+    keys = []
+    for x in (0, p["l"]):
+        for y in (0, p["w"]):
+            expected = [x, y, 0, x, y, p["h"]]
+            key, = (edge["id"] for edge in snapshot["edges"] if edge["kind"] == "line"
+                    and all(abs(a-b) <= .001 for a, b in zip(edge["bounds_mm"], expected)))
+            keys.append(key)
+    if len(set(keys)) != 4:
+        raise ValueError("expected four distinct vertical edges")
+    return keys
+
+
+def _check_array(snapshot, entries, job, p):
+    faces = snapshot["faces"]
+    bounds = {face["id"]: face["bounds_mm"] for face in faces}
+    d, c, r = p["hole_d"], p["chamfer"], p.get("corner_r", 0)
+    if (len(entries) != len(job["circles"])
+            or sum(f["kind"] == "cone" for f in faces) != len(entries)):
+        raise ValueError("unexpected chamfer count")
+    for center, _ in job["circles"]:
+        matches = 0
+        for row in entries:
+            if row["kind"] != "conical_entry" or row["entry_side"] != "top":
+                continue
+            x, y, z, X, Y, Z = bounds[row["face_ids"][0]]
+            if (abs((x+X)/2-center["x"]) <= .001 and abs((y+Y)/2-center["y"]) <= .001
+                    and abs(z) <= .001 and abs(Z-(p["h"]-c)) <= .001
+                    and abs(row["diameter_mm"]-d) <= .001
+                    and abs(row["mouth_diameter_mm"]-d-2*c) <= .001
+                    and abs(row["depth_mm"]-c) <= .001
+                    and abs(row["included_angle_deg"]-90) <= .01):
+                matches += 1
+        if matches != 1:
+            raise ValueError("unexpected hole position or entry geometry")
+    rounds = [f for f in faces if f["kind"] == "cylinder" and not f["internal"]]
+    if len(rounds) != (4 if r else 0) or any(abs(f["radius_mm"]-r) > .001 for f in rounds):
+        raise ValueError("unexpected plate corner radius")
+
+
+def _finish_array(nx, session, job, p, expected):
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from p9.topology_journal import extract
+        from p9.edge_analysis import analyze_rims
+        from p9.bore import classify_bores
+    finally:
+        sys.path.pop(0)
+    part = session.Parts.Work
+    uf = nx.UF.UFSession.GetUFSession()
+    body, = part.Bodies
+    edges = {}
+    blank = extract(nx, uf, body, edges)
+    rims = analyze_rims(blank, p["hole_d"], len(job["circles"]), "top")
+    if any(p["chamfer"] + .001 >= rim["max_equal_setback_mm"] for rim in rims):
+        raise ValueError("insufficient top clearance")
+    ops.finish_edges(nx, part, [edges[rim["edge_id"]] for rim in rims], "chamfer", p["chamfer"])
+    if p.get("corner_r"):
+        body, = part.Bodies
+        edges = {}
+        profile = extract(nx, uf, body, edges)
+        ops.finish_edges(nx, part, [edges[key] for key in _corners(profile, p)], "blend", p["corner_r"])
+    body, = part.Bodies
+    final = extract(nx, uf, body)
+    _check_array(final, classify_bores(final), job, p)
+    if not math.isclose(ops.measure(uf, body)["volume_mm3"], expected, rel_tol=1e-7, abs_tol=.001):
+        raise ValueError("finished plate failed volume check")
+
+
 def recipe(data):
     """Return one creation job, optional through cuts, and expected volume in mm³."""
     if not isinstance(data, dict):
@@ -149,6 +255,8 @@ def recipe(data):
         # Already centered along X. Placement keys would defeat the fixed recipe.
         job = {"op": "production", "kind": k, "params": dict(p)}
         return job, [], production.validate(ops, job)[0]
+    if k == "array_plate":
+        return array_recipe(p)
     if k in PROFILES:
         return profile_recipe(k, p)
     cuts = []
@@ -233,6 +341,8 @@ def execute(nx, session, data):
     if job["op"] in ("extrude", "revolve"):
         journal.check_part(nx, session, job)
         journal.solid(nx, session.Parts.Work, job)
+        if data["shape"] == "array_plate":
+            _finish_array(nx, session, job, data["params"], expected)
     else:
         production.apply(ops, nx, session, job)
     report = ops.inspect(nx, session, "nx_measure")

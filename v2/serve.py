@@ -340,7 +340,13 @@ if __name__ == "__main__":
         "--db", type=Path, default=Path.home() / ".nxak-v2" / "docs.sqlite"
     )
     parser.add_argument("--only", action="append", help="expose one named tool, repeat for more")
+    parser.add_argument("--jobs-home", type=Path)
     args = parser.parse_args()
+    if args.jobs_home:
+        if args.role != "background":
+            parser.error("--jobs-home requires background")
+        import background
+        background.select_home(args.jobs_home)
     if args.role == "api" and not args.root:
         parser.error("api requires an explicit --root")
     app = create(args.role, args.root, args.db)

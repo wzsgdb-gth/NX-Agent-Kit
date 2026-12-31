@@ -103,7 +103,7 @@ def build(out, files):
     return hashlib.sha256(archive.read_bytes()).hexdigest()
 
 
-async def probe(folder, files, root, installed=False, *, extra_runtime=()):
+async def probe(folder, files, root, installed=False, *, extra_runtime=(), background_shapes=None):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
     import workbuddy_full_smoke as checker
@@ -111,6 +111,8 @@ async def probe(folder, files, root, installed=False, *, extra_runtime=()):
     verify(folder, files, installed)
     sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "v2"))
     expected, digest = checker.menus()
+    if background_shapes is not None:
+        expected["background"]["nx_background_submit"]["properties"]["shape"]["enum"] = list(background_shapes)
     if extra_runtime:
         from core_migration import read_catalog
         catalog, current = read_catalog(checker.HERE.parents[1] / "docs/tools.json")

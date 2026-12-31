@@ -21,7 +21,7 @@ def _read_snapshot(root, source, digest, preview=None):
 
     exe = bg.runner(root)
     token = secrets.token_hex(16)
-    folder = Path.home() / ".nxak-v2" / ("inspect-" + token)
+    folder = bg.job_home() / ".nxak-v2" / ("inspect-" + token)
     if folder.resolve() != folder.absolute():
         raise ValueError("Unexpected inspection path")
     folder.mkdir(mode=0o700)
@@ -34,6 +34,8 @@ def _read_snapshot(root, source, digest, preview=None):
             raise ValueError("Source changed before inspection")
         with tempfile.TemporaryDirectory(dir=folder) as scratch:
             env = nx_process.environment(exe.parent.parent, Path(scratch).resolve())
+            if bg.job_home() != Path.home():
+                env["NXAK_JOB_HOME"] = str(bg.job_home())
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
             if preview is not None:

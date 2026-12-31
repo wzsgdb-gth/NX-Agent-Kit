@@ -58,6 +58,46 @@ class LiveMenu(unittest.TestCase):
         with self.assertRaises(ValueError):
             asyncio.run(self.app.call_tool("nxak_live_select", {"execute": True}))
 
+    def test_release_pinned_grant_once(self):
+        app = live.create([], loader=True)
+        def tool(name):
+            return app._tool_manager.get_tool("nxak_live_" + name).fn
+        epoch = tool("select")()["epoch"]
+        def verify(*a, **kw):
+            kw["on_verified"]("first")
+            return dict(self.target, connected=True, status="readonly_verified", dll_sha256="e"*64)
+        self.connect.side_effect = verify
+        self.assertTrue(tool("connect")(epoch)["connected"])
+        with patch.object(live.bridge_connect68.agent_local, "run", return_value={"status":"done"}) as end:
+            self.assertEqual(tool("release")(epoch)["status"], "done")
+            self.assertEqual(end.call_args.kwargs["expected_readonly_profile"], "first")
+            with self.assertRaises(ValueError):
+                tool("release")(epoch)
+            end.assert_called_once()
+
+    def test_optional_model_menu(self):
+        tools = asyncio.run(live.create([], models=True, loader=True).list_tools())
+        self.assertEqual(len(tools), 7)
+        tool, = [t for t in tools if t.name == "nxak_model_submit"]
+        self.assertIn("array_plate", tool.inputSchema["properties"]["shape"]["enum"])
+        self.assertIn("epoch", tool.inputSchema["required"])
+
+    def test_job_home_does_not_change_profile(self):
+        import tempfile
+        from pathlib import Path
+        import background
+        with tempfile.TemporaryDirectory() as tmp, patch.object(background, "_home", None):
+            root = Path(tmp).resolve()
+            if root.exists():
+                if str(root).isascii():
+                    real = Path.home()
+                    background.select_home(root)
+                    self.assertEqual(background.folder("a"*32).parents[2], root)
+                    self.assertEqual(Path.home(), real)
+                else:
+                    with self.assertRaises(ValueError):
+                        background.select_home(root)
+
     def test_background_schema(self):
         server = live.serve.create("background", None, None)
         submit, = [t for t in asyncio.run(server.list_tools()) if t.name == "nx_background_submit"]

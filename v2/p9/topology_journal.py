@@ -65,7 +65,7 @@ def open_copy():
     token = os.environ["NXAK_INSPECT_ID"]
     if not re.fullmatch("[0-9a-f]{32}", token):
         raise ValueError("Bad inspection ID")
-    folder = Path.home() / ".nxak-v2" / ("inspect-" + token)
+    folder = Path(os.environ.get("NXAK_JOB_HOME", str(Path.home()))) / ".nxak-v2" / ("inspect-" + token)
     source = folder / "input.prt"
     if source.resolve() != source.absolute() or not source.is_file():
         raise ValueError("Missing inspection copy")

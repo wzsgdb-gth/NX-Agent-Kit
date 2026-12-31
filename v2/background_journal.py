@@ -20,7 +20,7 @@ def geometry():
 def build(nx, session, key):
     if not re.fullmatch("[a-f0-9]{32}", key):
         raise ValueError("invalid job")
-    path = Path.home() / ".nxak-v2" / "jobs" / key
+    path = Path(os.environ.get("NXAK_JOB_HOME", str(Path.home()))) / ".nxak-v2" / "jobs" / key
     if path.resolve() != path.absolute():
         raise ValueError("redirected job folder")
     shapes = geometry()

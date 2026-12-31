@@ -116,6 +116,88 @@ class Recipes(TestCase):
             s.execute(None, None, SHAFT)
 
 
+class ArrayPlate(TestCase):
+    base = dict(l=100, w=60, h=20, rows=2, cols=2, pitch_x=76, pitch_y=36, hole_d=8, chamfer=1)
+
+    def recipe(self, **updates):
+        return s.recipe(dict(shape="array_plate", params=dict(self.base, **updates)))
+
+    def test_centered_volume(self):
+        for r in (0, 5):
+            job, cuts, expected = self.recipe(corner_r=r)
+            self.assertEqual(cuts, [])
+            self.assertEqual(job["circles"], [[dict(x=x, y=y), 8] for x in (12, 88) for y in (12, 48)])
+            self.assertAlmostEqual(expected, 120000 - 4*math.pi*(16*20+4+1/3) - (4-math.pi)*r*r*20)
+        self.assertEqual(self.recipe(), self.recipe(corner_r=0))
+
+    def test_single_axis_and_max_count(self):
+        column, _, _ = self.recipe(cols=1, pitch_x=0)
+        self.assertEqual(column["circles"], [[dict(x=50, y=y), 8] for y in (12, 48)])
+        grid, _, _ = self.recipe(rows=4, cols=8, pitch_x=12, pitch_y=12)
+        self.assertEqual(len(grid["circles"]), 32)
+
+    def test_invalid(self):
+        for params in (dict(rows=True), dict(cols=2.), dict(cols=1), dict(rows=0),
+                       dict(rows=1, cols=1, pitch_x=0, pitch_y=0), dict(cols=17),
+                       dict(pitch_x=10), dict(pitch_y=48), dict(chamfer=0), dict(chamfer=11),
+                       dict(chamfer=True), dict(h=1), dict(hole_d=float("nan")),
+                       dict(corner_r=float("inf")), dict(corner_r=30), dict(corner_r=True),
+                       dict(corner_r=25, pitch_x=86, pitch_y=46), dict(filename="out.prt")):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.recipe(**params)
+
+    def test_unique_corner_edges(self):
+        edges = [dict(kind="line", id=k, bounds_mm=[x,y,0,x,y,20])
+                 for k, (x,y) in enumerate([(0,0), (100,0), (0,60), (100,60)])]
+        self.assertEqual(s._corners(dict(edges=edges), self.base), [0,2,1,3])
+        for invalid in (edges[:-1], edges + [edges[0]], [dict(e, kind="circle") for e in edges]):
+            with self.assertRaises(ValueError):
+                s._corners(dict(edges=invalid), self.base)
+
+    def test_chamfer_and_blend_in_order(self):
+        nx, session = Mock(), Mock()
+        session.Parts.Work.Bodies = [Mock()]
+        p = dict(self.base, corner_r=5)
+        job, _, volume = self.recipe(**p)
+        rims = [dict(edge_id=i, max_equal_setback_mm=4) for i in range(4)]
+        corners = [dict(kind="line", id=k, bounds_mm=[x,y,0,x,y,20])
+                   for k, (x,y) in enumerate([(0,0), (0,60), (100,0), (100,60)])]
+        entries = [dict(kind="conical_entry", face_ids=[i], entry_side="top", diameter_mm=8,
+                        mouth_diameter_mm=10, depth_mm=1, included_angle_deg=90) for i in range(4)]
+        faces = [dict(kind="cylinder", internal=True, id=i,
+                      bounds_mm=[c["x"]-4,c["y"]-4,0,c["x"]+4,c["y"]+4,19])
+                 for i, (c, _) in enumerate(job["circles"])]
+        faces += [dict(kind="cone", id=i, bounds_mm=[]) for i in range(4,8)]
+        faces += [dict(kind="cylinder", internal=False, radius_mm=5, id=i,
+                       bounds_mm=[]) for i in range(8,12)]
+
+        def extract(nx, uf, body, edge_map=None):
+            if edge_map is not None:
+                edge_map.update({i: i for i in range(4)})
+            return dict(faces=faces, edges=corners)
+
+        with (
+            patch("p9.topology_journal.extract", side_effect=extract),
+            patch("p9.edge_analysis.analyze_rims", return_value=rims),
+            patch("p9.bore.classify_bores", return_value=entries),
+            patch.object(s.ops, "finish_edges") as finish,
+            patch.object(s.ops, "measure", return_value=dict(volume_mm3=volume)),
+        ):
+            s._finish_array(nx, session, job, p, volume)
+            self.assertEqual([call.args[-2:] for call in finish.call_args_list],
+                             [("chamfer", 1), ("blend", 5)])
+            with self.assertRaises(ValueError):
+                s._finish_array(nx, session, job, p, volume+1)
+            entries[0]["mouth_diameter_mm"] = 11
+            with self.assertRaises(ValueError):
+                s._finish_array(nx, session, job, p, volume)
+            rims[0]["max_equal_setback_mm"] = 1
+            finish.reset_mock()
+            with self.assertRaises(ValueError):
+                s._finish_array(nx, session, job, p, volume)
+            finish.assert_not_called()
+
+
 class KeyedPulley(TestCase):
     base = dict(pitch_d=140, bore=42, grooves=7, angle=34,
                 hub_d=90, hub_w=150, key_w=12, key_h=4.3)

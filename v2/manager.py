@@ -17,6 +17,7 @@ from resident import client
 SAMPLE = Path(__file__).resolve().parent / "examples" / "profile-parts.json"
 SHAPES = {
     "plate": "孔板",
+    "array_plate": "倒角阵列孔板",
     "extrude": "轮廓拉伸",
     "revolve": "旋转体",
     "arc_extrude": "圆弧拉伸",

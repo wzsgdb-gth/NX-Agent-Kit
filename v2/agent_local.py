@@ -133,7 +133,7 @@ def _release(route, rows, roots, opts, path, sha256, profile):
 
 def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, output=None,
         heartbeat=False, binding=None, sha256=None, started=None, verify_release=False,
-        grant_binding=None, expected_sequence=None):
+        grant_binding=None, expected_sequence=None, expected_readonly_profile=None):
     if channel not in adapt_local.CHANNELS or type(heartbeat) is not bool:
         raise Stop("check_channel")
     if type(verify_release) is not bool or (verify_release and (channel == "background" or heartbeat)):
@@ -176,6 +176,9 @@ def run(channel, roots, *, store=None, pid=None, fingerprint=None, source=None, 
     root = Path(route["installation"]["root"])
     selected = route["process"]["pid"]
     profiles = bridge_registrations.snapshot(root, selected)
+    if expected_readonly_profile is not None and (
+            channel != "readonly" or not verify_release or profiles != (expected_readonly_profile,)):
+        raise Stop("inspect_changed_grant_do_not_release")
     if len(profiles) > 1:
         raise Stop("inspect_existing_grants_do_not_reload")
     common = dict(route, **FLAGS)
