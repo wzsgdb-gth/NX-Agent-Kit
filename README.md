@@ -4,6 +4,9 @@
 
 **[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [快速安装](#第一次使用) · [图纸建模](v2/DRAWING771.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
 
+> [!WARNING]
+> **仅限 WorkBuddy：建议优先使用后台建模。** 在本机实测中，通过实时桥在 UG 前台逐步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。仅在需要现场演示或操作当前工作件时考虑前台建模。
+
 ![NX 中的卡丁车造型零件，左侧模型历史记录显示拉伸、圆柱、合并和减去等特征](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
 **前台建模实录 · 卡丁车造型零件**

@@ -4,6 +4,9 @@
 
 **[Install with your agent](#install-with-your-agent)** · **[Download for Windows · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [Quick start](#first-run) · [Drawing setup](v2/DRAWING771.md) · [Tested configurations](#beta-coverage) · [简体中文](README.md)
 
+> [!WARNING]
+> **WorkBuddy only — use background modeling by default.** In local testing, building parts step by step through the live bridge was very slow in WorkBuddy. For new parts, generate the PRT in the background and open it in NX for review. Reserve interactive modeling for live demos or work on the current part.
+
 ![Kart-shaped part in NX with extrusions, cylinders, unions and subtractions in the feature tree](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
 
 **Interactive modeling in NX · Kart-shaped part**
