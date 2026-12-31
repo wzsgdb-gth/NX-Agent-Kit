@@ -2,7 +2,7 @@
   "name": "flange-review",
   "version": "1.0.0",
   "source": "NX Agent Kit V2 / tools/hot-plugins/sample-flange",
-  "holder": "点寒",
+  "holder": "火条猴",
   "license": "MIT",
   "changes": "首版法兰几何复核说明",
   "capabilities": ["read_text"],

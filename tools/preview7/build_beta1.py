@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "19d2107f3018b5654bb1b6c7604bacafb54173df20bea736fdad1a4a17bfff2a"
+ENGINE = "55c1b182ec2ebe32b77f23e60675e55dcac5e261b11eb119c3305a90d000f100"
 NAME = "NX-Agent-Kit-v2.0.0-beta.1.zip"
 EXTRA = (
     "01-安装V2.cmd", "02-检查V2.cmd", "00-使用说明.txt", "README.md", "README.en.md",
@@ -29,7 +29,7 @@ def build(out):
         pack.build(archive)
         engine = archive.read_bytes()
     if sha256(engine).hexdigest() != ENGINE:
-        raise ValueError("engine differs from the tested rc5")
+        raise ValueError("engine differs from the verified attribution revision")
     with zipfile.ZipFile(io.BytesIO(engine)) as z:
         payload = {name: z.read(name) for name in z.namelist()}
     payload["engine.zip"] = engine

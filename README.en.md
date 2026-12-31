@@ -45,4 +45,6 @@ Finish active jobs and save your work. Disable V2 connectors and restore your pr
 
 ## Licensing and credits
 
-The full project follows the [original baseline](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md) under [GPL-3.0](LICENSE-GPL-3.0). The [MIT notice](LICENSE), Copyright (c) 2026 点寒, applies only to components licensed under MIT by their rights holders. See [third-party notices](THIRD_PARTY_NOTICES.md) for sources, credits and component licenses. NX software, licenses, development documentation and model inference services are supplied separately.
+The full project follows the [original baseline](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/BASELINE.md) under [GPL-3.0](LICENSE-GPL-3.0). The [MIT notice](LICENSE), Copyright (c) 2026 火条猴, applies only to components licensed under MIT by their rights holders. See [third-party notices](THIRD_PARTY_NOTICES.md) for sources, credits and component licenses. NX software, licenses, development documentation and model inference services are supplied separately.
+
+**Independent new components** · Only independent components explicitly marked `LicenseRef-NXAK-Personal-1.0` are covered by the [personal noncommercial license](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/LICENSE-PERSONAL.md). Personal noncommercial use is free. Any commercial use, organizational use or redistribution requires prior written permission from 火条猴. These restrictions do not apply to existing GPL, MIT or third-party components or retroactively to previous releases.
