@@ -13,6 +13,15 @@
    验证通过后在用户目录 .nxak-v2 下创建独立候选目录，输入配置为 nxak-profile.json。
    不会自动导入客户端、启动 UG 或验证许可。检查和修复参见[选版说明](PROFILE_CANDIDATE.md)。
 
+## WorkBuddy 可选依赖
+
+要使用包含窗口观察和对话框取消的 WorkBuddy 兼容入口，在 v2 目录执行
+`py -3.12 -I bootstrap.py install --workbuddy`。首次安装或已使用选项 2 的环境均可。
+它会在受管虚拟环境里安装并检查 psutil 和 pywin32，不激活插件、不修改客户端。
+只用后台或文档查询可继续选择 2。仅通过依赖检查不能证明 UG 已连接。
+
+## 其他命令
+
 也可以在 v2 目录使用以下命令。py 不可用时用外部 Python 3.12 的完整路径替代 py -3.12。
 
 ~~~powershell

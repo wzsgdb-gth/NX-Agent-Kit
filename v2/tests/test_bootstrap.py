@@ -82,6 +82,23 @@ class Launcher(TestCase):
         self.cli("manager")
         self.run.assert_called_once_with([self.python, self.root / "manager.py"])
 
+    def test_workbuddy_install_is_explicit(self):
+        self.python.parent.mkdir(parents=True)
+        self.python.touch()
+        (self.env / "pyvenv.cfg").touch()
+        (self.env / bootstrap.MARKER).write_bytes(b"NXAK2")
+        with patch.object(sys, "version_info", (3, 12, 0)), patch.object(sys, "platform", "win32"):
+            self.cli("install")
+            self.assertFalse(any("psutil==7.2.2" in c.args[0] for c in self.run.call_args_list))
+            self.run.reset_mock()
+            self.cli("install", "--workbuddy")
+            install, = [c.args[0] for c in self.run.call_args_list if "install" in c.args[0]]
+            self.assertEqual(install[0], self.python)
+            self.assertIn("--require-virtualenv", install)
+            self.assertIn("psutil==7.2.2", install)
+            self.assertIn("pywin32==312", install)
+            self.assertTrue(any("win32gui" in str(c.args[0]) for c in self.run.call_args_list))
+
     def test_candidate_is_explicit_when_ambiguous(self):
         self.python.parent.mkdir(parents=True)
         self.python.touch()

@@ -68,7 +68,11 @@ def main():
         type=Path,
         help="trusted NX installation, required only for ambiguous selection",
     )
+    parser.add_argument("--workbuddy", action="store_true",
+                        help="install the Windows WorkBuddy runtime dependencies in the managed V2 environment")
     args = parser.parse_args()
+    if args.workbuddy and (args.action != "install" or sys.platform != "win32"):
+        parser.error("--workbuddy requires install on Windows")
     env, python = location()
     marker = env / MARKER
     stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
@@ -120,9 +124,13 @@ def main():
                 "install",
                 "-r",
                 HERE / "requirements.txt",
+                *(["psutil==7.2.2", "pywin32==312"] if args.workbuddy else []),
             ]
         )
         run([python, "-I", "-m", "pip", "check"])
+        if args.workbuddy:
+            run([python, "-I", "-c", "import psutil, win32api, win32gui, win32process"])
+            print("WorkBuddy Windows modules verified. Client configuration unchanged.")
         run([python, "-I", "-c", "from mcp.server.fastmcp import FastMCP"])
         print(
             "V2 installed. Run profile to generate a verified configuration.",
