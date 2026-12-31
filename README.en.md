@@ -4,6 +4,8 @@
 
 **[Download for Windows](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [简体中文](README.md) · [Optional extensions](docs/EXTERNAL-SKILLS.md) · [Beta 3 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
 
+[Submit an independent extension](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [Community credits](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md)
+
 ## First run
 
 1. Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. Verify the archive checksum and extract all files to a fresh writable local ASCII path. Keep older installs and profiles separate.

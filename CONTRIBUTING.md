@@ -1,33 +1,25 @@
 # 贡献指南 · Contributing to NX-Agent-Kit
 
-欢迎所有 Siemens NX（UG）用户与 AI Agent 开发者参与多版本共测、工具适配与文档改进！
+维护者专注于核心框架、版本识别、执行与恢复、安装及插件接口。专业工具、知识库与自定义流程由社区作者自行开发、发布和维护。
 
-## 最受欢迎的贡献方向
+## 分享自己的扩展
 
-1. **多版本 NX 实机兼容性反馈**：使用 [NX 兼容性反馈模板](.github/ISSUE_TEMPLATE/compatibility.yml) 提交你在 NX 12 / 1872 / 1926 / 2007 / 2206 / 2306 等版本上的实测结果。
-2. **工具接口适配与修复**：针对特定 NX 版本的 Builder 差异提交最小化兼容分支，并附可独立运行的单元测试。
-3. **机械零件、工程图与仿真案例**：补充可复核尺寸的测试零件脚本与验收标准。
-4. **客户端接入验证**：补充 WorkBuddy、Codex、Claude Code、Cursor 等客户端的端到端实测记录。
+1. 将独立实现放在自己的仓库，写明适用版本、依赖、许可、安装与停用方法。参考 [V2 插件接口](v2/PLUGINS.md)、[本机 Python stdio MCP 结构](tools/hot-plugins/sample-volume/)和[文本 Skill 结构](tools/hot-plugins/sample-flange/)。只参考接口和格式，注意[各组件许可](LICENSE-SCOPE.json)及[代码复用限制](LICENSE-PERSONAL.md)。
+2. 在独立环境验证。涉及写入时只用可丢弃的测试件。记录一组输入、预期结果、实际结果和未测范围。
+3. [填写投稿单](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md)或提交仅更新[可选扩展目录](docs/EXTERNAL-SKILLS.md)的 PR。无需把实现复制进本仓库。后续问题由上游作者处理。
 
-## 分享独立扩展或增强版
+## 收录和署名
 
-先在本机副本中整理改动，再将可分发的部分单独导出到干净目录。不要直接打包工作区或整个 `.local/`。向本项目投稿时，请说明新增能力、原作者及版本、修改内容、依赖和许可，并附一组可复现的脱敏输入、预期输出、验证状态及停用方法。第三方服务默认不注册。
+维护者核对来源、权限、适用范围与复现说明后决定是否收录。收录仅提供外部链接，不自动下载、运行或随安装包分发。未经实测的版本请标注未测。
 
-独立发布增强版时请清楚标明维护者、上游链接、对应提交和区别，并遵循适用的许可与声明。不要把第三方版本标为本仓库的官方发布。框架修改请单独提案，勿混入普通扩展提交。
+采纳扩展、兼容性复测、可复现的缺陷报告、修复或文档改进时，维护者按本人意愿同步更新[贡献者名单](CONTRIBUTORS.md)，记录署名、贡献内容和对应 Issue 或 PR。第三方推荐须区分推荐者与原作者。仅提交 Issue 也可以获得项目署名。GitHub 的代码贡献统计另按[平台规则](https://docs.github.com/en/repositories/viewing-activity-and-data-for-your-repository/viewing-a-projects-contributors)生成。
 
-**Sharing an extension?** Export only redistributable files from a clean directory. Include upstream licenses, your changes, a sanitized example, test status and removal steps. Keep credentials, generated client configs, commercial designs and the entire local workspace out of the archive. Submit framework changes separately.
+## 反馈与框架修复
 
-## 提交代码规范
+- [反馈 UG 兼容性](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=compatibility.yml)时说明完整 Build、执行方式、脱敏步骤和实际结果。
+- 核心接口改动请单独提案。代码 PR 从 main 创建独立分支，附最小回归测试。已安装开发依赖后，在 v2 目录运行 `python -I bootstrap.py test`。只提交扩展链接或文档无需运行 UG。
 
-- 请从 `main` 创建独立功能分支并提交 Pull Request。
-- PR 说明中请注明：
-  - 测试用的 **NX 版本与完整 Build**、Windows 版本、外部 Python 版本与 NX 内置 Python 版本；
-  - 执行路径（后台 `run_journal.exe` 还是实时桥 `setimer_host.py`）；
-  - 预期与实测几何结果（实体数、包围盒/尺寸），未运行项请明确标注「未测」。
-- 提交前请确保离线自动化测试通过：
-  ```powershell
-  python -m unittest discover -s tests -v
-  ```
+**Independent extensions** · Keep source and maintenance in your own repository. Share a link, license, permissions, tested versions and a reproducible example. Accepted contributions can receive manual credit even without a code commit.
 
 ## 安全与许可红线
 

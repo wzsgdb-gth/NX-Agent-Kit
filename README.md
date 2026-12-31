@@ -4,6 +4,8 @@
 
 **[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/NX-Agent-Kit-v2.0.0-beta.4.zip)** · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.4/SHA256SUMS.txt) · [English](README.en.md) · [可选扩展目录](docs/EXTERNAL-SKILLS.md) · [回退到 Beta 3](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3)
 
+**社区共建**　[提交 MCP、Skill 或知识库](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [贡献者名单](CONTRIBUTORS.md) · [开发指南](CONTRIBUTING.md)
+
 ## 第一次使用
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）及可用的 Python 依赖源。真实建模还需要相应 UG 安装和许可。使用支持本机 stdio MCP 的客户端。
