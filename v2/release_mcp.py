@@ -104,7 +104,7 @@ class FileSession:
         return result
 
 
-def create(root, part=None, snapshot=None, file_session=False):
+def create(root, part=None, snapshot=None, file_session=False, *, sketch_roles=None):
     root = Path(root).resolve(strict=True)
     if not root.is_dir():
         raise ValueError("select an NX installation directory")
@@ -117,6 +117,11 @@ def create(root, part=None, snapshot=None, file_session=False):
     app.expected = serve.installation_id(root)
     tracker = FileSession(app.expected, part, binding) if file_session else None
     roles = {}
+    if sketch_roles is not None:
+        if type(sketch_roles) is not dict or sketch_roles or tracker is None:
+            raise ValueError("expected fresh roles and a file session")
+        app.file_session = tracker
+        roles = sketch_roles
 
     def native(role, name):
         if role not in roles:

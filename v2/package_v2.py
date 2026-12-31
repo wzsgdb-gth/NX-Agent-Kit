@@ -236,6 +236,8 @@ V2_FILES = [
     "release_mcp.py",
     "tests/test_release_mcp.py",
     "workbuddy_api.py",
+    "workbuddy_sketch.py",
+    "tests/test_workbuddy_sketch.py",
     "workbuddy_runtime.py",
     "tests/test_workbuddy_api.py",
     "tests/test_workbuddy_runtime.py",

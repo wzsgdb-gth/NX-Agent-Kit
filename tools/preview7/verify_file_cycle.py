@@ -9,6 +9,7 @@ import ast
 import asyncio
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import secrets
@@ -168,9 +169,17 @@ def cycle():
             raise RuntimeError("expected one solid")
         row = report[0]
         bounds = [0, 0, 0, 20, 12, 5]
-        if (row["face_count"] != 6 or row["edge_count"] != 12
-                or not math.isclose(row["volume_mm3"], 1200, abs_tol=0.001)
-                or not math.isclose(row["area_mm2"], 800, abs_tol=0.001)
+        volume = 1200 - 20 * math.pi if __SKETCH__ else 1200
+        area = 800 + 12 * math.pi if __SKETCH__ else 800
+        topology = (row["face_count"], row["edge_count"])
+        allowed = [(7, 14)] if __SKETCH__ else [(6, 12)]
+        if __TUBE__:
+            bounds = [0, -6, -6, 20, 6, 6]
+            volume, area = 540 * math.pi, 414 * math.pi
+            allowed = [(4, 4), (4, 6)]
+        if (topology not in allowed
+                or not math.isclose(row["volume_mm3"], volume, abs_tol=0.001)
+                or not math.isclose(row["area_mm2"], area, abs_tol=0.001)
                 or len(row["bounds_mm"]) != 6
                 or not all(math.isclose(a, b, abs_tol=0.001)
                            for a, b in zip(row["bounds_mm"], bounds))):
@@ -179,7 +188,20 @@ def cycle():
         return row
 
     perform("new")
-    solid_ops.create(NXOpen, sole(), "box", dict(origin=[0, 0, 0], l=20, w=12, h=5))
+    if __TUBE__:
+        points = [dict(x=x,y=y) for x,y in [(0,3), (20,3), (20,6), (0,6)]]
+        job = dict(op="revolve", lines=[[p, points[(i+1)%4]] for i,p in enumerate(points)],
+                   circles=[], angle=360, reverse=False, axis_start=dict(x=0,y=0), axis_end=dict(x=20,y=0))
+        run_staged(folder, 1, job, lambda candidate: candidate == job and not list(sole().Bodies), session)
+        steps.append("revolve")
+    elif __SKETCH__:
+        points = [dict(x=x, y=y) for x, y in [(0, 0), (20, 0), (20, 12), (0, 12)]]
+        job = dict(op="extrude", lines=[[p, points[(i+1)%4]] for i,p in enumerate(points)],
+                   circles=[[dict(x=10,y=6), 4]], distance=5, reverse=False, offset=0)
+        run_staged(folder, 1, job, lambda candidate: candidate == job and not list(sole().Bodies), session)
+        steps.append("extrude")
+    else:
+        solid_ops.create(NXOpen, sole(), "box", dict(origin=[0, 0, 0], l=20, w=12, h=5))
     initial = measured()
     perform("save")
     saved = workshop._export_source(NXOpen, session, workspace)[2]
@@ -220,7 +242,26 @@ SESSION_CALLS = (
 )
 
 
-async def session_client(v2, root, folder, token, proc):
+async def make_draft(client, tube):
+    async def call(name, **kw):
+        reply = await client.call_tool(name, kw)
+        if reply.isError or reply.structuredContent.get("model_modified") is not False:
+            raise ValueError("draft failed " + name)
+        return reply.structuredContent
+    key = (await call("nx_create_sketch"))["sketch_id"]
+    if tube:
+        await call("nx_sketch_rectangle", sketch_id=key, corner1=dict(x=0,y=3), corner2=dict(x=20,y=6))
+        await call("nx_finish_sketch", sketch_id=key)
+        return dict(sketch_id=key, axis_start=dict(x=0,y=0), axis_end=dict(x=20,y=0))
+    points = [dict(x=x,y=y) for x,y in ((0,0), (20,0), (20,12), (0,12), (0,0))]
+    for start, end in zip(points, points[1:]):
+        await call("nx_sketch_line", sketch_id=key, start=start, end=end)
+    await call("nx_sketch_circle", sketch_id=key, center=dict(x=10,y=6), diameter=4)
+    await call("nx_finish_sketch", sketch_id=key)
+    return dict(sketch_id=key, distance=5)
+
+
+async def session_client(v2, root, folder, token, proc, sketch, tube):
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
@@ -236,7 +277,15 @@ async def session_client(v2, root, folder, token, proc):
     env = dict.fromkeys(("USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "TMP", "TEMP"),
                         str(folder))
     args = ["-I", "-B", str(v2 / "release_mcp.py"), "--root", str(root), "--file-session"]
-    tools = sorted(set(name for name, _ in SESSION_CALLS))
+    calls = list(SESSION_CALLS)
+    extra = set()
+    if sketch or tube:
+        args = ["-I", "-B", str(v2 / "workbuddy_sketch.py"), "--root", str(root)]
+        calls.insert(1, ("nx_revolve" if tube else "nx_extrude", {}))
+        extra = {"nx_create_sketch", "nx_sketch_line", "nx_sketch_circle", "nx_finish_sketch"}
+        if tube:
+            extra = {"nx_create_sketch", "nx_sketch_rectangle", "nx_finish_sketch"}
+    tools = sorted({name for name, _ in calls} | extra)
     for name in tools:
         args.extend(["--only", name])
     cfg = StdioServerParameters(command=sys.executable, args=args, env=env, cwd=folder)
@@ -245,16 +294,21 @@ async def session_client(v2, root, folder, token, proc):
         await client.initialize()
         if sorted(t.name for t in (await client.list_tools()).tools) != tools:
             raise RuntimeError("wrong file menu")
-        for index, (name, arguments) in enumerate(SESSION_CALLS):
+        for index, (name, arguments) in enumerate(calls):
             label = token + "-" + str(index)
             await wait(folder / (label + ".ready"))
             if (home.resolve() != home or not home.is_dir() or pending.is_symlink()
                     or pending.exists()):
                 raise RuntimeError("not an empty private queue")
+            if name in ("nx_extrude", "nx_revolve"):
+                arguments = await make_draft(client, tube)
             response = await client.call_tool(name, arguments)
             if response.isError:
                 raise RuntimeError("MCP rejected %s: %s" % (name, str(response.content)[:320]))
             info = response.structuredContent
+            predicted = 540*math.pi if tube else 1200 - 20*math.pi
+            if name in ("nx_extrude", "nx_revolve") and not math.isclose(info["expected_mm3"], predicted):
+                raise RuntimeError("incorrect sketch volume estimate")
             key = info["task_id"]
             if (info["state"] != "pending_manual_review" or info["model_modified"] is not False
                     or info["journal"] != "task_journal.py" or key in ids
@@ -281,10 +335,10 @@ async def session_client(v2, root, folder, token, proc):
     return len(ids)
 
 
-def session_run(v2, root, folder, runner, journal, env):
+def session_run(v2, root, folder, runner, journal, env, sketch, tube):
     async def drive(proc):
         async with asyncio.timeout(180):
-            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc)
+            return await session_client(v2, root, folder, env["NXAK_FILE_CYCLE"], proc, sketch, tube)
 
     with (folder / "runner.log").open("x+b") as log:
         with subprocess.Popen(
@@ -308,7 +362,9 @@ def session_run(v2, root, folder, runner, journal, env):
                 raise RuntimeError(log.read()) from exc
 
 
-def run(package, root, session=False, *, step_check=None):
+def run(package, root, session=False, *, step_check=None, sketch=False, tube=False):
+    if (sketch or tube) and (not session or (sketch and tube)):
+        raise ValueError("select a single sketch fixture and use --session")
     v2 = package.resolve(strict=True) / "v2"
     root = root.resolve(strict=True)
     sys.path.insert(0, str(v2))
@@ -325,6 +381,8 @@ def run(package, root, session=False, *, step_check=None):
         env["NXAK_FILE_CYCLE"] = secrets.token_hex(16)
         code = JOURNAL.replace("__RUN_ID__", env["NXAK_FILE_CYCLE"])
         code = code.replace("__FILE_SESSION__", str(bool(session)))
+        code = code.replace("__SKETCH__", str(bool(sketch)))
+        code = code.replace("__TUBE__", str(bool(tube)))
         ast.parse(code, feature_version=(3, 7))
         journal = folder / "cycle.py"
         with journal.open("x", encoding="ascii") as stream:
@@ -333,7 +391,7 @@ def run(package, root, session=False, *, step_check=None):
             raise RuntimeError("runner changed")
         count = 0
         if session:
-            count = session_run(v2, root, folder, runner, journal, env)
+            count = session_run(v2, root, folder, runner, journal, env, sketch, tube)
         else:
             proc = subprocess.run(
                 [str(runner), str(journal)], cwd=folder, env=env,
@@ -347,7 +405,10 @@ def run(package, root, session=False, *, step_check=None):
         result = json.loads((folder / "checked.json").read_bytes())
         parts = folder / ".nxak-v2" / "test-parts"
         source, step = parts / "cycle.prt", parts / "cycle.step"
-        if (result["operations"] != ["new", "save", "close", "open", "export_step", "save_close", "open", "close"]
+        expected = ["new", "save", "close", "open", "export_step", "save_close", "open", "close"]
+        if sketch or tube:
+            expected.insert(1, "revolve" if tube else "extrude")
+        if (result["operations"] != expected
                 or result["empty_after_close"] is not True
                 or files._snapshot(source)[-1] != result["prt_sha256"]
                 or workshop.step_digest(step) != result["step_sha256"]):
@@ -367,4 +428,6 @@ if __name__ == "__main__":
     parser.add_argument("--package", type=Path, required=True)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--session", action="store_true")
+    parser.add_argument("--sketch", action="store_true")
+    parser.add_argument("--tube", action="store_true")
     print(json.dumps(run(**vars(parser.parse_args())), allow_nan=False))

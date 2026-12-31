@@ -78,14 +78,28 @@ with patch.object(Path, "home", return_value=folder):
     if dest.exists():
         raise RuntimeError("unexpected save during import")
     vertices = sorted((v.X, v.Y, v.Z) for e in body.GetEdges() for v in e.GetVertices())
-    expected = [(x, y, z) for x in (0, 20) for y in (0, 12) for z in (0, 5)]
+    expected = [] if __TUBE__ else [(x, y, z) for x in (0, 20) for y in (0, 12) for z in (0, 5)]
     for corner in expected:
         if sum(all(abs(a - b) < 0.001 for a, b in zip(point, corner))
                for point in vertices) != 3:
             raise RuntimeError("unexpected vertex")
-    if len(vertices) != 24:
+    if not __TUBE__ and not __PLATE__ and len(vertices) != 24:
         raise RuntimeError("wrong number of edge endpoints")
-    row["vertex_bounds_mm"] = [f(axis) for f in (min, max) for axis in zip(*vertices)]
+    if not __TUBE__:
+        row["vertex_bounds_mm"] = [f(axis) for f in (min, max) for axis in zip(*vertices)]
+    if __TUBE__ or __PLATE__:
+        along, u, v = (0, 1, 2) if __TUBE__ else (2, 0, 1)
+        surfaces = []
+        for face in body.GetFaces():
+            if face.SolidFaceType == NXOpen.Face.FaceType.Planar:
+                continue
+            if face.SolidFaceType != NXOpen.Face.FaceType.Cylindrical:
+                raise RuntimeError("unexpected curved surface")
+            _,p,d,box,r,_,sign = NXOpen.UF.UFSession.GetUFSession().Modeling.AskFaceData(face.Tag)
+            if max(abs(d[u]), abs(d[v]), abs(abs(d[along])-1)) > 1e-8:
+                raise RuntimeError("unexpected cylinder direction")
+            surfaces.append([p[u],p[v],2*r,box[along],box[along+3],sign])
+        row["cylinders"] = surfaces
     result = dict(measurement=row, solid_count=1, units="mm", dest_exists=dest.exists(),
                   generic_api=hasattr(session.DexManager, "CreateStepImporter"),
                   ap214_api=hasattr(session.DexManager, "CreateStep214Importer"))
@@ -94,7 +108,26 @@ with (folder / "readback.json").open("x", encoding="ascii") as stream:
 """
 
 
-def check_geometry(row):
+def check_geometry(row, tube=False, plate=False):
+    if tube or plate:
+        expected = [[0,0,6,0,20,-1], [0,0,12,0,20,1]] if tube else [[10,6,4,0,5,-1]]
+        found = set()
+        for face in row["cylinders"]:
+            matches = [i for i, ref in enumerate(expected)
+                       if all(math.isclose(a,b,rel_tol=0,abs_tol=0.005)
+                              for a,b in zip(face,ref,strict=True))]
+            if len(matches) != 1:
+                raise RuntimeError("unexpected cylindrical face: %s" % face)
+            found.add(matches[0])
+        dimensions = [0,-6,-6,20,6,6] if tube else [0,0,0,20,12,5]
+        area, volume = (414*math.pi,540*math.pi) if tube else (800+12*math.pi,1200-20*math.pi)
+        if (len(found) != len(expected)
+                or row["face_count"] - len(row["cylinders"]) != (2 if tube else 6)
+                or abs(row["area_mm2"] - area) > 0.001 or abs(row["volume_mm3"] - volume) > 0.001
+                or not all(math.isclose(a,b,rel_tol=0,abs_tol=0.005)
+                           for a,b in zip(row["bounds_mm"],dimensions,strict=True))):
+            raise RuntimeError("unexpected STEP fixture: %s" % row)
+        return
     bounds = [0, 0, 0, 20, 12, 5]
     values = row["vertex_bounds_mm"] + [row["area_mm2"], row["volume_mm3"]]
     if (row["face_count"] != 6 or row["edge_count"] != 12
@@ -105,7 +138,7 @@ def check_geometry(row):
         raise RuntimeError("imported geometry differs from synthetic fixture: %s" % row)
 
 
-def readback(capture, v2, root, source, digest, reference):
+def readback(capture, v2, root, source, digest, reference, tube=False, plate=False):
     files = capture.files
     runner, stamp = files._runner_stamp(root)
     before = files._snapshot(source)
@@ -128,6 +161,7 @@ def readback(capture, v2, root, source, digest, reference):
         env["NXAK_ROUNDTRIP"] = secrets.token_hex(16)
         code = JOURNAL.replace("__RUN_ID__", env["NXAK_ROUNDTRIP"])
         code = code.replace("__STEP_HASH__", digest).replace("__REFERENCE__", str(reference))
+        code = code.replace("__TUBE__", str(tube)).replace("__PLATE__", str(plate))
         ast.parse(code, feature_version=(3, 7))
         journal = folder / "roundtrip.py"
         with journal.open("x", encoding="ascii") as stream:
@@ -145,7 +179,7 @@ def readback(capture, v2, root, source, digest, reference):
         if (files._runner_stamp(root) != (runner, stamp)
                 or files._snapshot(source) != before or files._snapshot(step) != copy):
             raise RuntimeError("runner or STEP changed")
-        check_geometry(report["measurement"])
+        check_geometry(report["measurement"], tube, plate)
         return dict(report, reference=reference, schema=schema[1].decode("ascii"),
                     step_unchanged=True)
 
@@ -156,12 +190,14 @@ if __name__ == "__main__":
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--reference", action="store_true")
     parser.add_argument("--session", action="store_true")
+    parser.add_argument("--tube", action="store_true")
+    parser.add_argument("--sketch", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     import verify_file_cycle
 
     def second_process(capture, v2, root, source, digest):
-        return readback(capture, v2, root, source, digest, args.reference)
+        return readback(capture, v2, root, source, digest, args.reference, args.tube, args.sketch)
 
     print(json.dumps(verify_file_cycle.run(args.package, args.root, args.session,
-                                           step_check=second_process), allow_nan=False))
+                                           step_check=second_process, tube=args.tube, sketch=args.sketch), allow_nan=False))

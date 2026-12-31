@@ -171,3 +171,17 @@ WorkBuddy 的 nx_api 使用 dev_environment 返回的 selected_id 查询本机�
 07.40 保留通用 CreateStepImporter 路径。缺少该方法且本机提供 CreateStep214Importer 时，只接受已核对的 AP214 AUTOMOTIVE_DESIGN 版本标识和本机 STEP214UG/step214ug.def 设置文件。其他格式或缺少设置时停止。旧版路径会展平装配，仅用于空白毫米测试件上的实体导入。请勿用此流程保留装配层级或属性。导入会修改当前测试件，仍按原任务流程由本人确认。
 
 核验时用独立后台进程重新导入刚导出的测试件，比较实体数、顶点、面积和体积。粗包围盒可能含转换余量，不能单靠它判定尺寸。
+
+## WorkBuddy 草图与文件会话
+
+07.41 提供独立的本地草图服务。在 v2 目录执行以下命令。与已有运行服务并排试用时，请将服务名称区分开。
+
+~~~powershell
+& $p -I -B workbuddy_sketch.py --root $nx
+~~~
+
+1. 用 nx_create_part 或 nx_open_part 绑定独立的毫米测试件。通过 task_journal.py 确认后核对回执。当前服务的文件会话不能跨进程沿用。
+2. 用 nx_create_sketch 创建未命名 XY 草稿。把返回的 sketch_id 显式传入每一步。使用 sketch 参数的工具同样要求这个编号。草稿在内存中编辑，不返回 NX 原生曲线标签。
+3. 例如用四条 nx_sketch_line 顺序连接 (0,0)、(20,0)、(20,12)、(0,12)、(0,0)，再用 nx_sketch_circle 在 (10,6) 添加直径 4 mm 的圆。nx_sketch_add_circle 接受半径。圆弧须显式补弦或两条半径才能闭合。nx_sketch_solve 只计算轮廓，不能验证原生约束自由度。
+4. nx_finish_sketch 冻结轮廓后，用 nx_extrude 提交独立拉伸。示例厚度 5 mm，理论体积 1200 − 20π mm³。旋转使用 nx_revolve，仅允许合适的凸多边形和外侧或边界轴。两项均需已绑定的工作件与 NX 人工确认。禁止对结果不明的任务自动重试。
+5. 确认成功后再保存、关闭和重开核对。未提交的草稿可以 discard_draft。不能用它撤销已经交给 NX 的操作。

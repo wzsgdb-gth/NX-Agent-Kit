@@ -30,6 +30,16 @@ class Release(unittest.IsolatedAsyncioTestCase):
         self.part.parent.mkdir(parents=True)
         self.part.write_bytes(b"fixture")
 
+    def test_shared_roles_require_private_file_session(self):
+        with self.assertRaises(ValueError):
+            release_mcp.create(self.root, sketch_roles={})
+        roles = {}
+        app = release_mcp.create(self.root, file_session=True, sketch_roles=roles)
+        self.assertIsInstance(app.file_session, release_mcp.FileSession)
+        self.assertIn("sketch", roles)
+        with self.assertRaises(ValueError):
+            release_mcp.create(self.root, file_session=True, sketch_roles=roles)
+
     @asynccontextmanager
     async def client(self, *options):
         config = StdioServerParameters(
