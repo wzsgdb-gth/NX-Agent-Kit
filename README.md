@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+[Kart Master 前台分步演示](v2/KART770.md)已加入本地开发版。
+
 本分支正在开发 **07.70 原生关联建模**。支持[原生轮毂、阶梯轴、轴承座与箱体](v2/NATIVE702.md)。新增[完全约束草图、关联轴承座、阵列镜像和已有零件副本修改](v2/NATIVE703.md)。见[改尺寸与生成系列零件](v2/PARAMETRIC.md)。下方公开下载仍为 Beta 3，不含开发版功能。
 
 **V2 Beta 3 · 0.7.69**　[标准库核心](v2/CORE_BUNDLE.md)可以独立运行。[MCP 与 Skill 宿主](v2/PLUGINS.md)可单独安装或撤下。见[独立性核查](docs/CORE-INDEPENDENCE-0769.md)。

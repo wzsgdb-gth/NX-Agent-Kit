@@ -10,7 +10,7 @@ import workbuddy_plugin767 as previous
 from workbuddy_plugin767 import NAME, MANIFEST, EXE, direct, wb, require, _check_pinned
 
 VERSION = "0.7.70"
-ENGINE = "75149bb844590831a4e23c6fb7bbdb6535931334bf5cc52a4d9b01ac5ac30631"
+ENGINE = "95cd52439c9a9762835a4621c02f6c49e7c0388b4aa209674b033df9e02164f0"
 SHAPES = ("box sphere cylinder cone shaft tube vpulley keyed_pulley flange plate "
           "array_plate extrude revolve arc_extrude compound parametric native_hub native_shaft native_sketch native_bearing native_pattern native_nodes native_edit").split()
 LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
