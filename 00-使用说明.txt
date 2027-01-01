@@ -1,18 +1,26 @@
-﻿NX-Agent-Kit V2 · 0.7.73 本地候选版 · Windows x64
+﻿NX-Agent-Kit V2 Beta 6 · 0.7.73 · Windows x64
+
+安装包 NX-Agent-Kit-v2.0.0-beta.6.zip 与 SHA256SUMS.txt 均从以下发布页下载。
+https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6
 
 仅限 WorkBuddy：建议优先使用后台建模。在本机实测中，通过实时桥在 UG 前台逐步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。仅在需要现场演示或操作当前工作件时考虑前台建模。
 
-1. 完整解压到新的本机可写目录，推荐使用短英文路径。保留旧版本、现有配置和 engine.zip。
+1. 校验压缩包的 SHA-256，匹配后完整解压到个人专用的本机可写英文目录，例如 D:\NXAK\Beta6\engine。保留 engine.zip、旧版安装、任务目录及原客户端配置。
 2. 准备带 py 启动器与 Tcl/Tk 的 Python 3.12。双击 01-安装V2.cmd，安装依赖并自动自检。需要联网或本地依赖源。
-3. 已安装 UG 时按 Y 生成标准 MCP 配置，C 选精简版，P 自选扩展。单版本自动选，多版本输入编号，回车取消。核对 Selected UG，按 Profile 路径打开配置，只合并需要的条目，勿覆盖原有配置。
+3. 已安装 UG 时按 Y 生成标准 MCP 配置，C 选精简版，P 自选扩展。单版本自动选，多版本输入编号，回车取消。核对 Selected UG，打开 Profile 指向的配置，备份后合并需要的条目并新开会话。避免新旧同名服务同时启用。
 4. 只想离线预览时按 N。以后打开 v2\Start-V2.cmd，选 6 进入管理器，选 8 重新生成标准配置，选 3 自选扩展。
 5. 02-检查V2.cmd 仅用于独立复查。脚本加 --no-pause 可跳过交互，01 此时仅安装并自检。
 6. 可选投稿。适配实测并启用后，双击 03-社区投稿.cmd。只分享配置无需 GitHub CLI。公开源码需要 Git、已登录的 GitHub CLI 和单独确认。详见 v2/LOCAL_ADAPTERS.md。
 
 可选纯计算 MCP 在 Windows 下使用 AppContainer，无法隔离时拒绝启动，不要放宽系统权限。详见 v2/PLUGINS.md。
 自检和握手不启动 UG，不代表已授权建模。实际操作前先核对 UG 版本和许可，使用空白测试件。
-安装与图纸服务详见 README.md，标准版包含图纸 MCP，前台执行仍需单独授权。WorkBuddy 可选，见 docs/V2-WORKBUDDY.md。
+安装提示词、扩展选择和预检步骤见 docs/V2-STANDARD-0773.md。标准版包含图纸 MCP，前台执行仍需单独授权。
+用户主目录含非 ASCII 字符时，通用标准版及精简版使用解压目录内的 .local 保存后台任务。升级前保留旧目录，切勿自动重提查不到的任务。
+WorkBuddy 原生插件为另一种接入方式，见 docs/V2-WORKBUDDY.md。
 许可范围见 LICENSE-SCOPE.json，条款见 LICENSE-PERSONAL.md。旧版本授权不变。
+回退时先等待任务结束，停用 Beta 6 的连接器，再恢复旧版对应配置及引擎。
+Beta 5 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5
+Beta 4 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4
 Beta 3 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.3
 Beta 2 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.2
 Beta 1 回退包 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.1

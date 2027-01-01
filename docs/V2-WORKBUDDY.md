@@ -1,15 +1,19 @@
-# WorkBuddy 本机插件 0.7.73 · 本地候选版
+# WorkBuddy 本机插件 · V2 Beta 6 · 0.7.73
 
 > [!WARNING]
 > **仅限 WorkBuddy：建议优先使用后台建模。** 在本机实测中，通过实时桥在 UG 前台逐步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。仅在需要现场演示或操作当前工作件时考虑前台建模。
 
-可以直接发给 WorkBuddy：
+**先选一种接入方式。** 要使用标准版草图草稿、离线预检和图纸工具，请按[标准版安装与排障](V2-STANDARD-0773.md)导入通用配置，后台服务为 `nxak2_background`。以下说明只适用于原生插件，服务名使用短横线。不要同时启用两套同名工具。
+
+## 原生插件建模提示词
 
 > 请仅使用 V2 插件的 nxak2-background 新建零件。先核对是否支持所需特征。若不支持，请说明限制并停止，不要自动切换到实时桥。完成后返回任务号、PRT 路径和校验结果。
 
-按 [标准版说明](V2-STANDARD-0773.md) 完整解压 0.7.73 候选包 并运行 01-安装V2.cmd。仅使用插件时可按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
+## 本机构建
 
-在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。首次创建专用任务目录，输出目录 plugin 必须尚不存在。
+从 [Beta 6 发布页](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 下载 NX-Agent-Kit-v2.0.0-beta.6.zip，核对同页 SHA256SUMS.txt 后，解压到全新的个人专用可写英文目录，如 D:\NXAK\Beta6\engine。运行 01-安装V2.cmd，按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
+
+在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。下面的首次构建命令会在解压目录的上一级创建 background-home 和 plugin，执行前请确认该位置可写，且这两个目录尚不存在。保留旧任务目录以便查询。
 
 ~~~powershell
 $engine = (Get-Location).Path
@@ -22,6 +26,8 @@ New-Item -ItemType Directory -Path "$base\background-home" -ErrorAction Stop
 1. 成功时 API、运行时、后台、动态连接器应分别报告 7、45、7、7 个工具。输出的 nx-agent-kit-v2 目录与 ZIP 仅供当前电脑使用。通过所在版本 WorkBuddy 的本地插件注册流程添加该目录，再在「发现 → 我的」中启用。若当前版本没有本地注册入口，请使用主页的通用 MCP 配置。生成器不修改客户端，不会接管旧服务或授予权限。
 2. 新建任务，指定 nxak2-api 调用 dev_environment，核对版本。用 nxak2-runtime 的 nx_toolbox 核对可见清单。未连接 Journal 时 offline 属于正常状态。若仍是旧清单，在空闲时从托盘退出 WorkBuddy 后重开。后台任务由 nxak2-background 独立管理，查询时保留同一服务及任务号。
 3. 切换固定 UG 安装或移动引擎目录时，先等待已有任务结束，用新目录重新构建并核对版本。不要覆盖正在运行的插件或任务目录，不要上传生成的本地配置。
+
+原生插件的任务位于 background-home 下。切换到通用配置前先核对任务目录。任务未找到时保留任务号，在原服务和目录查询，不要自动重提。
 
 动态入口 nxak2-live 的任务恢复方法见 [Beta 3 使用说明](V2-BETA3.md)。固定后台入口与动态入口不可混用。
 

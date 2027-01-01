@@ -47,8 +47,11 @@ def compare(source, menus, previous, compact, diff):
 
 
 def run():
+    return _audit_catalog(legacy.ROOT / "docs/tools.json")
+
+
+def _audit_catalog(catalog):
     root = legacy.ROOT
-    catalog = root / "docs/tools.json"
     prior = legacy.run(catalog)
     import core_migration
     import nx_profile_candidate
@@ -60,7 +63,8 @@ def run():
     if Path(nx_profile_candidate.__file__).resolve().parent != code:
         raise ValueError("mixed profile module")
     runtime, digest = core_migration.read_catalog(catalog)
-    if digest != legacy.BASELINE or runtime.keys() & API.keys():
+    if (digest not in legacy.BASELINE_DIGESTS or digest != prior["baseline_sha256"]
+            or runtime.keys() & API.keys()):
         raise ValueError("V1 catalog mismatch")
     menus = {role: registry.registered(serve.create(role, code, code / "unused.sqlite"))
              for role in serve.ROLES}

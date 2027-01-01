@@ -1,5 +1,7 @@
 """Offline coverage, contract drift and submit-service separation."""
+from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 import sys
 import unittest
 
@@ -11,6 +13,23 @@ class Audit773(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.report = audit773.run()
+
+    def test_exact_catalog_line_endings(self):
+        lf = (audit773.legacy.ROOT / "docs/tools.json").read_bytes().replace(b"\r\n", b"\n")
+        crlf = lf.replace(b"\n", b"\r\n")
+        with TemporaryDirectory() as directory:
+            catalog = Path(directory) / "tools.json"
+            for data, expected in [(lf, audit773.legacy.BASELINE_LF), (crlf, audit773.legacy.BASELINE)]:
+                with self.subTest(digest=expected):
+                    self.assertEqual(sha256(data).hexdigest(), expected)
+                    catalog.write_bytes(data)
+                    report = audit773._audit_catalog(catalog)
+                    self.assertEqual(report["summary"]["catalog_sha256"], expected)
+                    self.assertEqual(report["tools"], self.report["tools"])
+            for data in (lf.replace(b"\n", b"\r\n", 1), lf + b" ", crlf + b" "):
+                catalog.write_bytes(data)
+                with self.assertRaisesRegex(ValueError, "reconcile changed V1 catalog"):
+                    audit773._audit_catalog(catalog)
 
     def test_legacy_adapters_cover_only_prior_input_gaps(self):
         data = self.report["summary"]

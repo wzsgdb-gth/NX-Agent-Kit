@@ -11,6 +11,9 @@ if __name__ == "__main__":
     sys.path.insert(0, str(HERE))
 
 BASELINE = "737f48226b1d8f42544070336c515db58e9b355c82d76fa2b518fed5411de6f1"
+# Pin both Git LF and Windows CRLF bytes without normalizing untrusted input.
+BASELINE_LF = "eb51786b44a5693cf4b23eb6e078c486bc37ee2732f4cb364d90f022df0f480d"
+BASELINE_DIGESTS = frozenset({BASELINE, BASELINE_LF})
 JOBS = {"nx_background_" + k for k in ("submit", "status", "result")}
 DISABLED = {"nx_batch", "nx_exec", "nx_gui_script", "nx_script_execute"}
 UNCONFIRMED = set("""nx_create_projected_view nx_list_drawing_sheets nx_list_drafting_views
@@ -52,7 +55,7 @@ def classify(name, default):
 
 
 def report(audit, default_names, runtime_matches, api_matches):
-    if audit["catalog_sha256"] != BASELINE or len(audit["tools"]) != 126:
+    if audit["catalog_sha256"] not in BASELINE_DIGESTS or len(audit["tools"]) != 126:
         raise ValueError("unexpected V1 baseline")
     if not default_names <= audit["tools"].keys() or len(default_names) != 7:
         raise ValueError("unexpected offline runtime")
@@ -72,7 +75,7 @@ def report(audit, default_names, runtime_matches, api_matches):
                           input_gap=None if paths else item["remaining_reason"],
                           role=item["native_role"], semantic_review=RISKS.get(name))
     pending = [k for k, row in rows.items() if not row["matching_inputs"]]
-    return dict(baseline_sha256=BASELINE, runtime_catalog=len(rows),
+    return dict(baseline_sha256=audit["catalog_sha256"], runtime_catalog=len(rows),
                 offline_runtime_matches=sorted(default_names & runtime_matches),
                 offline_api_matches=sorted(api_matches),
                 matching_inputs=len(rows) - len(pending), unmatched_inputs=pending,
@@ -85,7 +88,10 @@ def report(audit, default_names, runtime_matches, api_matches):
 def run(catalog):
     import audit_workbuddy_inputs as audit
     from hashlib import sha256
-    if catalog.stat().st_size > 4_194_304 or sha256(catalog.read_bytes()).hexdigest() != BASELINE:
+    if catalog.stat().st_size > 4_194_304:
+        raise ValueError("reconcile changed V1 catalog first")
+    initial = sha256(catalog.read_bytes()).hexdigest()
+    if initial not in BASELINE_DIGESTS:
         raise ValueError("reconcile changed V1 catalog first")
     inventory = audit.run(ROOT, catalog)
     import core_migration
@@ -99,7 +105,7 @@ def run(catalog):
            (workbuddy_api, workbuddy_runtime, migration_schema, core_migration)):
         raise ValueError("mixed package")
     source, digest = core_migration.read_catalog(catalog)
-    if digest != BASELINE:
+    if digest != initial or inventory["catalog_sha256"] != initial:
         raise ValueError("catalog changed")
     # No live discovery: the registry includes gated and hidden operations.
     runtime = audit.registered(workbuddy_runtime.create(
