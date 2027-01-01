@@ -169,7 +169,7 @@ def status(key, details=False):
     if state == "failed" and result.get("stage") == "runner":
         try:
             detail = shapes.read_json(path / "geometry_failure.json")
-            step = detail.get("step")
+            step = detail.get("step") if isinstance(detail, dict) else None
             if type(step) is int and 1 <= step <= 64:
                 result.update(failed_operation=step, retry_allowed=False)
         except (OSError, ValueError, TypeError, RecursionError):
@@ -196,6 +196,8 @@ def status(key, details=False):
             if shape not in runtime774.CSHARP_SHAPES or "artifact_sha256" not in record:
                 raise ValueError("unexpected C# artifact")
             _check_csharp(receipt, expected)
+            import csharp774
+            result.update(csharp774.native_proof(request, receipt))
             if receipt["volume_mm3"] != record["volume_mm3"]:
                 raise ValueError("saved receipt changed since completion")
             result.update(channel="csharp", reopened=True, volume_mm3=receipt["volume_mm3"],
@@ -310,6 +312,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
             details = {"shape": "box", "dimensions_mm": data}
         if channel == "csharp":
             _check_csharp(receipt, volume)
+            csharp774.native_proof(data, receipt)
             details["volume_mm3"] = receipt["volume_mm3"]
         details["channel"] = channel
     except subprocess.TimeoutExpired:
@@ -343,7 +346,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         params: dict[str, object] | None = None,
         engine: Literal["auto", "csharp", "python"] = "auto",
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. C# supports compound, parametric, native_hub and native_shaft. Only the two native C# recipes return edit_verified and expressions. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")

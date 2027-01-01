@@ -8,7 +8,7 @@
 只做 UG 环境检查，不打开 UG、不提交模型、不改系统设置。
 调用 nxak2_adapt 的 dev_discover_nx，参数 {"shape":"flange"}。分别列出每个安装的 build 和 requested_runtime 中的 external_python、embedded_python、python_module_state、managed_state、channel、supported_shapes、reason 和 next_action。
 如果已选定安装，可以用 nxak2_api 的 dev_environment 核对该安装的 box_runtime。
-请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第三轮。不要发送本机路径和许可信息。
+请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第四轮。不要发送本机路径和许可信息。
 ```
 
 无 MCP 时，从解压根目录运行以下命令。将示例路径改成本机目标安装根目录。
@@ -24,7 +24,7 @@ py -3.12 -I -B v2/runtime774.py --root "D:\Program Files\Siemens\NX1872" --shape
 | 本机条件 | 自动处理 |
 |---|---|
 | 检出 Python 3.7 及更高的 3.x | 默认 Python，仍须核对 NXOpen、配方和许可 |
-| Python 3.6 | 优先匹配 C#，Python 可作为十二种形状（下方十一种加 arc_extrude）的候选 |
+| Python 3.6 | 优先匹配 C#，Python 可作为十二种形状（四种基础形状、七种组合零件及 arc_extrude）的候选 |
 | Python 3.5 | 优先匹配 C#，Python 仅支持四种基础形状 |
 | 更早的解释器 | 仅考虑同一安装中匹配的 C# 组件 |
 | 多个版本 DLL、路径不安全、缺少运行器 | 停止，检查目标安装 |
@@ -46,6 +46,25 @@ C# 另支持以下七种组合零件。尺寸单位均为毫米，预检与提�
 
 C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另核对圆柱面位置和尺寸。
 
+## C# 复杂零件与原生特征
+
+本轮 C# 共 15 种候选配方。除上面的 11 种外，还有以下四种。所有组合步骤按顺序操作一个结果实体。用户不能传入脚本或选择已有零件。
+
+| shape | 用法与边界 |
+|---|---|
+| compound | [组合示例](examples/compound-parts.json) 支持以 box、cylinder、cone、sphere 建实体，或以 extrude、revolve 起步。后续可求和、求差、求交、钻孔、矩形和环形孔阵列、按直边范围倒角或倒圆。 |
+| parametric | [变量示例](examples/parametric-parts.json) 在宿主机计算变量、派生值与约束，再生成组合零件。修改变量后另建一件。 |
+| native_hub | 轮毂参数 `{"od":60,"plate":8,"hub":30,"rise":15,"bore":12}`，总高关联底板厚度与凸台高度。 |
+| native_shaft | 阶梯轴参数 `{"d1":50,"d2":35,"d3":22,"l1":10,"l2":20,"l3":15,"bore":8,"recess":16,"depth":5}`，保留分段长度、孔和沉孔尺寸。 |
+
+compound 和 parametric 需要独立计算的 expected_mm3，限 2 至 32 个步骤、最多 32 个孔。展开后的 C# 数字参数串最多 24000 字符。多实体分离、无效切削、孔的贯穿状态不符或边选择不唯一时停止。原生轮毂与阶梯轴的 C# 通道在保存重开后临时改变一项长度，检查实体重建，撤销并复核。仅当结果含 edit_verified=true 和 expressions 时，才能报告该项改参验证成功。不得据此推断支持任意已有零件编辑。
+
+## Agent 自动检查顺序
+
+1. 用实际 shape 调用 dev_discover_nx。核对目标 build、routing_state、architecture_state、python_shapes、csharp_shapes 与 csharp_limits。遇到 conflict 或 blocked 时停下并读 next_action。unverified 表示证据不完整，需核对安装。static_candidate 只代表静态检查通过。
+2. 使用 nxak_check_model 校验具体配方。csharp_recipe_supported 只表示参数可以编码。若自动通道为 C# 且该值为 false，停止。切勿为绕开失败而替换 DLL 或更改系统设置。
+3. 确认选定版本、许可和新建零件范围后，用 engine=auto 提交一次。记录 task_id，核对最终 channel、体积、文件摘要和重开信息。版本或架构冲突时先检查对应安装的运行器、Python DLL 和 NXOpen.pyd，保留原有配置。
+
 ## NX 12.0.2.9 排障
 
 旧版报错 `No module named contextvars` 时，不用替换 python36.dll 或向 UG 注入第三方模块。使用本轮独立目录生成的配置，新开会话核对 dev_discover_nx 支持 shape。若使用 WorkBuddy 原生插件，可调用 nxak2-api 的 dev_environment 检查 box_runtime，确认插件已升级。official_mcp.available 只描述官方服务，与本项目后台服务分开判断。
@@ -60,6 +79,6 @@ C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另�
 
 只在获准新建隔离零件后提交一次。长方体示例参数为 `{"shape":"box","length":20,"width":12,"height":5}`。显式测试 C# 时，先确认形状在 csharp_shapes 中，再将 `"engine":"csharp"` 加入同一次提交。其他形状使用 params 对象。
 
-保留 task_id，用同一服务查询 nx_background_status 和 nx_background_result。成功时核对 channel、artifact_integrity 和相对路径。C# 还需 reopened=true 和实测体积，示例预期为 1200 mm³。若请求失败、超时或状态不明，保留记录并停止，不能自动换通道重提。旧任务可能没有 channel 字段。
+保留 task_id，用同一服务查询 nx_background_status 和 nx_background_result。成功时核对 channel、artifact_integrity 和相对路径。C# 还需 reopened=true 和实测体积，示例预期为 1200 mm³。若有 failed_operation，它是孔阵列展开后从 1 开始的操作编号。若请求失败、超时或状态不明，保留记录并停止，不能自动换通道重提。旧任务可能没有 channel 字段。
 
 本轮范围仅限独立后台建模。前台实时桥、图纸 Journal、检查与编辑等操作有各自要求。复杂零件不能自动改成基础形状。

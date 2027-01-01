@@ -228,6 +228,229 @@ public class Box774
         return features[0];
     }
 
+    static int Count(double n, int low, int high)
+    {
+        Require(n == (int)n && n >= low && n <= high);
+        return (int)n;
+    }
+
+    static bool Same(double a, double b)
+    {
+        return Math.Abs(a-b) <= Math.Max(1e-6*Math.Abs(b), Math.Min(0.001,1e-4*Math.Abs(b)));
+    }
+
+    static double[] Mass(UFModl model, Tag body)
+    {
+        double[] settings = new double[11], mass = new double[47];
+        settings[0] = 0.99999;
+        model.AskMassProps3d(new Tag[] { body }, 1, 1, 3, 1.0, 1, settings, mass, new double[13]);
+        // UF unit system 3 reports square and cubic centimetres.
+        mass[0] *= 100; mass[1] *= 1000;
+        Require(mass[0] > 0 && mass[1] > 0 && !Double.IsInfinity(mass[1]));
+        return mass;
+    }
+
+    static Body OnlySolid(Part part)
+    {
+        Body[] bodies = part.Bodies.ToArray();
+        Require(bodies.Length == 1 && bodies[0].IsSolidBody);
+        return bodies[0];
+    }
+
+    // Each operand is a fresh solid. Verify its measured size before consuming
+    // it. No feature IDs, selection handles or expressions enter from outside.
+    static double Operand(UFModl model, int op, double[] v, ref int pos, out Tag body)
+    {
+        int i = pos;
+        pos += op == 1 || op == 5 ? 6 : op == 2 ? 8 : op == 3 ? 9 : 4;
+        Require(pos <= v.Length);
+        double[] at = { v[i], v[i+1], v[i+2] };
+        double a = v[i+3], expected;
+        Require(a >= 0.01);
+        Tag f;
+        if (op == 1)
+        {
+            Require(v[i+4] >= 0.01 && v[i+5] >= 0.01);
+            expected = a*v[i+4]*v[i+5];
+            model.CreateBlock1(FeatureSigns.Nullsign, at, new string[] { Num(a), Num(v[i+4]), Num(v[i+5]) }, out f);
+        }
+        else if (op == 4)
+        {
+            expected = Math.PI*a*a*a/6;
+            model.CreateSphere1(FeatureSigns.Nullsign, at, Num(a), out f);
+        }
+        else
+        {
+            double h = v[i+(op == 3 ? 5 : 4)];
+            Require(h >= 0.01);
+            double[] axis = { 0, 0, -1 };
+            if (op == 5)
+            {
+                Require(a >= 0.02 && at[2]-h >= -100000);
+                Count(v[i+5], 0, 1);
+            }
+            else
+            {
+                double norm = 0;
+                for (int j = 0; j < 3; j++) { axis[j] = v[pos-3+j]; norm += axis[j]*axis[j]; }
+                Require(norm >= 1e-18);
+                for (int j = 0; j < 3; j++) axis[j] /= Math.Sqrt(norm);
+            }
+            if (op == 3)
+            {
+                double b = v[i+4];
+                Require(b >= 0 && b < a);
+                expected = Math.PI*h*(a*a+a*b+b*b)/12;
+                model.CreateCone1(FeatureSigns.Nullsign, at, Num(h), new string[] { Num(a), Num(b) }, axis, out f);
+            }
+            else
+            {
+                expected = Math.PI*h*a*a/4;
+                model.CreateCyl1(FeatureSigns.Nullsign, at, Num(h), Num(a), axis, out f);
+            }
+        }
+        model.AskFeatBody(f, out body);
+        double volume = Mass(model, body)[1];
+        Require(Same(volume, expected));
+        return volume;
+    }
+
+    static double ProfileLow(string shape, double[] values)
+    {
+        double zLow = 0;
+        int start = shape == "extrude" ? 4 : 7;
+        double count = values[start-1], reverse = values[start == 4 ? 2 : 1];
+        Require(count == (int)count && count >= 3 && count <= 64 && values[0] >= 0.01 &&
+                (reverse == 0 || reverse == 1));
+        if (shape == "extrude")
+        {
+            Require(values[1] >= 0 && values[1]+values[0] <= 100000);
+            zLow = reverse == 1 ? -values[1]-values[0] : values[1];
+        }
+        else Require(values[0] <= 360 && values.Length == start + 2*count);
+        return zLow;
+    }
+
+    static void StartProfile(Part part, UFModl model, bool turn, double[] v, ref int pos)
+    {
+        int len = Count(v[pos++], 10, 228);
+        Require(pos+len <= v.Length);
+        double[] dims = new double[len], min = { 1e10, 1e10, 1e10 }, max = { -1e10, -1e10, -1e10 };
+        Array.Copy(v, pos, dims, 0, len);
+        pos += len;
+        string shape = turn ? "revolve" : "extrude";
+        double low = ProfileLow(shape, dims);
+        double[,] holes = Holes(shape, dims);
+        Profile(part, model, dims, turn, low, min, max);
+        for (int j = 0; j < holes.GetLength(0); j++)
+        {
+            double x = holes[j,0], y = holes[j,1], d = holes[j,2];
+            Bore(model, OnlySolid(part).Tag, x, y, d, dims[0], low);
+            CheckCylinder(model, OnlySolid(part), 2, new double[] { x, y, low }, d, dims[0]);
+        }
+        double[] at = new double[3], extent = new double[3];
+        model.AskBoundingBoxExact(OnlySolid(part).Tag, Tag.Null, at, new double[3,3], extent);
+        for (int i = 0; i < 3; i++)
+            Require(Math.Abs(at[i]-min[i]) < 0.001 && Math.Abs(extent[i]-(max[i]-min[i])) < 0.001);
+    }
+
+    // Use only unique linear edges in the current result. A prior step's
+    // topology cannot be reused after a cut or blend.
+    static void Finish(Part part, UFModl model, bool blend, double[] v, ref int pos)
+    {
+        Require(pos+2 <= v.Length);
+        double size = v[pos++];
+        int count = Count(v[pos++], 1, 32);
+        Require(size >= 0.01 && pos+6*count <= v.Length);
+        Edge[] lines = OnlySolid(part).GetEdges();
+        Tag[] selected = new Tag[count];
+        for (int i = 0; i < count; i++, pos += 6)
+        {
+            foreach (Edge line in lines)
+            {
+                if (line.SolidEdgeType != Edge.EdgeType.Linear) continue;
+                Point3d a, b;
+                line.GetVertices(out a, out b);
+                double[] limits = { Math.Min(a.X,b.X), Math.Min(a.Y,b.Y), Math.Min(a.Z,b.Z),
+                                    Math.Max(a.X,b.X), Math.Max(a.Y,b.Y), Math.Max(a.Z,b.Z) };
+                bool match = true;
+                for (int j = 0; j < 6; j++) if (Math.Abs(limits[j]-v[pos+j]) > 0.001) match = false;
+                if (!match) continue;
+                Require(selected[i] == Tag.Null && Array.IndexOf(selected, line.Tag) < 0);
+                selected[i] = line.Tag;
+            }
+            Require(selected[i] != Tag.Null);
+        }
+        Tag feature;
+        if (blend) model.CreateBlend(Num(size), selected, 0, 0, 0, 0.001, out feature);
+        else model.CreateChamfer(1, Num(size), Num(size), "45", selected, out feature);
+    }
+
+    static double[] Compound(Part part, UFModl model, double[] v, double[] min, double[] max, ref int step)
+    {
+        int n = Count(v[0], 2, 63), pos = 1, holes = 0, faces = 0;
+        double[] previous = new double[2];
+        for (int k = 0; k < n; k++)
+        {
+            step = k+1;
+            Require(pos+2 <= v.Length);
+            int op = Count(v[pos++], 1, 9);
+            int mode = Count(v[pos++], k > 0 && op <= 5 ? 1 : 0, k > 0 && op <= 5 ? 3 : 0);
+            int start = pos;
+            double operand = 0;
+            if (op == 6 || op == 7)
+            {
+                Require(k == 0 && pos < v.Length);
+                StartProfile(part, model, op == 7, v, ref pos);
+            }
+            else if (op >= 8)
+            {
+                Require(k > 0);
+                Finish(part, model, op == 9, v, ref pos);
+            }
+            else
+            {
+                if (op == 5) Require(mode == 2 && ++holes <= 32);
+                Tag target = k == 0 ? Tag.Null : OnlySolid(part).Tag;
+                Tag tool;
+                operand = Operand(model, op, v, ref pos, out tool);
+                if (k != 0)
+                {
+                    Require(tool != target && part.Bodies.ToArray().Length == 2);
+                    int count;
+                    Tag[] result;
+                    if (mode == 1) model.UniteBodies(target, tool);
+                    else if (mode == 2) model.SubtractBodies(target, tool, out count, out result);
+                    else model.IntersectBodies(target, tool, out count, out result);
+                }
+            }
+            Body solid = OnlySolid(part);
+            int current = solid.GetFaces().Length;
+            double[] reading = Mass(model, solid.Tag);
+            double before = previous[1], after = reading[1];
+            Require(Math.Abs(after-before) > 1e-10*Math.Max(before,after));
+            if (op == 5)
+            {
+                double d = v[start+3], h = v[start+4];
+                bool through = v[start+5] == 1;
+                double area = Math.PI*d*(h-(through ? d/2 : 0));
+                Require(Same(before-after,operand) && current-faces == (through ? 1 : 2));
+                Require(Math.Abs(reading[0]-previous[0]-area) <= 1e-6*Math.Max(1,Math.Abs(area)));
+                CheckCylinder(model, solid, 2, new double[] { v[start], v[start+1], v[start+2]-h }, d, h);
+            }
+            else if (op >= 8) Require(current > faces);
+            else if (mode == 1) Require(after >= Math.Max(before,operand)*(1-1e-7) && after <= (before+operand)*(1+1e-7));
+            else if (mode == 2) Require(after < before && before-after <= operand*(1+1e-6));
+            else if (mode == 3) Require(after < before && after <= operand*(1+1e-6));
+            previous = reading;
+            faces = current;
+        }
+        Require(pos == v.Length);
+        model.AskBoundingBoxExact(OnlySolid(part).Tag, Tag.Null, min, new double[3,3], max);
+        for (int j = 0; j < 3; j++) max[j] += min[j];
+        return previous;
+    }
+
     public static void Main(string[] args)
     {
         string folder = Path.GetFullPath(Read("NXAK_BOX_DIR"));
@@ -237,7 +460,8 @@ public class Box774
         for (DirectoryInfo dir = new DirectoryInfo(folder); dir != null; dir = dir.Parent)
             Require((dir.Attributes & FileAttributes.ReparsePoint) == 0);
         string shape = Read("NXAK_SHAPE");
-        Require(shape == "box" || shape == "sphere" || shape == "cylinder" || shape == "cone" ||
+        bool compound = shape == "compound" || shape == "parametric";
+        Require(compound || shape == "box" || shape == "sphere" || shape == "cylinder" || shape == "cone" ||
                 shape == "tube" || shape == "flange" || shape == "shaft" || shape == "plate" ||
                 shape == "array_plate" || shape == "extrude" || shape == "revolve");
         bool profile = shape == "extrude" || shape == "revolve";
@@ -248,7 +472,8 @@ public class Box774
         string digest = Read("NXAK_REQUEST_DIGEST");
         Require(digest.Length == 64 && digest.Trim("0123456789abcdef".ToCharArray()).Length == 0);
         string[] dims = Read("NXAK_BOX_MM").Split(',');
-        if (profile) Require(dims.Length >= 10 && dims.Length <= 228);
+        if (compound) Require(dims.Length >= 13 && dims.Length <= 6400);
+        else if (profile) Require(dims.Length >= 10 && dims.Length <= 228);
         else if (array) Require(dims.Length == 10);
         else if (shape == "shaft") Require(dims.Length >= 2 && dims.Length <= 48 && dims.Length%2 == 0);
         else if (shape == "plate") Require(dims.Length >= 3 && dims.Length <= 99 && dims.Length%3 == 0);
@@ -258,28 +483,15 @@ public class Box774
         {
             double n = Double.Parse(dims[i], NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
             double low = shape == "box" ? 0.001 : (shape == "cone" && i == 1 ? 0.0 : 0.01);
-            if (profile) low = -100000;
+            if (profile || compound) low = -100000;
             if (array && (i == 5 || i == 6 || i == 9)) low = 0;
             Require(n >= low && n <= 100000);
             values[i] = n;
         }
         if (shape == "cone") Require(values[1] < values[0]);
 
-        double zLow = 0;
+        double zLow = profile ? ProfileLow(shape, values) : 0;
         double[] min = { 1e10, 1e10, 1e10 }, max = { -1e10, -1e10, -1e10 };
-        if (profile)
-        {
-            int start = shape == "extrude" ? 4 : 7;
-            double count = values[start-1], reverse = values[start == 4 ? 2 : 1];
-            Require(count == (int)count && count >= 3 && count <= 64 && values[0] >= 0.01 &&
-                    (reverse == 0 || reverse == 1));
-            if (shape == "extrude")
-            {
-                Require(values[1] >= 0 && values[1]+values[0] <= 100000);
-                zLow = reverse == 1 ? -values[1]-values[0] : values[1];
-            }
-            else Require(values[0] <= 360 && values.Length == start + 2*count);
-        }
         double height = shape == "extrude" ? values[0] : values.Length > 2 ? values[2] : 0;
         double chamfer = array ? values[8] : 0;
         double[,] holes = Holes(shape, values);
@@ -302,7 +514,24 @@ public class Box774
         Tag feature;
         double[] origin = new double[3];
         double[] up = { 0.0, 0.0, 1.0 };
-        if (shape == "sphere")
+        double[] prior = null;
+        if (compound)
+        {
+            int step = 0;
+            try { prior = Compound(part, model, values, min, max, ref step); }
+            catch
+            {
+                // A failed plan never gets a success receipt. Retain just the
+                // one-based operation index after expansion of hole patterns.
+                if (step > 0)
+                    using (FileStream note = new FileStream(Path.Combine(folder, "geometry_failure.json"),
+                                                            FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    using (StreamWriter writer = new StreamWriter(note, System.Text.Encoding.ASCII))
+                        writer.Write("{\"step\":" + step.ToString(CultureInfo.InvariantCulture) + "}");
+                throw;
+            }
+        }
+        else if (shape == "sphere")
             model.CreateSphere1(FeatureSigns.Nullsign, origin, dims[0], out feature);
         else if (shape == "cylinder")
             model.CreateCyl1(FeatureSigns.Nullsign, origin, dims[1], dims[0], up, out feature);
@@ -355,7 +584,7 @@ public class Box774
         model.AskBoundingBoxExact(bodies[0].Tag, Tag.Null, corner, new double[3,3], lengths);
         for (int i = 0; i < 3; i++)
         {
-            if (profile)
+            if (profile || compound)
             {
                 Require(Math.Abs(corner[i]-min[i]) < 0.001 && Math.Abs(corner[i]+lengths[i]-max[i]) < 0.001);
                 continue;
@@ -379,10 +608,8 @@ public class Box774
                 x += values[i+1];
             }
         }
-        double[] settings = new double[11];
-        settings[0] = 0.99999;
-        double[] mass = new double[47];
-        model.AskMassProps3d(new Tag[] { bodies[0].Tag }, 1, 1, 3, 1.0, 1, settings, mass, new double[13]);
+        double[] mass = Mass(model, bodies[0].Tag);
+        if (compound) Require(Same(mass[1], prior[1]) && Same(mass[0], prior[0]));
         // UF units 3 return centimetres. Check the large end of the cone is at Z=0.
         if (shape == "cone")
         {
@@ -390,7 +617,7 @@ public class Box774
             double centroid = values[2] * (1 + 2*r + 3*r*r) / (4 * (1 + r + r*r));
             Require(Math.Abs(10 * mass[5] - centroid) < 0.001);
         }
-        double volume = mass[1] * 1000.0;
+        double volume = mass[1];
         Require(volume > 0 && !Double.IsInfinity(volume));
         using (FileStream stream = new FileStream(proof, FileMode.CreateNew, FileAccess.Write, FileShare.None))
         using (StreamWriter writer = new StreamWriter(stream, System.Text.Encoding.ASCII))

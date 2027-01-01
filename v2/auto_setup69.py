@@ -268,6 +268,10 @@ def _menu(compact=False, custom=False):
             runtime = result["box_runtime"]
             print("NX embedded Python:", runtime["embedded_python"] or runtime["python_state"])
             print("Box channel (static check only):", runtime["channel"], runtime["reason"])
+            print("Routing evidence:", runtime["routing_state"], "native binaries:", runtime["architecture_state"])
+            if runtime["routing_state"] != "static_candidate":
+                print("Review before modeling:", runtime["next_action"])
+            print("Python candidates:", ", ".join(runtime["python_shapes"]) or "none")
             print("C# candidates:", ", ".join(runtime["csharp_shapes"]) or "none")
             if "*" not in runtime["supported_shapes"]:
                 print("Limited background shapes:", ", ".join(runtime["supported_shapes"]) or "none")

@@ -75,7 +75,7 @@ V2_FILES = [
     "api_diagnostics.py",
     "authorized_journal.py",
     "background.py",
-    "RUNTIME774.md", "runtime774.py", "csharp774.py", "Box774.cs",
+    "RUNTIME774.md", "runtime774.py", "csharp774.py", "Box774.cs", "Native774.cs",
     "tests/test_runtime774.py", "tests/test_csharp774.py",
     "tests/test_python774.py", "tests/test_channel774.py",
     "background_batch.py",

@@ -151,7 +151,64 @@ class RuntimeRouting(TestCase):
         self.assertEqual(decision["channel"], "python")
         self.managed(self.bin)
         self.assertEqual(runtime.select(self.root, "flange")["channel"], "csharp")
-        self.assertIsNone(runtime.select(self.root, "compound")["channel"])
+        for shape in ("compound", "parametric", "native_hub", "native_shaft"):
+            chosen = runtime.select(self.root, shape)
+            self.assertEqual(chosen["channel"], "csharp")
+            self.assertFalse(chosen["python_candidate"])
+        self.assertEqual(chosen["csharp_limits"]["compound"]["solids"], ["box", "cylinder", "cone", "sphere"])
+        self.assertEqual(chosen["csharp_limits"]["parametric"]["cuts"], ["hole", "grid", "circle"])
+        self.assertIsNone(runtime.select(self.root, "native_edit")["channel"])
+
+    @staticmethod
+    def header(code):
+        # Synthetic header only. The detector never loads or runs this image.
+        return (b"MZ" + bytes(58) + (64).to_bytes(4, "little") + b"PE\x00\x00"
+                + code.to_bytes(2, "little"))
+
+    def test_nx12_native_machine_and_interpreter_build_evidence(self):
+        self.versioned()["python36.dll"] = "3.6.5150.1013"
+        for name in ("python36.dll", "NXOpen.pyd", "run_journal.exe"):
+            (self.bin / name).write_bytes(self.header(0x8664))
+        report = runtime.select(self.root, "extrude")
+        self.assertEqual(report["architecture_state"], "matched")
+        self.assertEqual(report["python_builds"], ["3.6.5150.1013"])
+        self.assertEqual(report["routing_state"], "static_candidate")
+        self.assertEqual(len(report["python_shapes"]), 12)
+        self.assertNotIn("compound", report["python_shapes"])
+        self.assertNotIn(str(self.root), json.dumps(report))
+        self.assertFalse(report["execution_verified"])
+        self.assertFalse(report["license_checked"])
+        self.assertEqual(runtime.select(self.root, "compound")["routing_state"], "blocked")
+        self.managed(self.bin)
+        report = runtime.select(self.root, "compound")
+        self.assertEqual(report["channel"], "csharp")
+        self.assertNotIn("compound", report["python_shapes"])
+        self.assertEqual(report["csharp_limits"]["compound"]["first_profiles"], ["extrude", "revolve"])
+
+    def test_architecture_conflict_stops_all_channels(self):
+        self.versioned()["python36.dll"] = "3.6.5150.1013"
+        self.managed(self.bin)
+        binaries = ("python36.dll", "NXOpen.pyd", "run_journal.exe")
+        for different in binaries:
+            for name in binaries:
+                (self.bin / name).write_bytes(self.header(0x14C if name == different else 0x8664))
+            report = runtime.select(self.root, "native_hub")
+            self.assertEqual(report["routing_state"], "conflict")
+            self.assertEqual(report["reason"], "architecture_conflict")
+            self.assertIsNone(report["channel"])
+            self.assertEqual(report["csharp_shapes"], [])
+            self.assertFalse(report["python_candidate"])
+
+    def test_unknown_machine_is_not_a_matching_architecture(self):
+        self.versioned()["python36.dll"] = "3.6.5150.1013"
+        (self.bin / "run_journal.exe").write_bytes(self.header(0x8664))
+        (self.bin / "NXOpen.pyd").write_bytes(self.header(0x8664))
+        for invalid in (b"", b"MZ" + bytes(58) + bytes([255]) * 4, self.header(0)):
+            (self.bin / "python36.dll").write_bytes(invalid)
+            report = runtime.select(self.root)
+            self.assertEqual(report["architecture_state"], "unverified")
+            self.assertEqual(report["routing_state"], "unverified")
+            self.assertFalse(report["execution_verified"])
 
     def test_old_ugii_only_layout(self):
         self.versioned()

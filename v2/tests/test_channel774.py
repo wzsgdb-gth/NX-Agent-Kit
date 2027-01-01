@@ -111,6 +111,35 @@ class Channels(TestCase):
             py.assert_not_called()
         self.assertEqual(bg.status(self.key)["state"], "failed")
 
+    def test_legacy_managed_native_rechecks_proof(self):
+        p = dict(od=60, plate=8, hub=30, rise=15, bore=12)
+        self.data = dict(shape="native_hub", params=p)
+        (self.path / "request.json").write_text(json.dumps(self.data))
+        rows = {"nxak_" + k: {"mm": v} for k, v in p.items()}
+        rows["nxak_height"] = dict(mm=23, formula="nxak_plate+nxak_rise")
+        self.assertEqual(self.run_job(volume_mm3=bg.shapes.recipe(self.data)[2],
+                                      expressions=rows, edit_verified=True), 1)
+        result = bg.status(self.key, True)
+        self.assertTrue(result["edit_verified"])
+        self.assertEqual(result["expressions"], rows)
+        saved = self.path / "saved.json"
+        proof = json.loads(saved.read_text())
+        proof["expressions"]["nxak_height"]["formula"] = "23"
+        saved.write_text(json.dumps(proof))
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+
+    def test_managed_failure_operation_only(self):
+        bg.write(self.path, "failed", stage="runner", channel="csharp", diagnostic="runner_failed")
+        note = self.path / "geometry_failure.json"
+        for payload in ([], {"step": True}, {"step": 100}, {"step": "1"}):
+            note.write_text(json.dumps(payload))
+            self.assertNotIn("failed_operation", bg.status(self.key))
+        note.write_text(json.dumps({"step": 4, "path": "private_marker"}))
+        result = bg.status(self.key)
+        self.assertEqual(result["failed_operation"], 4)
+        self.assertNotIn("private_marker", json.dumps(result))
+
     def test_worker_exits_before_ack(self):
         submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
         with patch("subprocess.Popen") as popen:

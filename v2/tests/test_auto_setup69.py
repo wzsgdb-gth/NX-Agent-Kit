@@ -196,6 +196,16 @@ class Setup(TestCase):
         (folder / "Managed/NXOpen.UF.dll").unlink()
         self.assertFalse(auto.setup(root=self.root, diagnose=True)["capabilities"]["background"])
 
+    def test_machine_conflict_disables_only_background(self):
+        def machine(path):
+            return "x86" if path.suffix == ".pyd" else "x64"
+        with patch.object(auto.runtime774, "_machine", side_effect=machine):
+            reply = auto.setup(root=self.root, diagnose=True)
+        self.assertFalse(reply["capabilities"]["background"])
+        self.assertTrue(reply["capabilities"]["api"])
+        self.assertEqual(reply["box_runtime"]["routing_state"], "conflict")
+        self.assertEqual(reply["box_runtime"]["reason"], "architecture_conflict")
+
     def test_old_python_dll_conflict_blocks_profile(self):
         (self.root / "NXBIN/python/python35.dll").touch()
         result = auto.setup(root=self.root, diagnose=True)

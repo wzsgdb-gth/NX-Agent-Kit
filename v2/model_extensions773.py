@@ -57,7 +57,18 @@ def nxak_check_model(
         request = submit = {"shape": shape, "params": params}
     digest(request)
     _, _, expected = recipe(request)
+    # Check the exact numeric protocol too. This is independent of local NX
+    # discovery and cannot confer execution permission or start a worker.
+    import csharp774
+    managed = shape in csharp774.SHAPES
+    if managed:
+        try:
+            csharp774.validate(request)
+        except ValueError:
+            managed = False
     return {
+        "csharp_recipe_supported": managed,
+        "execution_verified": False,
         "expected_mm3": expected,
         "submit_arguments": submit,
         "scope": "recipe_only",

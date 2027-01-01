@@ -186,6 +186,57 @@ class SolidChannel(TestCase):
                     cs.validate(data)
         self.launch.assert_not_called()
 
+    def test_compound_numeric_protocol(self):
+        steps = [dict(op="box", l=10, w=12, h=3),
+                 dict(op="cylinder", mode="unite", origin=[4, 5, 3], d=5, h=9, dir=[0, 0, 4]),
+                 dict(op="hole", x=4, y=5, top=12, d=2, depth=12, through=True)]
+        self.submit_shape("compound", dict(steps=steps, expected_mm3=360 + 44.25 * math.pi))
+        self.assertEqual(",".join(cs._prepare(self.data)[1]),
+                         "3,1,0,0,0,0,10,12,3,2,1,4,5,3,5,9,0,0,1,5,2,4,5,12,2,12,1")
+        steps[1]["mode"] = "unite,2"
+        with self.assertRaises(ValueError):
+            cs.validate(self.data)
+        self.launch.assert_not_called()
+
+    def test_examples_expand_without_scripts_or_variable_names(self):
+        for name in ("compound", "parametric"):
+            source = Path(cs.__file__).with_name("examples") / (name + "-parts.json")
+            for request in json.loads(source.read_text(encoding="utf8")):
+                shape, fields, filename, volume = cs._prepare(request)
+                self.assertEqual((shape, filename), (name, "model.prt"))
+                self.assertGreater(volume, 0)
+                self.assertGreaterEqual(int(fields[0]), 2)
+                for field in fields:
+                    self.assertRegex(field, r"^-?[0-9]+(?:[.][0-9]+)?$")
+        self.launch.assert_not_called()
+
+    def test_native_parameter_verification(self):
+        hub = dict(od=60, plate=8, hub=30, rise=15, bore=12)
+        self.submit_shape("native_hub", hub)
+        self.assertEqual(cs._prepare(self.data)[1], ("60", "8", "30", "15", "12"))
+        rows = {"nxak_" + k: {"mm": v} for k, v in hub.items()}
+        rows["nxak_height"] = dict(mm=23, formula="nxak_plate+nxak_rise")
+        self.report.update(expressions=rows, edit_verified=True, volume_mm3=cs.shapes.recipe(self.data)[2])
+        result = self.execute()
+        self.assertTrue(result["edit_verified"])
+        self.assertEqual(result["expressions"], rows)
+        self.assertTrue(self.launch.call_args.args[0][1].endswith("Native774.cs"))
+        for field in (dict(edit_verified=1), dict(expressions={})):
+            with self.assertRaises(ValueError):
+                cs.native_proof(self.data, dict(result, **field))
+        result["expressions"]["nxak_height"]["formula"] = "23"
+        with self.assertRaises(ValueError):
+            cs.native_proof(self.data, result)
+
+    def test_native_shaft_order_and_clearance(self):
+        shaft = dict(d1=50, d2=35, d3=22, l1=10, l2=20, l3=15, bore=8, recess=16, depth=5)
+        self.submit_shape("native_shaft", shaft)
+        self.assertEqual(",".join(cs._prepare(self.data)[1]), "50,35,22,10,20,15,8,16,5")
+        shaft["recess"] = 4
+        with self.assertRaises(ValueError):
+            cs.validate(self.data)
+        self.launch.assert_not_called()
+
     def test_wrong_job(self):
         self.env["NXAK_BLOCK_JOB"] = "c" * 32
         with self.assertRaises(ValueError):
