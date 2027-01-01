@@ -374,6 +374,7 @@
     "v2/doctor.py",
     "v2/draft_solver.py",
     "v2/drawing771.py",
+    "v2/drawing_background775.py",
     "v2/drawing_client771.py",
     "v2/drawing_live771.py",
     "v2/drawing_mcp771.py",

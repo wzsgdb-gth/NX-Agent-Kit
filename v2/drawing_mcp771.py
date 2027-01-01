@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import channel
 import drawing_live771 as live
 import plan771
+import drawing_background775
 
 
 def read_image(path):
@@ -45,8 +46,9 @@ class Session:
             if self.image and doc.get("image_sha256") != self.image[2]:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
             steps, summary = plan771.compile_plan(doc)
+            background = drawing_background775.candidate(doc, steps, summary)
             self.pending = (summary["digest"], time.monotonic()+900, plan771.canonical(doc))
-            return dict(summary, reviewed=True, image_bound=bool(self.image),
+            return dict(summary, background=background, reviewed=True, image_bound=bool(self.image),
                         recovery=dict(per_step=1, total=3, requires_verified_undo=True),
                         nx_executed=False, dimensions=doc["drawing"]["dimensions"],
                         expanded_steps=steps, target=doc["target"],
@@ -92,7 +94,7 @@ def serve(image_path):
     @mcp.tool()
     def nxak_drawing_read() -> list:
         """Return the explicitly selected drawing to the vision agent with its image_sha256 and plan contract.
-        Without a file use the user's attached image. Read every view, identify missing sizes, then design steps."""
+        Without a file use the user's attached image. Read every view, identify missing sizes, include independent hole_groups and review for background modeling."""
         contract = (Path(__file__).parent / "DRAWING771.md").read_text("utf8")
         if not agent.image:
             return ["Use an attached drawing in this conversation.\n"+contract]
@@ -102,7 +104,7 @@ def serve(image_path):
     @mcp.tool()
     def nxak_drawing_review(document_json: str) -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.
-        No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
+        Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
         return agent.review(document_json)
 
     @mcp.tool()

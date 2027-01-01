@@ -129,3 +129,76 @@ class DrawingPlan(unittest.TestCase):
         plan771._check_layout([stock,("Cut","cut","cyl","Z",-1,10,2,6,1)], [2,7,5])
         with self.assertRaisesRegex(ValueError, "cut misses"):
             plan771._check_layout([stock,("Cut","cut","cyl","Y",-1,10,9,4,1)], [2,7,5])
+
+class DrawingBackground(unittest.TestCase):
+    def setUp(self):
+        self.doc = plan771.parse((HERE/"examples/checked-mount771.json").read_text("utf8"))
+
+    def review(self):
+        return bridge.Session().review(json.dumps(self.doc))["background"]
+
+    def test_mount(self):
+        import csharp774
+        from background_shapes import recipe
+        candidate = self.review()
+        self.assertTrue(candidate["ready"], candidate)
+        self.assertFalse(candidate["execution_verified"] or candidate["submitted"])
+        args = candidate["submit_arguments"]
+        self.assertEqual(len(args["params"]["steps"]), 9)
+        self.assertAlmostEqual(recipe(args)[2], 83842.8247390044)
+        csharp774.validate(args)
+
+    def test_no_hole_checks(self):
+        self.doc.pop("hole_groups")
+        result = self.review()
+        self.assertFalse(result["ready"])
+        self.assertNotIn("submit_arguments", result)
+        self.assertEqual(result["unchecked_cuts"], list(range(3,10)))
+
+    def test_bad_hole(self):
+        self.doc["hole_groups"][0]["centers"][0] = [100, 100]
+        with self.assertRaisesRegex(ValueError, "deviation"):
+            self.review()
+
+    def test_estimate_and_unused(self):
+        self.doc["drawing"]["dimensions"]["extra"] = dict(mm=3, view="Plan", source="marked")
+        self.assertFalse(self.review()["ready"])
+        del self.doc["drawing"]["dimensions"]["extra"]
+        self.doc["drawing"]["assumptions"] = ["estimate"]
+        self.doc["drawing"]["dimensions"]["foot"]["source"] = "estimated"
+        self.assertFalse(self.review()["ready"])
+
+    def test_wrong_volume(self):
+        self.doc["target"]["volume_mm3"] = 123
+        self.assertIn("volume", self.review()["reason"])
+
+    def test_no_volume(self):
+        self.doc["target"].pop("volume_mm3")
+        self.assertAlmostEqual(self.review()["predicted"]["volume_mm3"], 83842.8247390044)
+
+    def test_side_profile(self):
+        self.doc = dict(drawing=dict(title="Offset", units="mm", views=["Side"],
+                        dimensions=dict(t=dict(mm=8, view="Side", source="marked")),
+                        assumptions=[], unresolved=[]), target=dict(size_mm=[8,20,30]),
+                        steps=[dict(stage="Plate", mode="add", shape="box", axis="X",
+                                    start=-2, end=["sub","$t",2], rect=[-5,1,15,31]),
+                               dict(stage="Pocket", mode="cut", shape="box", axis="X",
+                                    start=3, end=7, rect=[1,3,6,13])])
+        result = self.review()
+        self.assertEqual(result["predicted"]["volume_mm3"], 4650)
+        self.assertEqual(result["submit_arguments"]["params"]["steps"][0]["origin"], [-2,-5,1])
+        self.doc["steps"][1]["rect"][0] = -6
+        self.assertFalse(self.review()["ready"])
+        self.doc["steps"][1]["rect"] = [1,3,6,13]
+        self.doc["target"]["size_mm"][1] = 18
+        self.assertIn("span", self.review()["reason"])
+
+    def test_overlaps_and_later_fill(self):
+        from drawing_background775 import _measure
+        block = (0,8,(0,0,20,20),True)
+        cuts = [(1,9,(8,8,3),False), (1,9,(12,8,3),False)]
+        with self.assertRaisesRegex(ValueError,"crossing"):
+            _measure([block]+cuts, "Z")
+        import math
+        result = _measure([block, cuts[0], (3,6,(8,8,1),True)], "Z")
+        self.assertAlmostEqual(result["volume_mm3"], 3200-60*math.pi)

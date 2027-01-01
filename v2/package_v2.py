@@ -117,6 +117,7 @@ V2_FILES = [
     "feature_plan.py",
     "tests/test_kart770.py",
     "drawing771.py",
+    "drawing_background775.py",
     "drawing_live771.py",
     "drawing_mcp771.py",
     "drawing_client771.py",
