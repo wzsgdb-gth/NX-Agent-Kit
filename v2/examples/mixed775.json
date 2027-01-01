@@ -1,0 +1,129 @@
+{
+  "drawing": {
+    "title": "Offset cut",
+    "units": "mm",
+    "views": [
+      "XY",
+      "XZ",
+      "YZ"
+    ],
+    "dimensions": {
+      "t": {
+        "view": "XZ",
+        "source": "marked",
+        "mm": 12
+      }
+    },
+    "assumptions": [],
+    "unresolved": []
+  },
+  "target": {
+    "size_mm": [
+      80,
+      48,
+      12
+    ]
+  },
+  "angled": {
+    "vertices": [
+      [
+        0,
+        0
+      ],
+      [
+        80,
+        0
+      ],
+      [
+        80,
+        32
+      ],
+      [
+        56,
+        48
+      ],
+      [
+        32,
+        48
+      ],
+      [
+        32,
+        36
+      ],
+      [
+        0,
+        36
+      ]
+    ],
+    "distance": "$t",
+    "holes": [
+      {
+        "bottom": [
+          15,
+          15
+        ],
+        "top": [
+          27,
+          15
+        ],
+        "diameter": 4
+      },
+      {
+        "bottom": [
+          27,
+          15
+        ],
+        "top": [
+          15,
+          15
+        ],
+        "diameter": 3
+      },
+      {
+        "bottom": [
+          40,
+          16
+        ],
+        "top": [
+          46,
+          19
+        ],
+        "diameter": 6,
+        "entry": "top",
+        "depth": 7
+      }
+    ],
+    "allow_intersections": true,
+    "cuts": [
+      {
+        "op": "plane",
+        "point": [
+          68,
+          32,
+          12
+        ],
+        "normal": [
+          1,
+          1,
+          4
+        ]
+      },
+      {
+        "op": "double_sphere",
+        "centers": [
+          [
+            56,
+            12,
+            12
+          ],
+          [
+            62,
+            12,
+            12
+          ]
+        ],
+        "diameter": 10
+      }
+    ]
+  }
+}

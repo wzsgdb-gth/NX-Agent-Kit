@@ -108,3 +108,77 @@ class AngledPart(unittest.TestCase):
         result=angled775.verify(self.doc,self.evidence)
         self.assertFalse(result["verified"])
         self.assertIn("bounds_mismatch",[row["code"] for row in result["issues"]])
+
+    def test_flat_end_from_either_face(self):
+        for entry in ("top","bottom"):
+            with self.subTest(entry=entry):
+                self.hole.update(entry=entry, depth=["div","$thickness",2])
+                result = angled775.candidate(self.doc)
+                args = result["submit_arguments"]
+                csharp774.validate(args)
+                cut = args["params"]["steps"][1]
+                edge = 3*math.sqrt(45/189)
+                dz = 6*12/math.sqrt(189)
+                lo,hi = (12-dz-edge,12) if entry=="top" else (0,dz+edge)
+                self.assertAlmostEqual(cut["origin"][2] if entry=="top" else
+                                       cut["origin"][2]+cut["h"]*cut["dir"][2],
+                                       12-dz if entry=="top" else dz)
+                self.evidence["volume_mm3"] = self.blank-54*math.pi
+                wall = self.evidence["holes"][0]
+                wall.update(start_z=lo,end_z=hi)
+                z = 12-dz if entry=="top" else dz
+                point = [20+z/2,15+z/4,z]
+                self.evidence["cut_faces"] = []
+                self.assertFalse(angled775.verify(self.doc,self.evidence)["verified"])
+                self.evidence["cut_faces"] = [dict(kind="plane",point=point,direction=[-2,-1,-4])]
+                self.assertTrue(angled775.verify(self.doc,self.evidence)["verified"])
+                wall.update(start_z=0,end_z=12)
+                self.assertFalse(angled775.verify(self.doc,self.evidence)["verified"])
+
+    def test_invalid_blind_bore(self):
+        for fields in (dict(depth=4),dict(entry="bottom"),dict(entry="side",depth=6),
+                       dict(entry="top",depth=.5),dict(entry="bottom",depth=13),
+                       dict(entry="top",depth=True)):
+            self.spec["holes"] = [dict(self.hole, **fields)]
+            with self.assertRaises(ValueError):
+                angled775.candidate(self.doc)
+
+    def test_internal_crossing_and_split_walls(self):
+        self.spec.update(allow_intersections=True, holes=[
+            dict(bottom=[15,15],top=[27,15],diameter=4),
+            dict(bottom=[27,15],top=[15,15],diameter=4)])
+        result = angled775.candidate(self.doc)
+        csharp774.validate(result["submit_arguments"])
+        self.evidence.update(volume_mm3=self.blank-96*math.pi*math.sqrt(2)+128/3, holes=[
+            dict(point=[21,15,6],direction=[1,0,1],diameter=4,start_z=0,end_z=6),
+            dict(point=[21,15,6],direction=[-1,0,1],diameter=4,start_z=0,end_z=12),
+            dict(point=[21,15,6],direction=[-1,0,-1],diameter=4,start_z=6,end_z=12)])
+        self.assertTrue(angled775.verify(self.doc,self.evidence)["verified"])
+        self.evidence["holes"][0]["end_z"] = .2
+        self.assertFalse(angled775.verify(self.doc,self.evidence)["verified"])
+        self.evidence["holes"][0]["end_z"] = 6
+        self.evidence["holes"].pop()
+        self.assertFalse(angled775.verify(self.doc,self.evidence)["verified"])
+
+    def test_unequal_crossing(self):
+        self.spec.update(allow_intersections=True, holes=[
+            dict(bottom=[15,15],top=[27,15],diameter=4),
+            dict(bottom=[27,15],top=[15,15],diameter=3)])
+        result = angled775.candidate(self.doc)
+        # Independent midpoint integration along the common normal.
+        n = 100000
+        correction = 8*1.5/n*math.fsum(math.sqrt((4-y*y)*(2.25-y*y))
+                                       for y in ((i+.5)*1.5/n for i in range(n)))
+        self.assertAlmostEqual(result["predicted"]["volume_mm3"],
+                               self.blank-75*math.pi*math.sqrt(2)+correction,places=6)
+
+    def test_reject_ambiguous_intersections(self):
+        self.spec.update(allow_intersections=True, holes=[
+            dict(bottom=[15,15],top=[27,15],diameter=4)])
+        for bottom,top in (([15,15],[27,15]),([27,16],[15,16]),([17,15],[15,15])):
+            self.spec["holes"][1:] = [dict(bottom=bottom,top=top,diameter=3)]
+            with self.assertRaises(ValueError):
+                angled775.candidate(self.doc)
+        self.spec.update(allow_intersections=1,holes=[])
+        with self.assertRaises(ValueError):
+            angled775.candidate(self.doc)

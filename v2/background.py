@@ -528,6 +528,8 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         return inspect_job(root, task_id, diameter_mm, expected_count, side,
                            expected_fingerprint=expected_fingerprint, setback_mm=setback_mm)
 
+    return nx_background_submit
+
 
 if __name__ == "__main__":
     engine = {"--csharp": "csharp", "--python": "python"}.get(sys.argv[-1], "auto")

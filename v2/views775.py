@@ -51,6 +51,14 @@ def _project_axis(row, box, projections):
                         "invalid_axis_extent")
     _check(abs(dz) > 1e-9 and lo < hi and d > 0,
            "invalid_inclined_axis")
+    # NX reports the wall bounds. A perpendicular flat bottom extends
+    # beyond the centreline intercept by the projected rim radius.
+    edge = .5*d*math.hypot(dx,dy)/math.hypot(dx,dy,dz)
+    if lo > box[2]+1e-6:
+        lo += edge
+    if hi < box[5]-1e-6:
+        hi -= edge
+    _check(lo < hi, "invalid_blind_extent")
     a, b = [(x + dx*(level-z)/dz, y + dy*(level-z)/dz, level) for level in (lo, hi)]
     _check(_inside(a, box, 3) and _inside(b, box, 3), "axis_outside_body")
     if math.dist(a[:2], b[:2]) <= 1e-7:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
-"""Straight polygonal stock with oblique through bores, in the drawing's XY frame.
+"""Straight polygonal stock with oblique through and flat blind bores, in the drawing's XY frame.
 
 No arbitrary execution. All dimensions resolve before the reviewed background
 recipe is returned. Side faces follow polygon edges and need not align to X/Y.
@@ -53,8 +53,45 @@ def _separated(first, second):
     return gap > .01 + sum(s["diameter"]/(2*s["direction"][2]) for s in (first, second))
 
 
+def _crossing(first, second, h):
+    """Interior crossing of two through axes. Reject skew and clipped overlaps."""
+    if "depth" in first or "depth" in second:
+        raise ValueError("intersections require through bores")
+    a, b = first["direction"], second["direction"]
+    cross = [a[i-2]*b[i-1] - a[i-1]*b[i-2] for i in range(3)]
+    sine = math.hypot(*cross)
+    if sine < .01:
+        raise ValueError("parallel or nearly parallel bores")
+    p = [x-y for x,y in zip(first["bottom"], second["bottom"])]
+    delta = [u/a[2]-v/b[2] for u,v in zip(a[:2], b[:2])]
+    z = -sum(x*y for x,y in zip(p, delta))/sum(x*x for x in delta)
+    if math.hypot(*(x+z*y for x,y in zip(p, delta))) > 1e-8:
+        raise ValueError("skew bores require intersecting axes")
+    # In each plane normal to the common perpendicular the overlap is a
+    # parallelogram. Bound its Z support plus the common-normal component.
+    r, s = first["diameter"]/2, second["diameter"]/2
+    normal_z = cross[2]/sine
+    extent = abs(normal_z)*min(r,s) + (r*b[2]+s*a[2])/sine
+    if min(z, h-z) <= extent+.01:
+        raise ValueError("intersection must be fully inside stock")
+    # Slice area is the product of both chord lengths divided by sin(angle).
+    # y = r sin(t) removes the square-root endpoint before Simpson quadrature.
+    for bore in (first,second):
+        bore["intersection_z"] = [z-extent,z+extent]
+    r, s = sorted((r,s))
+    if r == s:
+        return 16*r**3/(3*sine)
+    n = 512
+    dt = math.pi/(2*n)
+    def integrand(i):
+        t = i*dt
+        return math.cos(t)**2 * math.sqrt(s*s-(r*math.sin(t))**2)
+    total = s + math.fsum((4 if i%2 else 2)*integrand(i) for i in range(1,n))
+    return 8*r*r*total*dt/(3*sine)
+
+
 def candidate(doc):
-    """Accept drawing, target and angled={vertices,distance,holes?}; no NX calls."""
+    """Accept drawing, target and angled={vertices,distance,holes?,allow_intersections?,cuts?}; no NX calls."""
     if type(doc) is not dict or set(doc)-{"chains","image_sha256"} != {"drawing","target","angled"}:
         raise ValueError("expected drawing, target and angled")
     if "image_sha256" in doc and (type(doc["image_sha256"]) is not str
@@ -66,12 +103,16 @@ def candidate(doc):
     chains771.check_chains(chains, dims)
     if drawing["assumptions"]:
         raise ValueError("clarify estimated or assumed dimensions")
-    if type(spec) is not dict or set(spec)-{"holes"} != {"vertices","distance"}:
-        raise ValueError("expected vertices, distance and optional holes")
+    if type(spec) is not dict or set(spec)-{"holes","allow_intersections","cuts"} != {"vertices","distance"}:
+        raise ValueError("expected vertices, distance and optional holes, allow_intersections and cuts")
+    allow = spec.get("allow_intersections",False)
+    if type(allow) is not bool:
+        raise ValueError("allow_intersections must be boolean")
+    crossed = set()
     raw = spec["vertices"]
     holes = spec.get("holes", [])
     if type(raw) is not list or not 3 <= len(raw) <= 64 or type(holes) is not list or len(holes)>31:
-        raise ValueError("expected 3..64 vertices and 0..31 through bores")
+        raise ValueError("expected 3..64 vertices and 0..31 bores")
     resolve = operations771._resolver(dims)
 
     def xy(p):
@@ -83,8 +124,9 @@ def candidate(doc):
     _, _, stock = shapes.profile_recipe("extrude", profile)
     rows, bores, losses = [dict(op="extrude", **profile)], [], []
     for index, hole in enumerate(holes, 1):
-        if type(hole) is not dict or set(hole) != {"bottom","top","diameter"}:
-            raise ValueError("expected bottom and top XY centres, diameter")
+        if type(hole) is not dict or set(hole) not in (
+                {"bottom","top","diameter"}, {"bottom","top","diameter","entry","depth"}):
+            raise ValueError("expected bottom and top XY centres, diameter and optional entry + axial depth")
         a, b, d = xy(hole["bottom"]), xy(hole["top"]), resolve(hole["diameter"])
         dx, dy = b[0]-a[0], b[1]-a[1]
         length = math.hypot(dx, dy, h)
@@ -94,16 +136,44 @@ def candidate(doc):
             raise ValueError("bore %d: diameter <0.02 mm or excessive inclination" % index)
         if not _clear(vertices, a, b, d/2, cosine):
             raise ValueError("bore %d: swept ellipse exits or touches profile" % index)
-        bore = dict(bottom=a, top=b, diameter=d, direction=direction)
-        if any(not _separated(bore, prev) for prev in bores):
-            raise ValueError("bore %d: cannot prove separation from other bores" % index)
-        bores.append(bore)
-        # Keep both cylinder end disks entirely outside the slab.
+        bore = dict(bottom=a, top=b, diameter=d, direction=direction, start_z=0., end_z=h)
+        # The entry circle must clear the entire face. For blind bores the
+        # cutter stops perpendicular to the axis, depth measured from its
+        # entry intercept. The ellipse at the entry has zero mean axial offset.
+        edge = d/2*math.hypot(*direction[:2])
         pad = (d/2*math.hypot(dx,dy)+.25*length)/h
-        origin = [x-pad*u for x,u in zip(a+[0.], direction)]
+        start, stop = -pad, length+pad
+        depth = length
+        if "depth" in hole:
+            entry, depth = hole["entry"], resolve(hole["depth"])
+            if entry not in ("top","bottom") or min(depth*cosine,h-depth*cosine) <= edge+.01:
+                raise ValueError("blind bore requires top/bottom entry and a fully internal flat end")
+            bore.update(entry=entry, depth=depth)
+            if entry == "top":
+                start = length-depth
+                bore["start_z"] = h-depth*cosine-edge
+            else:
+                stop = depth
+                bore["end_z"] = depth*cosine+edge
+        for j, prev in enumerate(bores,1):
+            if _separated(bore,prev):
+                continue
+            if not allow:
+                raise ValueError("bore %d: cannot prove separation from other bores" % index)
+            if index in crossed or j in crossed:
+                raise ValueError("at most one intersection per bore")
+            losses.append(-_crossing(bore,prev,h))
+            crossed.update((index,j))
+        bores.append(bore)
+        origin = [x+start*u for x,u in zip(a+[0.], direction)]
         rows.append(dict(op="cylinder", mode="subtract", origin=origin, dir=direction,
-                         d=d, h=length+2*pad))
-        losses.append(math.pi*(d/2)**2*length)
+                         d=d, h=stop-start if "depth" in hole else length+2*pad))
+        losses.append(math.pi*(d/2)**2*depth)
+    if "cuts" in spec:
+        import surface775
+        cuts, loss = surface775.compile_cuts(spec["cuts"], vertices, h, bores, resolve)
+        rows.extend(cuts)
+        losses.append(loss)
     refs = set(plan771._refs(spec))
     if not any(drawing["dimensions"][key]["source"] == "marked" for key in refs):
         raise ValueError("link geometry to at least one marked dimension")
@@ -114,7 +184,7 @@ def candidate(doc):
     xs, ys = zip(*vertices)
     predicted = dict(bounds_mm=[min(xs),min(ys),0.,max(xs),max(ys),h], volume_mm3=volume)
     drawing771.check_target(doc["target"], predicted)
-    if bores:
+    if len(rows)>1:
         args = dict(shape="compound", params=dict(steps=rows, expected_mm3=volume))
     else:
         args = dict(shape="extrude", params=profile)
@@ -122,7 +192,7 @@ def candidate(doc):
     shapes.digest(args)
     return dict(ready=True, submitted=False, execution_verified=False, drawing_verified=False,
                 plan_digest=hashlib.sha256(plan771.canonical(doc).encode("ascii")).hexdigest(),
-                predicted=predicted, bores=bores, submit_arguments=args,
+                predicted=predicted, bores=bores, intersecting_bores=sorted(crossed), submit_arguments=args,
                 scope="plan_geometry_only", requires_runtime_check=True)
 
 
@@ -147,8 +217,40 @@ def _axis(row, h):
     return [[x+(level-z)*(u/w), y+(level-z)*(v/w)] for level in (0.,h)]
 
 
+def merge_walls(rows, h, bores=None):
+    """Join coaxial fragments of an interrupted wall without mutating evidence."""
+    if type(rows) is not list or len(rows)>512:
+        raise ValueError("invalid wall list")
+    groups = []
+    for row in rows:
+        a,b = _axis(row,h)
+        for p,q,wall in groups:
+            if max(math.dist(a,p),math.dist(b,q),abs(row["diameter"]-wall["diameter"])) <= 1e-6:
+                if row["start_z"] >= wall["start_z"] and row["end_z"] <= wall["end_z"]:
+                    raise ValueError("duplicate wall")
+                if wall["start_z"] >= row["start_z"] and wall["end_z"] <= row["end_z"]:
+                    raise ValueError("duplicate wall")
+                if bores is not None:
+                    start = max(wall["start_z"],row["start_z"])
+                    end = min(wall["end_z"],row["end_z"])
+                    if "split" in wall or not any(
+                            "intersection_z" in bore and
+                            max(math.dist(a,bore["bottom"]),math.dist(b,bore["top"]),
+                                abs(row["diameter"]-bore["diameter"])) <= .010000001 and
+                            bore["intersection_z"][0]-.01 <= min(start,end) and
+                            max(start,end) <= bore["intersection_z"][1]+.01 for bore in bores):
+                        raise ValueError("wall split outside crossing")
+                    wall["split"] = True
+                wall["start_z"] = min(wall["start_z"],row["start_z"])
+                wall["end_z"] = max(wall["end_z"],row["end_z"])
+                break
+        else:
+            groups.append((a,b,dict(row)))
+    return [wall for _,_,wall in groups]
+
+
 def verify(doc, evidence):
-    """Compare unordered reopened bore axes with both XY intercepts and through spans."""
+    """Compare unordered reopened bore axes with both XY intercepts and wall spans."""
     expected = candidate(doc)
     pred = expected["predicted"]
     issues, matches = [], []
@@ -169,8 +271,29 @@ def verify(doc, evidence):
     if (not _reading(vol) or vol<=0 or not math.isclose(vol,pred["volume_mm3"],rel_tol=1e-5)
             or not math.isclose(vol,doc["target"].get("volume_mm3",vol),rel_tol=1e-5)):
         issues.append(dict(code="volume_mismatch"))
+    steps = expected["submit_arguments"]["params"].get("steps",[])
+    surfaces = steps[1+len(expected["bores"]):]
+    for bore,cut in zip(expected["bores"],steps[1:]):
+        if "depth" not in bore:
+            continue
+        # verify_cuts checks a plane through the cylinder origin. A bottom
+        # entry places the flat floor at the opposite end of the cutter.
+        floor = cut["origin"]
+        if bore["entry"] == "bottom":
+            floor = [x+cut["h"]*u for x,u in zip(floor,cut["dir"])]
+        surfaces.append(dict(cut,origin=floor))
+    if surfaces:
+        import surface775
+        if not surface775.verify_cuts(surfaces,evidence.get("cut_faces",[])):
+            issues.append(dict(code="cut_faces_mismatch"))
     rows = evidence.get("holes")
     h = pred["bounds_mm"][5]
+    if expected["intersecting_bores"]:
+        try:
+            rows = merge_walls(rows,h,expected["bores"])
+        except ValueError:
+            issues.append(dict(code="invalid_hole_evidence"))
+            return report
     if type(rows) is not list or len(rows) != len(expected["bores"]):
         issues.append(dict(code="wall_count", expected=len(expected["bores"])))
         return report
@@ -186,8 +309,8 @@ def verify(doc, evidence):
             row = rows[k]
             return dict(bottom_mm=math.dist(a,bore["bottom"]), top_mm=math.dist(b,bore["top"]),
                         diameter_mm=row["diameter"]-bore["diameter"],
-                        start_mm=row["start_z"],end_mm=row["end_z"]-h,
-                        depth_z_mm=row["end_z"]-row["start_z"]-h)
+                        start_mm=row["start_z"]-bore["start_z"],end_mm=row["end_z"]-bore["end_z"],
+                        depth_z_mm=row["end_z"]-row["start_z"]-(bore["end_z"]-bore["start_z"]))
         score,j,delta = min((max(map(abs,d.values())),k,d) for k in unused for d in [diff(k)])
         unused.remove(j)
         if score>tol:

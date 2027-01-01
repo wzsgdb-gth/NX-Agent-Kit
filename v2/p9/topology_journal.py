@@ -117,8 +117,17 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
             raise ValueError("expected absolute frame")
         return list(low) + [low[i] + spans[i] for i in range(3)]
 
-    holes = []
+    holes, cut_faces = [], []
     for face in body.GetFaces():
+        if angled and face.SolidFaceType in (nx.Face.FaceType.Planar, nx.Face.FaceType.Spherical):
+            _, point, direction, _, radius, _, _ = uf.Modeling.AskFaceData(face.Tag)
+            plane = face.SolidFaceType == nx.Face.FaceType.Planar
+            cut_faces.append(dict(kind="plane" if plane else "sphere", point=list(point),
+                                  direction=list(direction) if plane else [0.,0.,0.],
+                                  radius=0. if plane else radius))
+            if len(cut_faces) > 512:
+                raise ValueError("too many cut faces")
+            continue
         if face.SolidFaceType != nx.Face.FaceType.Cylindrical:
             continue
         _, point, direction, _, radius, _, sign = uf.Modeling.AskFaceData(face.Tag)
@@ -151,7 +160,8 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
         if len(vertices) > 2048 or len(lines) > 2048:
             raise ValueError("too many measured vertices")
     return dict(body_count=1, bounds_mm=bounds(body.Tag), volume_mm3=volume,
-                holes=holes, vertices_mm=sorted(vertices), edges_mm=sorted(lines))
+                holes=holes, vertices_mm=sorted(vertices), edges_mm=sorted(lines),
+                **({'cut_faces': cut_faces} if angled else {}))
 
 
 def main():
