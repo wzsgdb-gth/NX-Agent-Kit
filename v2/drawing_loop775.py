@@ -19,14 +19,21 @@ def audit(root, key, doc, image, crops, *, source=False):
     plan = dict(doc)
     if source:
         # The original task predates the independent views. Keep every recipe field.
-        plan.pop("reference_views", None)
+        bound = bg.status(key, True).get("drawing_binding")
+        if not bound:
+            raise ValueError("legacy recipe-only task cannot authorize a drawing rebuild")
+        if bound["plan_digest"] != dr.split(doc)[1]:
+            plan.pop("reference_views", None)
     data = inspect_drawing(root, key, plan771.canonical(plan), dr.split(plan)[1])
+    if not data.get("submission_bound"):
+        raise ValueError("legacy recipe-only task cannot authorize a drawing rebuild")
     if data["artifact_integrity"] != "matched" or data["image_sha256"] != hashlib.sha256(image).hexdigest():
         raise ValueError("source binding mismatch")
     model, digest = dr.split(doc)
     check = dr.check(doc, model, [], data["measurements"])
     contours = dr.outlines(image, crops, data["measurements"], model=model)
     return dict(task_id=key, artifact_sha256=data["artifact_sha256"], plan_digest=digest,
+                drawing_binding=dict(plan_digest=data["plan_digest"], image_sha256=data["image_sha256"]),
                 geometry=check, contours=contours, verified=check["verified"] and contours["verified"],
                 recipe_verified=data["drawing_check"]["verified"])
 
@@ -67,14 +74,16 @@ def rebuild(root, key, raw, session, crops, approve=None):
         raise ValueError("approval mismatch")
     def claim(task, digest):
         current = bg.status(key, True)
-        if current.get("artifact_integrity") != "matched" or current.get("artifact_sha256") != binding["sha"]:
+        if (current.get("artifact_integrity") != "matched" or current.get("artifact_sha256") != binding["sha"]
+                or current.get("drawing_binding") != original["drawing_binding"]):
             raise ValueError("original changed")
         path = bg.folder(key).parent / ("rebuild-"+key+".json")
         with path.open("x", encoding="ascii") as stream:
             json.dump(dict(task_id=task, approval=token, digest=digest), stream)
     from mcp.server.fastmcp import FastMCP
     submit = bg.register(FastMCP("NXAK-rebuild"), root, expected_runner=binding["runner"], before_launch=claim)
-    result = submit(**args, engine="csharp")
+    result = submit(**args, engine="csharp", drawing_json=plan771.canonical(fixed),
+                    plan_digest=renewed["digest"])
     new = result["task_id"]
     out.update(submitted=True, task_id=new, state=result["state"])
     print(json.dumps(dict(task_id=new, retry_allowed=False)), file=sys.stderr, flush=True)

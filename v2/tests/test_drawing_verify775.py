@@ -103,6 +103,46 @@ class VerifyDrawing(unittest.TestCase):
         self.data["holes"][0]["center"] = [35.992,0]
         self.assertIn("web_too_thin", [i["code"] for i in self.result()["issues"]])
 
+    def test_attachment_is_bound_per_review(self):
+        import base64
+        import hashlib
+        import json
+        import background
+        import drawing_mcp771
+        agent = drawing_mcp771.Session()
+        image = bytes.fromhex("89504e470d0a1a0a")
+        encoded = base64.b64encode(image).decode()
+        doc = dict(self.doc)
+        doc.pop("image_sha256", None)
+        raw = json.dumps(doc)
+        review = agent.review(raw, image_base64=encoded)
+        self.assertTrue(review["image_bound"] and review["background_only"])
+        self.assertIsNone(agent.pending)
+        self.assertIsNone(agent.image)
+        self.assertNotIn(encoded, json.dumps(review))
+        plan = review["drawing_json"]
+        digest = review["digest"]
+        args = review["background"]["submit_arguments"]
+        integral = json.loads(json.dumps(args), parse_float=lambda x: int(float(x)) if float(x).is_integer() else float(x))
+        binding, restored = background.bind_drawing(integral, plan, digest)
+        self.assertEqual(background.shapes.digest(restored), background.shapes.digest(args))
+        self.assertFalse(background._same_json({"x": [True]}, {"x": [1.0]}))
+        self.assertFalse(background._same_json([2.00000001], [2]))
+        self.assertEqual(binding,
+                         dict(image_sha256=hashlib.sha256(image).hexdigest(), plan_digest=digest))
+        for req, text, token in [(args, raw, digest), (args, plan, "a"*64),
+                                  (dict(args, params={}), plan, digest)]:
+            with self.assertRaises(ValueError):
+                background.bind_drawing(req, text, token)
+        self.assertFalse(agent.review(raw)["image_bound"])
+        for other in ["not data!", base64.b64encode(image+b"x").decode()]:
+            with self.assertRaises(ValueError):
+                agent.review(plan, image_base64=other)
+            self.assertIsNone(agent.pending)
+        agent.image = drawing_mcp771.image_bytes(image)
+        with self.assertRaises(ValueError):
+            agent.review(plan, image_base64=encoded)
+
     def test_verified_task_only(self):
         import json
         import background
@@ -131,7 +171,14 @@ class VerifyDrawing(unittest.TestCase):
                 query()
             read.assert_not_called()
             status.return_value = result
+            status.return_value = dict(result, drawing_binding=dict(plan_digest="0"*64, image_sha256="1"*64))
+            with self.assertRaisesRegex(ValueError, "differs from submission"):
+                query()
+            read.assert_not_called()
+            status.return_value = result
             report = query()
+            self.assertFalse(report["submission_bound"])
+            self.assertEqual(report["source_scope"], "recipe_only")
             self.assertTrue(report["drawing_check"]["verified"])
             self.assertFalse(report["drawing_verified"] or report["submitted"])
             self.data["holes"].pop()

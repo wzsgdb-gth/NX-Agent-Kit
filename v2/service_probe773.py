@@ -7,6 +7,7 @@ import sys
 
 import adapt
 import doctor
+from optional_mcp import schema_error
 
 from nx_profile_candidate import PACKS, local_jobs, _prepare_jobs
 
@@ -108,11 +109,11 @@ async def _check(client, role, args, live):
             or not set(doctor.MENUS.get(role, PACK_MENUS.get(role, ()))) <= tools.keys()
             or (wanted and sorted(wanted) != names) or (not wanted and not _expected(role) <= tools.keys())):
         return dict(result, status="error", check="menu_mismatch")
+    error = schema_error(role, tools)
+    if error:
+        return dict(result, status="error", check=error)
     if role == "background":
-        props = tools["nx_background_submit"].get("properties", {})
-        if not {"shape", "params"} <= props.keys():
-            return dict(result, status="error", check="legacy_block_only")
-        return dict(result, check="shape_params_listed")
+        return dict(result, check="background_schema_verified")
     if role == "runtime" and not live:
         return dict(result, check="bridge_not_checked")
     calls = {

@@ -21,6 +21,10 @@ def read_image(path):
         raise ValueError("select a regular PNG/JPEG drawing")
     with path.open("rb") as stream:
         data = stream.read(8*1024*1024+1)
+    return image_bytes(data)
+
+
+def image_bytes(data):
     if len(data) > 8*1024*1024:
         raise ValueError("image exceeds 8 MiB")
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -39,13 +43,21 @@ class Session:
         self.pending = None
         self.binding = live.identity()
 
-    def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None):
+    def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None, image_base64=""):
         with self.lock:
             self.pending = None
             doc = plan771.parse(raw)
-            if self.image and doc.get("image_sha256") != self.image[2]:
+            image = self.image
+            if image_base64:
+                import base64
+                if image or type(image_base64) is not str or len(image_base64) > 11184812:
+                    raise ValueError("provide one image up to 8 MiB, never override --image")
+                image = image_bytes(base64.b64decode(image_base64, validate=True))
+                if "image_sha256" not in doc:
+                    doc["image_sha256"] = image[2]
+            if image and doc.get("image_sha256") != image[2]:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
-            if outline_crops is not None and ("angled" not in doc or not self.image or self.image[1] != "png"):
+            if outline_crops is not None and ("angled" not in doc or not image or image[1] != "png"):
                 raise ValueError("outline_crops requires an angled plan and a selected PNG")
             model, digest = drawing_review775.split(doc)
             try:
@@ -65,7 +77,7 @@ class Session:
                                     submitted=False, nx_executed=False)
                 raise
             if outline_crops is not None:
-                contours = drawing_review775.outlines(self.image[0], outline_crops,
+                contours = drawing_review775.outlines(image[0], outline_crops,
                                                        drawing_review775.projected_geometry(background))
                 if not contours["verified"]:
                     return dict(reviewed=False, diagnostic="outline_conflict", plan_outlines=contours,
@@ -81,10 +93,15 @@ class Session:
                     return dict(reviewed=False, diagnostic="projection_conflict", projection=projection,
                                 repair=repair, submitted=False, nx_executed=False)
                 summary["plan_projection"] = projection
-            live_allowed = "angled" not in doc and "reference_views" not in doc
+            live_allowed = not image_base64 and "angled" not in doc and "reference_views" not in doc
             if live_allowed:
                 self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
-            return dict(summary, background=background, reviewed=True, image_bound=bool(self.image),
+            if image_base64:
+                # Return only the normalized plan, never inline image bytes or a local path.
+                normalized = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                plan771.parse(normalized)
+                summary["drawing_json"] = normalized
+            return dict(summary, background=background, reviewed=True, image_bound=bool(image),
                         reference_views_present="reference_views" in doc, background_only=not live_allowed,
                         recovery=dict(per_step=1, total=3, requires_verified_undo=True) if live_allowed else None,
                         nx_executed=False, dimensions=doc["drawing"]["dimensions"],
@@ -140,13 +157,16 @@ def serve(image_path):
 
     @mcp.tool()
     def nxak_drawing_review(document_json: str, suggest_repair: bool = False, batch_repair: bool = False,
-                            outline_crops: dict[str, list[int]] | None = None) -> dict[str, object]:
+                            outline_crops: dict[str, list[int]] | None = None,
+                            image_base64: str = "") -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.
-        For an angled plan with --image PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
+        For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
+        No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
+        For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.
         Set suggest_repair=true for one correction or batch_repair=true for independently marked hole groups. Re-review any returned candidate_document.
         Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
-        return agent.review(document_json, suggest_repair, batch_repair, outline_crops)
+        return agent.review(document_json, suggest_repair, batch_repair, outline_crops, image_base64)
 
     @mcp.tool()
     def nxak_drawing_submit(digest: str) -> dict[str, object]:

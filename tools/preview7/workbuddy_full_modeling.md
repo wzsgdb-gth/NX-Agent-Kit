@@ -40,11 +40,12 @@ description: 用户在 UG 或 Siemens NX 中要求用 V2 建模、生成法兰�
 {"edges":[{"op":"fillet","vertices":[0],"size":3},{"op":"chamfer","vertices":[2],"size":2}]}
 ```
 
-- 从图上独立读取 reference_views，选定 PNG 后绑定 image_sha256，可用 outline_crops 核对三视图外轮廓。angled 或含参考视图的计划仅走后台。确认 reviewed 和 background.ready，保留 digest，获授权后在 nxak2-background 提交一次 background.submit_arguments。
-- 如果提供 nx_background_inspect，可传 task_id 和 survey=true 重开副本，查看特征、面和邻接。按图检查则另传 task_id、原 drawing_json 与 plan_digest。外轮廓一致不能代替孔位与整图复核。
+- 从图上独立读取 reference_views。标准客户端若支持 image_base64 且可读取经授权的原始附件，在 nxak_drawing_review 中与 document_json 分开传入单张 PNG/JPEG 的标准 Base64（无前缀、无换行、原件最多 8 MiB）。仅当次有效，复审重传。服务会补入或核对 image_sha256，保留成功返回的 drawing_json 和 digest。若本地独立图纸服务已用 --image 启动，则在计划中填入 nxak_drawing_read 返回的 image_sha256，不传 image_base64，用最终 document_json 作为 drawing_json。只有预览时不得伪造摘要。
+- 使用 image_base64、angled 或 reference_views 时仅走后台。仅 angled 配合 PNG 可用 outline_crops 核对三视图预测外轮廓。核对 reviewed、image_bound 和 background.ready 后，确认连接器支持绑定参数。获授权后调用一次 nx_background_submit，原样展开 background.submit_arguments，另传 drawing_json 与 plan_digest（审阅所得 digest）。勿将它们放入 params。保留 task_id，查询完成状态和产物摘要，状态不明不重发。
+- 若提供 nx_background_inspect，按图反查传 task_id 和提交时同一对 drawing_json、plan_digest。核对 drawing_check.verified 及独立视图。submission_bound=true、source_scope=declared_digest 仅证明提交时声明的摘要一致。旧任务或未绑定任务的 source_scope=recipe_only 仅能核对配方，不得据此授权自动重建。另查特征、面和邻接时单独传 task_id 和 survey=true。外轮廓一致不能代替孔位与整图复核。
 
 ## 纠错与权限
 
-投影冲突时，图纸审阅可选 batch_repair=true。单个斜通孔或 2–31 个可唯一对应的通孔才考虑纠错。斜孔对照三视图轴线，竖孔仅核俯视圆。逐项展示 changes，重新审阅 candidate_document 并核对 candidate_digest。候选不代表已执行。
+投影冲突时，图纸审阅可选 batch_repair=true。angled 孔位纠错仅考虑单个斜通孔或 2–31 个可唯一对应的通孔。斜孔对照三视图轴线，直孔仅核俯视圆，需人工复核。直孔和斜孔不得互换，直径变化与各端点位移均不得超过 5 mm。逐项展示 changes，重新审阅 candidate_document 并核对 candidate_digest。候选不代表已执行。
 
-已完成件的 drawing_loop775.py 仅在旧配方与 PNG 外轮廓均通过时允许纠错重建副本。无产物的 C# 组合件若确认 runner_failed，recover_job775.py 仅可提议在毛坯外延长已定位的贯穿圆柱刀具。两者都是独立 CLI，本插件不提供对应 MCP 工具，不能自行转终端执行。说明需由具备权限的本机流程先检查，再凭用户明确批准的 approval_digest 执行一次。保留源件和任务号，状态不明不重放，恢复任务不得继续恢复。survey_verified 只覆盖重开、单实体、一致性和体积。
+已完成件的 drawing_loop775.py 要求提交时已绑定摘要，原件符合旧配方，具备原 PNG 和独立三视图。改孔要求原外轮廓匹配。改未修边且无曲面切削的多边形要求原外轮廓不符、候选预测匹配，最多改 8 个数值顶点，每点偏移不超过 5 mm。已明确终止、无 PRT 或保存回执的 C# 组合件若确认 failed、runner_failed 和失败步骤，recover_job775.py 仅可提议在毛坯外延长已定位的贯穿圆柱刀具。两者都是独立 CLI，本插件不提供对应 MCP 工具，不能自行转终端执行。说明需由具备权限的本机流程先检查，再凭用户明确批准的 approval_digest 执行一次。保留源件和任务号，状态不明不重放，恢复任务不得继续恢复。survey_verified 只覆盖重开、单实体、一致性和体积。

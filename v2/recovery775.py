@@ -18,6 +18,45 @@ def _stock(step):
         yield 2, Fraction(0), Fraction(step["distance"])
 
 
+def _inside_sides(stock, tool, k, lo, hi):
+    """Prove the entire bore clears the stock sides, including inclined cuts.
+
+    At each slab plane the cylinder section is an ellipse. Its center moves
+    linearly, so checking both ends suffices for each inward half-plane.
+    For a simple polygon the intersection of those half-planes is inside
+    the profile, even for concave outlines (a conservative restriction).
+    """
+    i, j = [a for a in range(3) if a != k]
+    if stock["op"] == "box":
+        (_, x0, x1), (_, y0, y1) = [row for row in _stock(stock) if row[0] != k]
+        points = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    elif stock["op"] == "extrude" and k == 2 and not stock.get("holes"):
+        points = [(Fraction(x), Fraction(y)) for x, y in stock["vertices"]]
+    else:
+        return False
+    edges = list(zip(points, points[1:] + points[:1]))
+    area2 = sum(x*b - y*a for (x, y), (a, b) in edges)
+    if not area2:
+        return False
+    sign = 1 if area2 > 0 else -1
+    v = list(map(Fraction, tool.get("dir", [0, 0, 1])))
+    origin = list(map(Fraction, tool.get("origin", [0, 0, 0])))
+    sx, sy = v[i]/v[k], v[j]/v[k]
+    # Inflate the cutter by 1 micron to exclude near-tangent placements.
+    radius = Fraction(tool["d"])/2 + Fraction(1, 1000)
+    for (x, y), (a, b) in edges:
+        nx, ny = sign*(y-b), sign*(a-x)
+        slope = nx*sx + ny*sy
+        # Projecting a perpendicular disk along v lifts the side normal
+        # to (nx, ny, -slope), already orthogonal to the cylinder axis.
+        extent2 = radius**2 * (nx**2 + ny**2 + slope**2)
+        gap = nx*(origin[i]-x) + ny*(origin[j]-y)
+        nearest = min(gap + slope*(z-origin[k]) for z in (lo, hi))
+        if nearest <= 0 or nearest**2 <= extent2:
+            return False
+    return True
+
+
 def _certificate(stock, tool):
     """Both original end disks must clear opposite stock planes.
 
@@ -45,6 +84,8 @@ def _certificate(stock, tool):
                 continue
         if min(gaps) > .5:
             continue  # Already padded. Do not propose a series of extensions.
+        if not _inside_sides(stock, tool, k, lo, hi):
+            continue
         return dict(axis="XYZ"[k], slab_mm=[float(lo), float(hi)],
                     cap_radius_projection_mm=rim, clearances_mm=list(map(float, gaps)),
                     unit_vector=unit, extension_each_end_mm=1.0/cosine)
@@ -70,6 +111,10 @@ def _suggest(request, status):
         return None
     if any(s.get("mode") != "subtract" or s["op"] not in ("box", "sphere", "cylinder", "cone")
            for s in steps[1:]):
+        return None
+    # Earlier cuts can have removed the material or introduced tangent
+    # walls. Only the first cut has a proven intact stock cross section.
+    if n != 2:
         return None
     tool = steps[n-1]
     if tool["op"] != "cylinder":

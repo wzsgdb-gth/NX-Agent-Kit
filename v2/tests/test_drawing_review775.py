@@ -40,6 +40,32 @@ class RoundTrip(unittest.TestCase):
         self.doc["reference_views"]["front"]["axes_mm"][0][2] = 25
         self.assertIsNone(self.request()["repair"])
 
+    def test_axis_repair_limits(self):
+        for field, value, allowed in (
+            ("top", [29, 22], True),       # 3-4-5 offset
+            ("bottom", [17, 11], True),
+            ("diameter", 11, True),
+            ("top", [30, 22], False),      # both components < 5, distance > 5
+            ("bottom", [14, 15], False),
+            ("diameter", 11.01, False),
+        ):
+            with self.subTest(field=field, value=value):
+                hole = self.doc["angled"]["holes"][0]
+                original = hole[field]
+                hole[field] = value
+                result = self.request()
+                hole[field] = original
+                self.assertFalse(result["reviewed"])
+                self.assertEqual(result["repair"] is not None, allowed)
+
+    def test_no_vertical_to_inclined_repair(self):
+        # Both endpoints are within 5 mm of their individual targets.
+        hole = self.doc["angled"]["holes"][0]
+        hole["bottom"] = hole["top"] = [23, 16]
+        result = self.request()
+        self.assertFalse(result["reviewed"])
+        self.assertIsNone(result["repair"])
+
     def test_protect_named_dimension(self):
         self.doc["drawing"]["dimensions"]["explicit"] = dict(mm=27,view="XY",source="marked")
         self.doc["angled"]["holes"][0]["top"][0] = "$explicit"

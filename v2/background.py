@@ -192,6 +192,12 @@ def status(key, details=False):
             result.update(artifact_integrity="matched", artifact_sha256=digest)
         else:
             result["artifact_integrity"] = "legacy_unverified"
+        if "drawing_binding" in record:
+            binding = record["drawing_binding"]
+            if (type(binding) is not dict or set(binding) != {"image_sha256", "plan_digest"}
+                    or not all(type(v) is str and re.fullmatch("[0-9a-f]{64}", v) for v in binding.values())):
+                raise ValueError("invalid drawing binding")
+            result["drawing_binding"] = binding
         if record.get("channel") == "csharp":
             if shape not in runtime774.CSHARP_SHAPES or "artifact_sha256" not in record:
                 raise ValueError("unexpected C# artifact")
@@ -258,7 +264,7 @@ def _edit_worker(path, exe, job, env, pin, params):
     copy.rename(path / "model.prt")
 
 
-def worker(root, key, expected_digest=None, expected_runner=None, engine="auto"):
+def worker(root, key, expected_digest=None, expected_runner=None, engine="auto", drawing=None):
     path = folder(key)
     with (path / "started").open("x"):
         pass
@@ -332,6 +338,8 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
             csharp774.native_proof(data, receipt, digest)
             details["volume_mm3"] = receipt["volume_mm3"]
         details["channel"] = channel
+        if drawing is not None:
+            details["drawing_binding"] = drawing
     except subprocess.TimeoutExpired:
         write(path, "interrupted", stage=stage)
     except subprocess.CalledProcessError as error:
@@ -355,6 +363,36 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         write(path, "completed", artifact_sha256=digest, **details)
 
 
+def _same_json(left, right):
+    # A JSON round trip through a JS client can remove .0 from integral numbers.
+    if type(right) in (int, float):
+        return type(left) in (int, float) and left == right
+    if type(left) is not type(right):
+        return False
+    if type(right) is dict:
+        return left.keys() == right.keys() and all(_same_json(left[k], v) for k, v in right.items())
+    if type(right) is list:
+        return len(left) == len(right) and all(_same_json(x, y) for x, y in zip(left, right))
+    return left == right
+
+
+def bind_drawing(request, raw, digest):
+    """Validate the declared source and recipe before allocating a job. Never store the image."""
+    import drawing_review775 as review
+    import plan771
+    doc = plan771.parse(raw)
+    model, actual = review.split(doc)
+    if actual != digest or not doc.get("image_sha256"):
+        raise ValueError("expected reviewed plan digest and source image SHA-256")
+    _, _, candidate = review.compile_background(model, actual)
+    if not candidate["ready"] or not _same_json(request, candidate["submit_arguments"]):
+        raise ValueError("request differs from reviewed drawing")
+    if ("angled" in doc and "reference_views" in doc
+            and not review.projected_check(doc, candidate)["verified"]):
+        raise ValueError("projection conflict in drawing")
+    return {"plan_digest": actual, "image_sha256": doc["image_sha256"]}, candidate["submit_arguments"]
+
+
 def register(server, root, *, expected_runner=None, before_launch=None):
     from pydantic import StrictFloat, StrictInt
 
@@ -365,8 +403,10 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         shape: Shape = "box",
         params: dict[str, object] | None = None,
         engine: Literal["auto", "csharp", "python"] = "auto",
+        drawing_json: str = "",
+        plan_digest: str = "",
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -379,6 +419,10 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             if any(v is not None for v in (length, width, height)):
                 raise ValueError("non-box shapes use params only")
             request = {"shape": shape, "params": params}
+        drawing_args = []
+        if drawing_json or plan_digest:
+            binding, request = bind_drawing(request, drawing_json, plan_digest)
+            drawing_args = ["--drawing=" + binding["plan_digest"] + ":" + binding["image_sha256"]]
         shapes.recipe(request)
         if shape == "native_edit":
             _edit_source(params)
@@ -421,6 +465,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
                     key,
                     digest,
                     *([str(_home)] if _home is not None else []),
+                    *drawing_args,
                     *(["--" + engine] if engine != "auto" else []),
                 ],
                 stdin=subprocess.DEVNULL,
@@ -551,6 +596,12 @@ if __name__ == "__main__":
     engine = {"--csharp": "csharp", "--python": "python"}.get(sys.argv[-1], "auto")
     if engine != "auto":
         sys.argv.pop()
+    binding = None
+    if sys.argv[-1].startswith("--drawing="):
+        match = re.fullmatch(r"--drawing=([0-9a-f]{64}):([0-9a-f]{64})", sys.argv.pop())
+        if not match:
+            raise ValueError("invalid drawing digests")
+        binding = dict(plan_digest=match[1], image_sha256=match[2])
     if len(sys.argv) == 6:
         select_home(Path(sys.argv[5]))
-    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2], engine)
+    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2], engine, binding)

@@ -110,6 +110,9 @@ def inspect_drawing(root, task_id, drawing_json, plan_digest):
     if (result.get("artifact_integrity") != "matched" or result.get("shape") != candidate["submit_arguments"]["shape"]
             or result.get("state") != "completed"):
         raise ValueError("expected completed verified drawing job")
+    bound = "drawing_binding" in result
+    if bound and result["drawing_binding"] != dict(plan_digest=plan_digest, image_sha256=summary["image_sha256"]):
+        raise ValueError("drawing differs from submission")
     request = candidate["submit_arguments"]
     if shapes.digest(request) != shapes.digest(dict(shape=result["shape"], params=result["dimensions_mm"])):
         raise ValueError("task parameters differ from reviewed drawing")
@@ -122,6 +125,7 @@ def inspect_drawing(root, task_id, drawing_json, plan_digest):
     return dict(task_id=task_id, artifact_sha256=digest, plan_digest=plan_digest,
                 artifact_integrity="matched", image_sha256=summary["image_sha256"],
                 scope="declared_dimensions_and_bores", measurements=data,
+                submission_bound=bound, source_scope="declared_digest" if bound else "recipe_only",
                 drawing_check=check, drawing_verified=False, submitted=False,
                 retry_allowed=False)
 

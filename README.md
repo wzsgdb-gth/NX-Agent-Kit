@@ -44,7 +44,8 @@ verified 且 verification.ok 为 true 时，备份客户端配置，按 profile 
 合并服务，保留其他条目。同名冲突或已有其他后台入口先问我，勿同时启用两版。
 无法导入或需刷新时告诉我具体步骤。在新会话确认 nxak2_background 的
 nx_background_submit 有 shape 和 params。仅装 0.7.75 时还要核对 nxak2_drawing 的
-nxak_drawing_review 有 batch_repair 和 outline_crops，后台有 nx_background_inspect。
+nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台提交有 drawing_json 和 plan_digest，
+反查 nx_background_inspect 有 survey。若缺参数，先核对新会话实际加载的服务和路径，不提交旧任务。
 用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
 用 nxak2_preflight773 的 nxak_check_model 传入
 {"shape":"box","params":{"length":20,"width":12,"height":5}}。

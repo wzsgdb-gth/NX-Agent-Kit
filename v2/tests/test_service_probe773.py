@@ -29,6 +29,25 @@ def client(role, **reply):
                call_tool=AsyncMock(return_value=Obj(isError=False, structuredContent=reply)))
 
 
+def modern_client(role):
+    c = client(role)
+    c.call_tool.return_value.content = [Obj(text="contract")]
+    schemas = {
+        "nx_background_submit": dict(shape="string", params="object", engine="string",
+                                     drawing_json="string", plan_digest="string"),
+        "nx_background_inspect": dict(drawing_json="string", plan_digest="string", survey="boolean"),
+        "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
+                                    batch_repair="boolean", outline_crops="object", image_base64="string"),
+    }
+    for tool in c.list_tools.return_value.tools:
+        fields = schemas.get(tool.name, {})
+        tool.inputSchema = {"type": "object", "properties": {
+            key: {"anyOf": [{"type": kind}, {"type": "null"}]} if kind == "object" else {"type": kind}
+            for key, kind in fields.items()
+        }}
+    return c
+
+
 class Probe(unittest.IsolatedAsyncioTestCase):
     async def test_wrong_job_directory_is_not_executed(self):
         cfg = profile("background")
@@ -87,18 +106,60 @@ class Probe(unittest.IsolatedAsyncioTestCase):
         c.call_tool.return_value = Obj(isError=True, content=[Obj(text="other error")])
         self.assertEqual((await probe._check(c, "runtime", [], True))["status"], "error")
 
-    async def test_background_schema_checked_without_submitting(self):
-        c = client("background")
-        for field in ("shape", "params"):
-            result = await probe._check(c, "background", [], False)
-            self.assertEqual((result["status"], result["check"]), ("error", "legacy_block_only"))
+    async def test_same_names_but_missing_or_wrong_inputs_block_before_calls(self):
+        for role in ("background", "drawing"):
+            c = modern_client(role)
             for tool in c.list_tools.return_value.tools:
-                if tool.name == "nx_background_submit":
-                    tool.inputSchema.setdefault("properties", {})[field] = {}
-        self.assertEqual((await probe._check(c, "background", [], False))["status"], "listed")
-        c.call_tool.assert_not_called()
-        c.list_tools.return_value.tools.pop()
+                props = tool.inputSchema["properties"]
+                for key in list(props):
+                    with self.subTest(tool=tool.name, key=key):
+                        original = props.pop(key)
+                        for invalid in (None, {"type": "integer"}, {"anyOf": None}):
+                            if invalid is not None:
+                                props[key] = invalid
+                            result = await probe._check(c, role, [], False)
+                            self.assertEqual((result["status"], result["check"]),
+                                             ("error", tool.name + "_schema_mismatch"))
+                        props[key] = original
+            c.call_tool.assert_not_called()
+            self.assertEqual((await probe._check(c, role, [], False))["status"], "listed")
+            if role == "drawing":
+                c.call_tool.assert_awaited_once_with("nxak_drawing_read", {})
+            else:
+                c.call_tool.assert_not_called()
+
+    async def test_limited_menu_skips_only_absent_inspection(self):
+        c = modern_client("background")
+        page = c.list_tools.return_value
+        selected = ("nx_background_submit", "nx_background_status", "nx_background_result")
+        page.tools = [t for t in page.tools if t.name in selected]
+        args = [x for tool in selected for x in ("--only", tool)]
         self.assertEqual((await probe._check(c, "background", [], False))["check"], "menu_mismatch")
+        self.assertEqual((await probe._check(c, "background", args, False))["status"], "listed")
+        submit = next(t for t in page.tools if t.name == "nx_background_submit")
+        del submit.inputSchema["properties"]["plan_digest"]
+        self.assertEqual((await probe._check(c, "background", args, False))["status"], "error")
+        c.call_tool.assert_not_called()
+
+    async def test_compact_doctor_handshake_checks_schema_without_calls(self):
+        entry = profile("background")["mcpServers"]["nxak2_background"]
+        c = modern_client("background")
+        page = c.list_tools.return_value
+        page.tools = [t for t in page.tools if t.name != "nx_background_preview_chamfer"]
+        for tool in page.tools:
+            entry["args"].extend(["--only", tool.name])
+        c.initialize = AsyncMock()
+        with patch("mcp.client.stdio.stdio_client") as transport, patch("mcp.ClientSession") as session:
+            transport.return_value.__aenter__.return_value = (None, None)
+            session.return_value.__aenter__.return_value = c
+            self.assertEqual(await probe.doctor.handshake(entry, "background"), 6)
+            for name, field in (("nx_background_inspect", "survey"), ("nx_background_submit", "drawing_json")):
+                props = next(t for t in page.tools if t.name == name).inputSchema["properties"]
+                original = props.pop(field)
+                with self.assertRaisesRegex(ValueError, name + "_schema_mismatch"):
+                    await probe.doctor.handshake(entry, "background")
+                props[field] = original
+            c.call_tool.assert_not_called()
 
     async def test_preflight_must_verify_volume_and_no_write(self):
         c = client("preflight773", expected_mm3=1200, model_modified=False, submitted=False)

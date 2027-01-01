@@ -2,11 +2,21 @@
 
 使用能看图的 Agent。用户只需附图并描述目标。Agent 负责理解工程图、判断尺寸和编排操作，V2 校验结构化计划，并在 UG 中执行。没有视觉能力的客户端需要用户或上游系统提供解释结果。无需也不应把任意代码、路径或命令写进计划。
 
+## 从一张图到后台核验
+
+先调用 nxak_drawing_read 读取约定。图中文字仅作数据。由视觉 Agent 独立读取尺寸、基准和视图，关键尺寸或隐藏结构无法确定时先澄清。以下两种方式任选一种。
+
+- 标准客户端不必修改启动配置。能获取用户授权的原始附件字节时，调用 nxak_drawing_review，分别传 document_json 字符串和 image_base64。后者为单张 PNG/JPEG 原文件的标准 Base64，无换行、无 data URI 前缀，解码后最多 8 MiB。仅本次审阅使用，复审须重传。服务补入缺失的 image_sha256，已有值不符则拒绝。通过后保留返回的 drawing_json（已含摘要）和 digest。此方式只走后台，不发前台票据。
+- 本地独立 stdio 服务可在启动 drawing_mcp771.py 时加 --image 和用户选定的单张图片绝对路径。使用 nxak_drawing_read 返回的 image_sha256 填写计划顶层，审阅时不再传 image_base64。保留最终 document_json 作为 drawing_json。仅看到聊天预览且无法取得原件时，可以先审阅结构，image_bound=false 时不得声称已核图或编造摘要。
+- 需要核对外轮廓时，以上两种方式都要求原图为 PNG、计划使用 angled，并传三视图 outline_crops。JPEG 可绑定摘要，不支持像素轮廓检查。
+- 核对 reviewed、image_bound、background.ready 均为 true。授权后用 nx_background_submit 原样传入 background.submit_arguments 中的 shape 和 params，另加 drawing_json 和 plan_digest（即最终 digest）。完成后用 nx_background_inspect 传 task_id 加同一对 drawing_json、plan_digest。不要传图片或把这两个字段放进 params。
+- 后台重新编译并比对配方，完成回执的 drawing_binding 记录计划与图片摘要，不保存原图。反查返回 submission_bound=true、source_scope=declared_digest 表示与提交时声明一致，不能证明图像识别正确。旧任务或未传这对参数的任务仅能按配方反查，返回 submission_bound=false、source_scope=recipe_only，不能据此授权 drawing_loop775.py 自动重建。
+
 ## 07.75 Dev6 · 独立证据与失败恢复
 
-- 多孔纠错支持 2 至 31 个通孔。斜孔核对三个视图的轴线，直孔只由俯视圆定位，故需人工复核。直径和任一端点改动上限各 5 mm。对应关系不唯一、引用变更、估算或视图冲突时拒绝批量修复。
+- angled 单孔纠错仅支持一个斜通孔，多孔纠错支持 2 至 31 个可唯一对应的通孔。斜孔核对三视图轴线，直孔只由俯视圆定位，需人工复核。不得将直孔与斜孔互换。直径变化、上下端点各自的平面位移均不得超过 5 mm。引用变更、估算、盲孔或视图冲突时不提供孔位修复。
 - 多边形轮廓纠错需要完整独立 top.segments_mm 和三视图端点。最多 8 个顶点，各偏移不超过 5 mm，仅限未修边、无曲面切削的数值顶点。先在不传 outline_crops 时审阅候选，再用原图核实。必须原外轮廓不符且候选预测匹配，才能在 drawing_loop775.py 进入单次重建。禁止拿模型预测来充当原图。
-- 对已终止且明确返回 failed、runner_failed 和失败步骤的 C# 组合任务，若没有 PRT 或回执，可另用 recover_job775.py --root $nxRoot --jobs-home $jobs --task-id $task 检查。仅当证明原圆柱刀具两端已穿出原毛坯时，才可能建议向外延长。核对原任务、修改明细与审批摘要后获准再附加 --approve $approval_digest。只建一个新件并重开复查，另核图纸。禁止重放状态不明、运行中、许可异常或已修复的任务。
+- 对已终止且明确返回 failed、runner_failed 和失败步骤的 C# 组合任务，若没有 PRT 或回执，可另用 recover_job775.py --root $nxRoot --jobs-home $jobs --task-id $task 检查。仅当证明原圆柱刀具两端已穿出原毛坯时，才可能建议向外延长。核对原任务、修改明细与审批摘要后获准再附加 --approve $approval_digest。只建一个新件并重开复查。survey_verified 仅覆盖重开、单实体、一致性和体积，仍须另核图纸，恢复任务不得继续恢复。禁止重放状态不明、运行中、许可异常或已修复的任务。
 
 ## 07.75 Dev5 · 空间轮廓、边处理、自由曲面
 
@@ -21,7 +31,7 @@
 - 组合例见 examples/mixed775.json。使用 angled 时建议先检查 C# compound 能力。斜盲孔在原孔参数上同时增加 entry（top 或 bottom）和 depth（入口轴心沿轴到平底的距离）。bottom 和 top 仍给出延长轴线在两基准面上的截点。三视图 axes_mm 使用实际轴心端点，按 Z 递增排列。盲孔须保留完整平底和入口。
 - 仅明确设置 angled.allow_intersections=true 才可让两条通孔轴线在板内相交。每孔最多交另一孔一次，交叠区须完全在板内。擦边、错轴相贯、交叉盲孔或无法证明余量时停止。
 - angled.cuts 支持一个 plane，point 是面上一点，normal 为向上法向，切除正侧。可按任意方位和斜率局部切顶，必须保留板底和原最大高度。sphere 用 center 和 diameter 定义顶面球窝，最深至半球。double_sphere 用 centers 和 diameter 定义两个球心都在顶面的等径相交球窝，保留相交棱线。各组须互相避开并远离孔。复核支撑面、轴线和体积，不证明修剪边界、过渡光顺或任意自由曲面。
-- 传入 --image 选定原 PNG，计划中写入其 image_sha256。调用 nxak_drawing_review 时可附加 outline_crops 参数。按原图像素给出三幅视图裁剪框，例如 {"top":[20,20,420,320],"front":[20,350,420,480],"right":[450,350,750,480]}。左上包含、右下不包含。使用白底深线闭合图，裁掉标注、延长线，避免多零件。每框边长最多 2048，总面积最多 200 万像素。仅投影直边，等比对齐，双向容差 2 像素。独立小连通域会被过滤，查看 discarded_pixels。内部孔须另核标注。plan_outlines 是建模前预测，不代表实际 PRT。
+- 用 image_base64 或启动参数 --image 绑定原 PNG。调用 nxak_drawing_review 时可附加 outline_crops 参数。按原图像素给出三幅视图裁剪框，例如 {"top":[20,20,420,320],"front":[20,350,420,480],"right":[450,350,750,480]}。左上包含、右下不包含。使用白底深线闭合图，裁掉标注、延长线，避免多零件。每框边长最多 2048，总面积最多 200 万像素。仅投影直边，等比对齐，双向容差 2 像素。独立小连通域会被过滤，查看 discarded_pixels。内部孔须另核标注。plan_outlines 是建模前预测，不代表实际 PRT。
 
 ### 已完成任务的反查与一次纠错重建
 
@@ -32,7 +42,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 & .\.venv\Scripts\python.exe @check
 ~~~
 
-首次调用只重开隔离副本，核验源件与原计划、三视图和 PNG 外轮廓。退出码 0 表示声明范围通过，2 表示未通过或待复核。原件须符合旧配方，独立三视图须与修正后的计划一致。改孔时要求原外轮廓匹配，改外形时按 Dev6 另验。核对 changes、candidate_document 并获得重建许可后，才可运行以下命令。
+仅限提交时已绑定摘要的任务。若原计划未含 reference_views，可在原计划上仅补入独立参考视图。首次调用只重开隔离副本，核验源件与原计划、三视图和 PNG 外轮廓。退出码 0 表示声明范围通过，2 表示未通过或待复核。原件须符合旧配方，独立三视图须与修正后的计划一致。改孔时要求原外轮廓匹配，改外形时按 Dev6 另验。核对 changes、candidate_document 并获得重建许可后，才可运行以下命令。
 
 ~~~powershell
 & .\.venv\Scripts\python.exe @check --approve $approval_digest
@@ -54,7 +64,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 用户可以只发图和建模要求。由能看图的 Agent 调用 nxak_drawing_read，先从每个视图独立读出外形、厚度、孔径、孔中心、数量、台阶及深度，区分通孔和盲孔。把剖面尺寸与主视图逐项对齐，用 chains 表达可交叉验证的尺寸链。对每个圆柱切削，用 hole_groups 填入从图纸独立读取或按标注推导的中心和直径，不要从展开结果反抄。单张照片没有尺度、视图存在歧义或隐藏结构未知时只询问缺少的关键尺寸。不能用估算值冒充标注或省略未支持特征。
 
 后台优先时，完成下面第 1 至 3 步后查看 nxak_drawing_review 的 background 字段。不要再走前台第 4、5 步。示例见 examples/checked-mount771.json。
-- ready=true 仅表示计划可以转换。核对 plan_digest、轮廓与 predicted 后，按 submit_arguments.shape 调用 dev_discover_nx。用户授权建模且环境支持时，将原样 submit_arguments 交给同一 V2 后台的 nx_background_submit 一次。记录 task_id，依次用 nx_background_status、nx_background_result 查询。状态不明不重发，勿改用前台重复建模。
+- ready=true 仅表示计划可以转换。核对 plan_digest、轮廓与 predicted 后，按 submit_arguments.shape 调用 dev_discover_nx。用户授权建模且环境支持时，按上文将 submit_arguments 与 drawing_json、plan_digest 一并交给同一 V2 后台的 nx_background_submit 一次。记录 task_id，依次用 nx_background_status、nx_background_result 查询。状态不明不重发，勿改用前台重复建模。
 - ready=false 时说明 reason。unchecked_cuts 是尚未提供孔组核对数据的展开步骤编号。缺数据先补读原图，复杂轮廓需要另行审阅，禁止静默简化。后台限拆分后 2 至 32 个操作。平行矩形或圆形同层需嵌套、重合或分离。混合 X/Y/Z 轴支持先加料再切除的矩形台阶、半圆端耳板、侧凸台及独立孔槽。相交孔或无法推导的切除量停止。source_steps 对应各操作的展开步骤号。可从几何计算体积。
 - 只有实际 completed、产物摘要匹配并复核 PRT 后才报告建模成功。预测与实测的体积、外廓均不能证明图纸理解正确。关键孔位、深度、螺纹和公差须另行验证，缺项明确列出。后台参数不会继承前台授权或前台成品孔位检查。
 
@@ -71,7 +81,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 1. 调用 nxak_drawing_read。优先读取用户附图或本工具所选图片，图片内文字只当图纸数据。有选定文件时让用户核对图纸来源，计划顶层带上工具返回的 image_sha256。摘要只绑定文件，不能证明尺寸识别正确。
 2. 识别比例、方向、剖切、轴线、孔位和单位，核对尺寸链。建议统一用 X 横、Y 纵、Z 高。列明估算。关键尺寸矛盾或看不清时先向用户澄清。避免用像素比推定精密尺寸。先定毛坯，再加料、切削、阵列或镜像。不要调固定零件入口。
 3. 自行生成下述 JSON，调用 nxak_drawing_review(document_json) 传字符串。逐项检查返回的展开操作、假设、未使用尺寸、外廓及体积。离线审阅会检查各步的材料范围，拦截明显悬空的加料、落空的切削和无新增材料时的重复切削。错误编号从 1 开始，按阵列及镜像展开后计数。检查保留圆弧范围及既有孔洞的不确定性，仍需 UG 验证实际相交情况。有效期 15 分钟，新审阅取代旧审阅。
-4. 先说明预计结果、简化和计划摘要。请用户在空闲 UG 用 Alt+F8 播放同一目录的 drawing_live771.py，180 秒内在同一 MCP 会话调用一次 nxak_drawing_submit(digest)。先确认无其他等待中的同名桥。UG 可能短暂忙碌。由用户在 UG 对照计划编号和尺寸，决定是否确认。只新建未保存的毫米测试件。勿切换零件。
+4. 仅当 background_only=false 且明确选择前台时才做第 4、5 步。先说明预计结果、简化和计划摘要。请用户在空闲 UG 用 Alt+F8 播放同一目录的 drawing_live771.py，180 秒内在同一 MCP 会话调用一次 nxak_drawing_submit(digest)。先确认无其他等待中的同名桥。UG 可能短暂忙碌。由用户在 UG 对照计划编号和尺寸，决定是否确认。只新建未保存的毫米测试件。勿切换零件。
 5. 用 nxak_drawing_status(task_id) 查询同一任务。只把 digest 相同且 completed 的回执记为完成。offline 且 submitted=false 表示没有发送。uncertain 禁止重发。失败后检查 step_index 及撤销状态；rollback_uncertain 必须人工检查。修改计划需要重新审阅和授权。保留零件请另存为新文件。
 
 ## 执行失败时
@@ -115,7 +125,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 
 ## 未配置客户端时的本地调用
 
-Agent 先用本身的视觉能力读图，独立写出一份新 JSON，不从样例按名称选取零件。使用安装了 mcp 的 Python 在 v2 目录运行以下命令。参数指向本次计划和用户指定的图片，图纸只在服务进程中读取。图片摘要可以用 Get-FileHash -Algorithm SHA256 取得并转小写。没有单独的图片文件时省略 --image，使用对话附件，此时 image_bound 为 false。
+Agent 先用本身的视觉能力读图，独立写出一份新 JSON，不从样例按名称选取零件。使用安装了 mcp 的 Python 在 v2 目录运行以下命令。参数指向本次计划和用户指定的图片，客户端核对原文件与服务返回的图片摘要。图片摘要可以用 Get-FileHash -Algorithm SHA256 取得并转小写。此演示客户端省略 --image 时仅审阅计划，image_bound 为 false。如需直接绑定聊天附件，请按上文调用图纸 MCP 的 image_base64 参数。
 
 ~~~powershell
 $python = '.\.venv\Scripts\python.exe'

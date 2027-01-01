@@ -20,11 +20,23 @@ class DrawingLoop(unittest.TestCase):
         digest = hashlib.sha256(b"png").hexdigest()
         self.session.image = (b"png", "png", digest)
         self.doc["image_sha256"] = digest
-        self.before = dict(artifact_sha256="a"*64, plan_digest="b"*64, verified=False,
+        self.binding = dict(plan_digest="e"*64, image_sha256=digest)
+        self.before = dict(drawing_binding=self.binding, artifact_sha256="a"*64, plan_digest="b"*64, verified=False,
                            contours={"verified":True}, recipe_verified=True)
 
     def run_loop(self, approval=None):
         return loop.rebuild("test","1"*32,json.dumps(self.doc),self.session,{},approval)
+
+    def test_legacy_prt_cannot_approve_rebuild(self):
+        with patch.object(loop, "inspect_drawing", return_value=dict(submission_bound=False)):
+            with self.assertRaisesRegex(ValueError, "recipe-only"):
+                loop.audit("root", "1"*32, self.doc, b"png", {})
+
+    def test_refuse_unbound_source_before_nx(self):
+        with patch.object(loop.bg, "status", return_value={}), patch.object(loop, "inspect_drawing") as inspect:
+            with self.assertRaisesRegex(ValueError, "recipe-only"):
+                loop.audit("root", "1"*32, self.doc, b"png", {}, source=True)
+            inspect.assert_not_called()
 
     def test_review_only_and_conflict(self):
         with patch.object(loop,"audit",return_value=self.before), patch.object(loop.bg,"register") as launch:
@@ -38,7 +50,7 @@ class DrawingLoop(unittest.TestCase):
     def test_single_claim_and_reinspect(self):
         with tempfile.TemporaryDirectory() as base, patch.object(loop,"audit",return_value=self.before) as audit, \
              patch.object(loop.bg,"runner",return_value="runner"), patch.object(loop.bg,"runner_binding",return_value="pin"), \
-             patch.object(loop.bg,"status",return_value=dict(state="completed",artifact_integrity="matched",artifact_sha256="a"*64)), \
+             patch.object(loop.bg,"status",return_value=dict(state="completed",drawing_binding=self.binding,artifact_integrity="matched",artifact_sha256="a"*64)), \
              patch.object(loop.bg,"folder",return_value=Path(base)/"job"), patch.object(loop.bg,"register") as register:
             def make(server,root,expected_runner,before_launch):
                 def submit(**args):
@@ -50,6 +62,10 @@ class DrawingLoop(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.run_loop("bad")
             register.assert_not_called()
+            with patch.object(loop.bg, "status", return_value=dict(state="completed", artifact_integrity="matched",
+                                                                  artifact_sha256="a"*64)):
+                with self.assertRaisesRegex(ValueError, "original changed"):
+                    self.run_loop(token)
             audit.side_effect = [self.before,dict(verified=True),self.before]
             self.assertTrue(self.run_loop(token)["verified"])
             with self.assertRaises(FileExistsError):

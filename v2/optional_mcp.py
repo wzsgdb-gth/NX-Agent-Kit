@@ -10,6 +10,42 @@ from typing import Literal
 HERE = Path(__file__).resolve().parent
 
 
+# Check FastMCP's named fields, including nullable objects emitted as anyOf.
+def _accepts(field, kind):
+    if not isinstance(field, dict):
+        return False
+    if "type" in field:
+        return field["type"] == kind
+    variants = field.get("anyOf")
+    return isinstance(variants, list) and any(
+        isinstance(option, dict) and option.get("type") == kind for option in variants
+    )
+
+
+def schema_error(role, tools):
+    """Check the 0.7.75 inputs without submitting a job or reviewing a drawing."""
+    if role == "background":
+        required = {
+            "nx_background_submit": dict(shape="string", params="object", engine="string",
+                                         drawing_json="string", plan_digest="string"),
+        }
+        if "nx_background_inspect" in tools:  # Limited runtimes expose only submit/status/result.
+            required["nx_background_inspect"] = dict(drawing_json="string", plan_digest="string", survey="boolean")
+    elif role == "drawing":
+        required = {
+            "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
+                                        batch_repair="boolean", outline_crops="object", image_base64="string"),
+        }
+    else:
+        return None
+    for name, fields in required.items():
+        schema = tools.get(name)
+        props = schema.get("properties") if isinstance(schema, dict) else None
+        if not isinstance(props, dict) or not all(_accepts(props.get(k), kind) for k, kind in fields.items()):
+            return name + "_schema_mismatch"
+    return None
+
+
 def require_stdio():
     import mcp.server.stdio
 
@@ -41,6 +77,10 @@ async def handshake(entry, role, MENUS):
                     raise ValueError("unexpected restricted menu")
             if not MENUS[role] <= names or len(names) != len(tools):
                 raise ValueError("unexpected tool list")
+            if role in ("background", "drawing"):
+                error = schema_error(role, {tool.name: tool.inputSchema for tool in tools})
+                if error:
+                    raise ValueError(error)
             return len(names)
 
 

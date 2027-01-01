@@ -238,7 +238,10 @@ def propose_axis(doc):
             return None
         changes.append(dict(hole=1, field=name, before=before, after=expected))
         hole[name] = expected
-    if not changes:
+    # All three fields are now literal. Apply the same endpoint, diameter
+    # and bore-type limits as the multi-hole proposal before re-review.
+    import multifix775
+    if not changes or not multifix775._fits(doc["angled"]["holes"][0], hole):
         return None
     try:
         model, digest = split(fixed)

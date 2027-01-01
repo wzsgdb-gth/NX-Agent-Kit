@@ -46,8 +46,9 @@ verification.ok is true. Back up client settings and merge the services from
 nxak-profile.json at profile. Keep unrelated entries. Ask about conflicts or multiple
 background services. Give manual import or reload steps if needed.
 In a new session confirm nxak2_background offers nx_background_submit with shape and params.
-For 0.7.75 also check nxak2_drawing's nxak_drawing_review for batch_repair and
-outline_crops and the background service for nx_background_inspect.
+For 0.7.75 confirm nxak_drawing_review has image_base64, batch_repair and outline_crops,
+nx_background_submit accepts drawing_json and plan_digest, and nx_background_inspect supports survey.
+If any are missing, check which installation the session loaded before submitting anything.
 Call nxak2_adapt dev_discover_nx with {"shape":"box"}. Report requested_runtime channel, reason and next_action.
 Call nxak2_preflight773 nxak_check_model with
 {"shape":"box","params":{"length":20,"width":12,"height":5}}.
