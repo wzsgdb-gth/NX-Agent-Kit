@@ -2,6 +2,12 @@
 
 使用能看图的 Agent。用户只需附图并描述目标。Agent 负责理解工程图、判断尺寸和编排操作，V2 校验结构化计划，并在 UG 中执行。没有视觉能力的客户端需要用户或上游系统提供解释结果。无需也不应把任意代码、路径或命令写进计划。
 
+## 07.75 Dev6 · 独立证据与失败恢复
+
+- 多孔纠错支持 2 至 31 个通孔。斜孔核对三个视图的轴线，直孔只由俯视圆定位，故需人工复核。直径和任一端点改动上限各 5 mm。对应关系不唯一、引用变更、估算或视图冲突时拒绝批量修复。
+- 多边形轮廓纠错需要完整独立 top.segments_mm 和三视图端点。最多 8 个顶点，各偏移不超过 5 mm，仅限未修边、无曲面切削的数值顶点。先在不传 outline_crops 时审阅候选，再用原图核实。必须原外轮廓不符且候选预测匹配，才能在 drawing_loop775.py 进入单次重建。禁止拿模型预测来充当原图。
+- 对已终止且明确返回 failed、runner_failed 和失败步骤的 C# 组合任务，若没有 PRT 或回执，可另用 recover_job775.py --root $nxRoot --jobs-home $jobs --task-id $task 检查。仅当证明原圆柱刀具两端已穿出原毛坯时，才可能建议向外延长。核对原任务、修改明细与审批摘要后获准再附加 --approve $approval_digest。只建一个新件并重开复查，另核图纸。禁止重放状态不明、运行中、许可异常或已修复的任务。
+
 ## 07.75 Dev5 · 空间轮廓、边处理、自由曲面
 
 - examples/spatial775.json 的前两项为独立后台请求，第三项传给 nxak_drawing_review。使用 nx_background_submit 的 compound 配方时给出独立计算的 expected_mm3。带 prism、arc_extrude 或 freeform 的组合自动走 C#，不可用时先停止并检查本机安装。
@@ -26,7 +32,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 & .\.venv\Scripts\python.exe @check
 ~~~
 
-首次调用只重开隔离副本，核验源件与原计划、三视图和 PNG 外轮廓。退出码 0 表示声明范围通过，2 表示未通过或待复核。仅开放单个数值型斜通孔的纠错。必须原件符合旧配方、外轮廓一致、三视图给出一致新值并通过新计划检查。核对 changes、candidate_document 并获得重建许可后，才可运行以下命令。
+首次调用只重开隔离副本，核验源件与原计划、三视图和 PNG 外轮廓。退出码 0 表示声明范围通过，2 表示未通过或待复核。原件须符合旧配方，独立三视图须与修正后的计划一致。改孔时要求原外轮廓匹配，改外形时按 Dev6 另验。核对 changes、candidate_document 并获得重建许可后，才可运行以下命令。
 
 ~~~powershell
 & .\.venv\Scripts\python.exe @check --approve $approval_digest

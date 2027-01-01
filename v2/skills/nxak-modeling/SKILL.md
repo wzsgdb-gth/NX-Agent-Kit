@@ -5,14 +5,40 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 # NX 建模
 
-先确认用户希望创建新件还是处理当前工作件。检查目标 UG 版本、服务前缀及参数。前台桥离线不妨碍独立后台任务。仅报告实测过的状态。
+根据用户目标区分独立新件与当前工作件。独立新件优先后台，当前件保留前台授权。检查目标 UG 版本、服务前缀及参数。前台桥离线不妨碍独立后台任务。仅报告实测过的状态。
 
 1. 用 nxak2_adapt 的 dev_discover_nx 核对安装，传入目标 shape，例如 {"shape":"flange"}。多个版本有歧义时请用户选择。读取目标安装的 requested_runtime，区分外部 external_python 和 UG 内置 embedded_python。仅在 channel 有值、runner_build 与目标 build 一致、supported_shapes 包含目标或星号时继续配方预检。box_runtime 仅针对长方体。遇到歧义、路径异常或不支持的零件时，报告 reason 和 next_action 并停止。不要替换 UG 的 Python、DLL 或安装依赖到 UG。
    后台默认保留 engine=auto。旧版按本机能力自动选 C# 或兼容的 Python。缺少内置 Python 时，managed_without_python 表示可使用相应的 C# 候选通道。csharp_shapes 只列可选形状，未验证前不能承诺执行成功。可用 dev_discover_nx(shape) 核对 requested_runtime。核对 routing_state，遇到 conflict 或 blocked 停止，unverified 时先核对安装。检查 unavailable_journals 和 csharp_shapes，缺失脚本时从原校验包恢复。C# 可用 vpulley 建普通带轮、keyed_pulley 建带键槽的带轮、arc_extrude 建扇形或弓形拉伸，也支持 compound 和配方变量 parametric。原生特征可选 native_hub、native_shaft、native_sketch、native_pattern、native_nodes、native_bearing。矩形草图用 native_sketch，要求 fully_constrained=true 且 degrees_of_freedom=0。需要特征树内的镜像与阵列时用 native_nodes，检查 mirror_verified、pattern_verified 和 holes_verified=6。native_pattern 为表达式定位。C# native_edit 限同一后台服务可核验的上述六类任务副本。只传 source_task_id、source_sha256、kind、base 和 changes，先查源任务再预检。再次改副本用上次的最终尺寸作 base。结果须有 edit_verified、expressions，源摘要与原任务一致，edited_sha256 与新产物摘要一致且不同于源摘要。不得导入任意外部文件或覆盖原件。前台 Journal 不继承后台兼容性。启动未确认时只查同一 task_id，不要手工启动 worker 或换通道重提。
 2. 独立新件优先使用 nxak2_background。检查 nx_background_submit 同时声明 shape、params。若只见长宽高，停下检查连接器，不能向该入口提交其他形状。WorkBuddy 前台较慢，优先后台。
 3. 标准件先用 nxak2_preflight773 的 nxak_check_model 检查毫米参数。选中 C# 时要求 csharp_recipe_supported=true，该字段只说明配方可编码。自定义平面轮廓在同一个 nxak2_draft773 服务内依次调用 nxak_draft_create、轮廓工具、nxak_draft_finish、nxak_draft_plan。草稿只驻留当前进程，规划结果不代表已生成 PRT。
 4. 确认满足用户要求后，仅向独立后台提交一次 submit_arguments。保留服务名、任务号和所选版本，用同一服务查 status、result。结果不明或找不到任务时停止，不跨服务重试。核对体积、artifact_integrity 和文件相对路径。
-5. 需要前台图纸流程时用 nxak2_drawing 的 nxak_drawing_read 读取约定。说明估算尺寸，提交前先 review。只向用户确认的空闲 UG 会话发起一次请求，保留 UG 内确认。未连接、拒绝或执行状态不确定时停下，不自动替换通道。
+5. 需要图纸流程时用 nxak2_drawing 的 nxak_drawing_read 读取约定。说明估算尺寸，提交前先 review。仅对允许前台提交的计划向用户确认的空闲 UG 会话发起一次请求，保留 UG 内确认。未连接、拒绝或执行状态不确定时停下，不自动替换通道。
 6. 本机用户名含非英文字符时，核对后台连接器的 --jobs-home。不同客户端需要接续同一任务时，确认两者使用同一目录、同一安装。失败后保留任务号和记录，不自动重提。
 7. 可选 legacy-drawing、legacy-motion、legacy-control 只提供旧输入兼容。needs_review、review_only 和 static_transforms 都不能当作 UG 写入或仿真成功。不要执行任意脚本，撤销只限已绑定且由本人核准的单个预览。
 8. 不调用不受限脚本，不读取许可或上传客户模型。发现工具缺失时说明缺失的连接器并建议重新生成标准配置。
+
+## 07.75 Dev5–6 建模与复核
+
+以已连接的服务和本机安装为准。仅支持列出的配方，不承诺通用建模、完整读图或任意曲面还原。示例只说明格式，禁止代填图纸未知尺寸。
+
+- 空间组合用 C# compound，独立计算 expected_mm3。prism 在 origin 处以 u、normal 叉乘 u 为局部轴，沿 normal 拉伸。arc_extrude 支持圆弧轮廓。后续布尔体须给 mode。freeform 仅作首步，矩形底面上给出 4×4 Bézier 控制高度，行沿 Y、列沿 X，每值至少 0.1 mm，不得拿曲面采样点直接代替。完整请求见 examples/spatial775.json。
+- 顶点沿原多边形从 0 编号。下例为 angled 内的字段片段，给第一个顶点的竖棱做 R3、第三个顶点做等距倒角 2 mm。先核对相邻棱长、孔和切削区的余量。
+
+```json
+{"edges":[{"op":"fillet","vertices":[0],"size":3},{"op":"chamfer","vertices":[2],"size":2}]}
+```
+
+- 图纸先读 nxak_drawing_read。独立提取 reference_views，禁从模型回填。绑定已选 PNG 的 image_sha256，调用 nxak_drawing_review，传 document_json，按需给 outline_crops 三个像素框 top、front、right，左上含、右下不含。angled 或带 reference_views 的计划仅走后台。核对 reviewed、digest、background.ready 后，按授权提交 background.submit_arguments。plan_outlines 只检预测外轮廓，内孔另查。
+- 完成后按需用 nx_background_inspect 重开隔离副本，需本机许可。传 task_id 和 survey=true 查特征、面、棱及邻接，独立自由曲面看 measurements.freeform_check。按图核验另传 task_id、原 drawing_json 和审阅所得 plan_digest，查 drawing_check.verified 与 reference_views。不要将两种参数混用。
+
+## 纠错与单次恢复
+
+1. 图纸投影冲突时，可用 batch_repair=true 申请候选。单个斜通孔或 2–31 个可唯一匹配的通孔可检查 bottom、top 和 diameter。多孔分支要求每个端点偏差和直径差均不超过 5 mm。斜孔看三视图轴线，竖孔仅看俯视圆。遇到歧义、盲孔或尺寸表达式冲突不猜值。逐项核对 changes，重新审阅 candidate_document 并匹配 candidate_digest。
+2. 已完成件仅在源配方核验通过、原 PNG 外轮廓一致时，按 DRAWING771.md 的 drawing_loop775.py 流程先只检查。用户明确批准改动后才可用绑定的 approval_digest 重建一次副本。保留源件，核对 rebuilt.geometry 和 rebuilt.contours。
+3. 对确认无产物、C# runner_failed 且失败步明确的 compound 纯减料任务，只用独立 CLI recover_job775.py，不存在同名 MCP 工具。按本机权限在 v2 目录先检查，使用默认目录时省略 --jobs-home。
+
+```powershell
+& .\.venv\Scripts\python.exe -I -B recover_job775.py --root $nxRoot --task-id $task --jobs-home $jobs
+```
+
+核对原请求摘要与运行环境，审阅 proposal.changes、proposal.proof。仅支持在毛坯外延长贯穿圆柱刀具两端，保持孔轴、直径及设计体积。先展示方案，用户明确批准后才可在同一命令追加 --approve $approval_digest。每个源任务最多恢复一次，不得对恢复任务继续恢复。状态不明只查返回的 task_id，禁止重放或改写记录。查 survey_verified 核实重开、单实体、一致性与体积，不据此声称整图合格。

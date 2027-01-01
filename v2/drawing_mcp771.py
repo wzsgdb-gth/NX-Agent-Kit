@@ -74,7 +74,10 @@ class Session:
             if "angled" in doc and "reference_views" in doc:
                 projection = drawing_review775.projected_check(doc, background)
                 if not projection["verified"]:
-                    repair = drawing_review775.propose_axis(doc) if batch_repair else None
+                    repair = None
+                    if batch_repair:
+                        import multifix775
+                        repair = drawing_review775.propose_axis(doc) or multifix775.suggest(doc) or multifix775.outline(doc)
                     return dict(reviewed=False, diagnostic="projection_conflict", projection=projection,
                                 repair=repair, submitted=False, nx_executed=False)
                 summary["plan_projection"] = projection

@@ -41,20 +41,26 @@ def rebuild(root, key, raw, session, crops, approve=None):
     review = session.review(raw, batch_repair=True)
     original = audit(root, key, doc, image, crops, source=True)
     out = dict(original=original, submitted=False, retry_allowed=False, verified=original["verified"])
-    if original["verified"] or not original["recipe_verified"] or not original["contours"]["verified"]:
+    if original["verified"] or not original["recipe_verified"]:
         return out
     repair = review.get("repair")
-    if not repair or repair.get("scope") != "one_projected_axis":
+    if not repair or repair.get("scope") not in ("one_projected_axis","projected_through_bores","projected_outline"):
+        return out
+    outline_fix = repair["scope"] == "projected_outline"
+    if outline_fix == original["contours"]["verified"]:
         return out
     fixed = repair["candidate_document"]
     renewed = session.review(plan771.canonical(fixed))
     if not renewed["reviewed"] or renewed["digest"] != repair["candidate_digest"]:
         raise ValueError("candidate did not pass fresh review")
+    if outline_fix and not dr.outlines(image,crops,dr.projected_geometry(renewed["background"]))["verified"]:
+        return out
     args = renewed["background"]["submit_arguments"]
     binding = dict(source=key, sha=original["artifact_sha256"], original=original["plan_digest"],
                    candidate=renewed["digest"], crops=crops, runner=bg.runner_binding(bg.runner(root)))
     token = hashlib.sha256(plan771.canonical(binding).encode("ascii")).hexdigest()
-    out.update(changes=repair["changes"], approval_digest=token, candidate_document=fixed)
+    out.update(changes=repair["changes"], approval_digest=token, candidate_document=fixed,
+               evidence_scope=repair.get("evidence_scope", repair["scope"]))
     if approve is None:
         return out
     if approve != token:

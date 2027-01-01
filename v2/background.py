@@ -336,6 +336,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         write(path, "interrupted", stage=stage)
     except subprocess.CalledProcessError as error:
         write(path, "failed", stage=stage, channel=channel,
+              request_digest=expected_digest, runner_pin=expected_runner,
               diagnostic=getattr(error, "nxak_diagnostic", "runner_failed"))
     except (
         ValueError,
@@ -347,7 +348,9 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         subprocess.SubprocessError,
         RuntimeError,
     ):
-        write(path, "failed", stage=stage)
+        geometry = stage == "runner" and channel == "csharp" and (path / "geometry_failure.json").is_file()
+        write(path, "failed", stage=stage, request_digest=expected_digest, runner_pin=expected_runner,
+              **(dict(channel=channel, diagnostic="runner_failed") if geometry else {}))
     else:
         write(path, "completed", artifact_sha256=digest, **details)
 
