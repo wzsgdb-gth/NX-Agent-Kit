@@ -2,6 +2,14 @@
 
 使用能看图的 Agent。用户只需附图并描述目标。Agent 负责理解工程图、判断尺寸和编排操作，V2 校验结构化计划，并在 UG 中执行。没有视觉能力的客户端需要用户或上游系统提供解释结果。无需也不应把任意代码、路径或命令写进计划。
 
+## 07.75 Dev5 · 空间轮廓、边处理、自由曲面
+
+- examples/spatial775.json 的前两项为独立后台请求，第三项传给 nxak_drawing_review。使用 nx_background_submit 的 compound 配方时给出独立计算的 expected_mm3。带 prism、arc_extrude 或 freeform 的组合自动走 C#，不可用时先停止并检查本机安装。
+- prism 以 origin 为三维原点，局部 X 轴 u 垂直于 normal，局部 Y 轴为 normal 叉乘 u，vertices 是该坐标系下的二维多边形，沿法向拉伸 distance。组合中的 arc_extrude 复用圆弧轮廓字段。除首步外均须指定布尔 mode。
+- freeform 只能作为首步，允许单独成件。length、width 是矩形底面边长，heights 是 4×4 双三次 Bézier 控制高度，行沿 Y、列沿 X，每个数至少 0.1 mm。控制高度不等于曲面采样值，不得从单张照片猜测自由曲面。由六张参数曲面缝合为实体，不能承诺每个控制点都有独立可改表达式。
+- angled.edges 示例 [{"op":"fillet","vertices":[0,2,5],"size":3},{"op":"chamfer","vertices":[1,3],"size":2}]。按原轮廓顶点从 0 编号，仅选竖棱。遇到过短边或孔、切削区重叠时拒绝。圆弧外轮廓使用重开后核对过的圆柱支撑面和实际切边。
+- nx_background_inspect 可单独传 task_id 和 survey=true，重开副本并核对实体一致性，返回特征类型、面和边界测量、邻接关系。独立 freeform 成品另看 measurements.freeform_check，验证高度网格、体积和最大高度。survey 本身不证明整张工程图合格。
+
 ## 07.75 Dev4 · 斜切、复合球窝及原图检查
 
 - 组合例见 examples/mixed775.json。使用 angled 时建议先检查 C# compound 能力。斜盲孔在原孔参数上同时增加 entry（top 或 bottom）和 depth（入口轴心沿轴到平底的距离）。bottom 和 top 仍给出延长轴线在两基准面上的截点。三视图 axes_mm 使用实际轴心端点，按 Z 递增排列。盲孔须保留完整平底和入口。

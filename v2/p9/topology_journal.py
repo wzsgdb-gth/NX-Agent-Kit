@@ -117,7 +117,7 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
             raise ValueError("expected absolute frame")
         return list(low) + [low[i] + spans[i] for i in range(3)]
 
-    holes, cut_faces = [], []
+    holes, cut_faces, edge_faces = [], [], []
     for face in body.GetFaces():
         if angled and face.SolidFaceType in (nx.Face.FaceType.Planar, nx.Face.FaceType.Spherical):
             _, point, direction, _, radius, _, _ = uf.Modeling.AskFaceData(face.Tag)
@@ -125,12 +125,20 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
             cut_faces.append(dict(kind="plane" if plane else "sphere", point=list(point),
                                   direction=list(direction) if plane else [0.,0.,0.],
                                   radius=0. if plane else radius))
+            if plane:
+                edge_faces.append(cut_faces[-1])
             if len(cut_faces) > 512:
                 raise ValueError("too many cut faces")
             continue
         if face.SolidFaceType != nx.Face.FaceType.Cylindrical:
             continue
         _, point, direction, _, radius, _, sign = uf.Modeling.AskFaceData(face.Tag)
+        if angled:
+            box = bounds(face.Tag)
+            edge_faces.append(dict(kind="cylinder", point=list(point), direction=list(direction),
+                                   sign=sign, radius=radius, start_z=box[2], end_z=box[5]))
+            if len(edge_faces) > 1024:
+                raise ValueError("too many edge faces")
         if sign == 1:
             continue
         if angled:
@@ -161,7 +169,52 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
             raise ValueError("too many measured vertices")
     return dict(body_count=1, bounds_mm=bounds(body.Tag), volume_mm3=volume,
                 holes=holes, vertices_mm=sorted(vertices), edges_mm=sorted(lines),
-                **({'cut_faces': cut_faces} if angled else {}))
+                **({'cut_faces': cut_faces, 'edge_faces': edge_faces} if angled else {}))
+
+
+def survey(nx, part, uf, body, volume):
+    """Anonymous topology in model coordinates, including trim bounds and adjacency."""
+    def bounds(obj):
+        low, axes, size = uf.ModlGeneral.AskBoundingBoxExact(obj.Tag, 0)
+        if any(abs(axes[i][j] - int(i == j)) > 1e-8 for i in range(3) for j in range(3)):
+            raise ValueError("expected absolute frame")
+        return list(low) + [low[i]+size[i] for i in range(3)]
+    faults = uf.Modeling.AskBodyConsistency(body.Tag)
+    if faults[0] != 0:
+        raise ValueError("inconsistent reopened body")
+    features = [str(f.FeatureType) for f in part.Features if not f.Suppressed]
+    edges, faces, ids = [], [], {}
+    for edge in body.GetEdges():
+        if len(edges) >= 2000:
+            raise ValueError("too many edges")
+        ids[edge.Tag] = len(edges)
+        edges.append(dict(kind=("line" if edge.SolidEdgeType == nx.Edge.EdgeType.Linear else
+                                "arc" if edge.SolidEdgeType == nx.Edge.EdgeType.Circular else "other"),
+                          length=edge.GetLength(), bounds=bounds(edge),
+                          ends=[[p.X,p.Y,p.Z] for p in edge.GetVertices()]))
+    for face in body.GetFaces():
+        if len(faces) >= 1000:
+            raise ValueError("too many faces")
+        kind, point, axis, _, radius, angle, sign = uf.Modeling.AskFaceData(face.Tag)
+        row = dict(kind={16:"Cylindrical",17:"Conical",18:"Spherical",19:"Toroidal",
+                         22:"Planar",43:"Parametric"}.get(kind,"Other"), uf_type=kind,
+                   bounds=bounds(face), edges=[ids[e.Tag] for e in face.GetEdges()])
+        if kind in (16,17,18,19,22):
+            row.update(point=list(point), sign=sign)
+            if kind != 18:
+                row["axis"] = list(axis)
+            if kind != 22:
+                row["radius"] = radius
+            if kind in (17,19):
+                row["angle_or_minor"] = angle
+        if kind == 43:
+            lo, hi, low, high = uf.Modeling.AskFaceUvMinmax(face.Tag)
+            row["grid"] = [list(uf.Modeling.AskFaceProps(face.Tag,
+                           [lo+(hi-lo)*i/4.,low+(high-low)*j/4.])[0])
+                           for i in range(5) for j in range(5)]
+        faces.append(row)
+    return dict(body_count=1, consistency_faults=0, bounds_mm=bounds(body), units="mm",
+                features=features, volume_mm3=volume, faces=faces, edges=edges)
 
 
 def main():
@@ -173,6 +226,9 @@ def main():
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
     )[0][1] * 1000
     with (folder / "inspection.json").open("x", encoding="utf8") as out:
+        if drawing == "survey":
+            json.dump(survey(NXOpen, part, uf, body, volume), out, allow_nan=False)
+            return
         if drawing in ("1", "angled"):
             json.dump(drawing_evidence(NXOpen, uf, body, volume, drawing == "angled"), out, allow_nan=False)
             return

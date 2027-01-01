@@ -430,24 +430,120 @@ public class Box774
         else model.CreateChamfer(1, Num(size), Num(size), "45", selected, out feature);
     }
 
+    static Tag FreeformPatch(UFModl model, double[] v, int side)
+    {
+        double[] knots = { 0, 0, 0, 0, 1, 1, 1, 1 };
+        double[] poles = new double[64];
+        // Top, bottom and four vertical ruled faces. Match each boundary
+        // exactly with opposite traversal on the adjacent patch.
+        for (int j = 0; j < 4; ++j)
+        for (int i = 0; i < 4; ++i)
+        {
+            int x = i, y = j;
+            if (side == 1) x = 3-i;
+            if (side == 2) y = 0;
+            if (side == 3) { x = 3; y = i; }
+            if (side == 4) { x = 3-i; y = 3; }
+            if (side == 5) { x = 0; y = 3-i; }
+            int k = 4*(4*j+i);
+            poles[k] = v[0]*x/3;
+            poles[k+1] = v[1]*y/3;
+            poles[k+2] = v[2+4*y+x]*(side == 0 ? 1 : side == 1 ? 0 : j/3.0);
+            poles[k+3] = 1;
+        }
+        Tag patch;
+        int kfix, pfix;
+        model.CreateBsurf(4, 4, 4, 4, knots, knots, poles, out patch, out kfix, out pfix);
+        Require(patch != Tag.Null && kfix == 0 && pfix == 0);
+        return patch;
+    }
+
+    static Tag Freeform(UFModl model, double[] v)
+    {
+        Require(v.Length == 18);
+        foreach (double a in v) Require(a >= 0.1 && a <= 100000);
+        Part part = Session.GetSession().Parts.Work;
+        NXOpen.Features.SewBuilder sew = part.Features.CreateSewBuilder(null);
+        try
+        {
+            sew.Type = NXOpen.Features.SewBuilder.Types.Sheet;
+            sew.BodyPreference = NXOpen.Features.SewBuilder.BodyPreferenceTypes.Solid;
+            sew.Tolerance = 0.001;
+            for (int i = 0; i < 6; ++i)
+            {
+                Tag t = FreeformPatch(model, v, i);
+                Body patch = (Body)NXOpen.Utilities.NXObjectManager.Get(t);
+                Require((i == 0 ? sew.TargetBodies : sew.ToolBodies).Add(patch));
+            }
+            sew.CommitFeature();
+            Body[] bodies = part.Bodies.ToArray();
+            Require(bodies.Length == 1 && bodies[0].IsSolidBody);
+            return bodies[0].Tag;
+        }
+        finally { sew.Destroy(); }
+    }
+
+    static double Prism(Part part, UFModl model, double[] v, ref int pos, out Tag tool)
+    {
+        Require(pos + 5 <= v.Length);
+        double height = v[pos++];
+        double[] normal = {v[pos++], v[pos++], v[pos++]};
+        int n = Count(v[pos++], 3, 64);
+        Require(height > 0 && pos + 3*n <= v.Length);
+        double[] origin = {v[pos], v[pos+1], v[pos+2]};
+        Point3d[] pts = new Point3d[n];
+        for (int i=0; i<n; i++) pts[i] = new Point3d(v[pos++],v[pos++],v[pos++]);
+        Tag[] edges = new Tag[n], features;
+        double area = 0;
+        for (int i=0; i<n; i++)
+        {
+            Point3d a = pts[i], b = pts[(i+1)%n];
+            Line edge = part.Curves.CreateLine(a,b);
+            edge.Blank();
+            edges[i] = edge.Tag;
+            double x=a.X-origin[0], y=a.Y-origin[1], z=a.Z-origin[2];
+            double r=b.X-origin[0], s=b.Y-origin[1], t=b.Z-origin[2];
+            area += (y*t-z*s)*normal[0]+(z*r-x*t)*normal[1]+(x*s-y*r)*normal[2];
+        }
+        model.CreateExtruded(edges,"0",new string[]{"0",Num(height)},origin,normal,FeatureSigns.Nullsign,out features);
+        Require(features.Length == 1);
+        model.AskFeatBody(features[0],out tool);
+        double volume = Mass(model,tool)[1];
+        Require(Same(volume,Math.Abs(area)*height/2));
+        return volume;
+    }
+
     static double[] Compound(Part part, UFModl model, double[] v, double[] min, double[] max, ref int step)
     {
-        int n = Count(v[0], 2, 63), pos = 1, holes = 0, faces = 0;
+        int n = Count(v[0], 1, 63), pos = 1, holes = 0, faces = 0;
         double[] previous = new double[2];
         for (int k = 0; k < n; k++)
         {
             step = k+1;
             Require(pos+2 <= v.Length);
-            int op = Count(v[pos++], 1, 9);
-            int mode = Count(v[pos++], k > 0 && op <= 5 ? 1 : 0, k > 0 && op <= 5 ? 3 : 0);
+            int op = Count(v[pos++], 1, 12);
+            Require(n > 1 || op == 11);
+            bool boolean = k > 0 && (op <= 5 || op == 10 || op == 12);
+            int mode = Count(v[pos++], boolean ? 1 : 0, boolean ? 3 : 0);
             int start = pos;
             double operand = 0;
-            if (op == 6 || op == 7)
+            if (op == 11)
+            {
+                Require(k == 0 && pos+18 <= v.Length);
+                double[] poles = new double[18];
+                Array.Copy(v,pos,poles,0,18);
+                pos += 18;
+                double total = 0;
+                for (int m=2; m<18; m++) total += poles[m];
+                Tag patchBody = Freeform(model,poles);
+                Require(Same(Mass(model,patchBody)[1],poles[0]*poles[1]*total/16));
+            }
+            else if (op == 6 || op == 7)
             {
                 Require(k == 0 && pos < v.Length);
                 StartProfile(part, model, op == 7, v, ref pos);
             }
-            else if (op >= 8)
+            else if (op == 8 || op == 9)
             {
                 Require(k > 0);
                 Finish(part, model, op == 9, v, ref pos);
@@ -457,7 +553,20 @@ public class Box774
                 if (op == 5) Require(mode == 2 && ++holes <= 32);
                 Tag target = k == 0 ? Tag.Null : OnlySolid(part).Tag;
                 Tag tool;
-                operand = Operand(model, op, v, ref pos, out tool);
+                if (op == 12)
+                {
+                    Require(pos+9 <= v.Length);
+                    double[] arc = new double[9], lo = {1e10,1e10,1e10}, hi = {-1e10,-1e10,-1e10};
+                    Array.Copy(v,pos,arc,0,9);
+                    pos += 9;
+                    double z = Count(arc[2],0,1) == 1 ? -arc[1]-arc[0] : arc[1];
+                    Tag af = ArcProfile(part,model,arc,z,lo,hi);
+                    model.AskFeatBody(af,out tool);
+                    operand = Mass(model,tool)[1];
+                    double sweep = (arc[7]-arc[6])*Math.PI/180;
+                    Require(Same(operand,arc[0]*arc[5]*arc[5]*(sweep-(arc[8]==1 ? 0 : Math.Sin(sweep)))/2));
+                }
+                else operand = op == 10 ? Prism(part, model, v, ref pos, out tool) : Operand(model, op, v, ref pos, out tool);
                 if (k != 0)
                 {
                     Require(tool != target && part.Bodies.ToArray().Length == 2);
@@ -482,7 +591,7 @@ public class Box774
                 Require(Math.Abs(reading[0]-previous[0]-area) <= 1e-6*Math.Max(1,Math.Abs(area)));
                 CheckCylinder(model, solid, 2, new double[] { v[start], v[start+1], v[start+2]-h }, d, h);
             }
-            else if (op >= 8) Require(current > faces);
+            else if (op == 8 || op == 9) Require(current > faces);
             else if (mode == 1) Require(after >= Math.Max(before,operand)*(1-1e-7) && after <= (before+operand)*(1+1e-7));
             else if (mode == 2) Require(after < before && before-after <= operand*(1+1e-6));
             else if (mode == 3) Require(after < before && after <= operand*(1+1e-6));

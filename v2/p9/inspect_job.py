@@ -39,7 +39,7 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
             if drawing:
-                env["NXAK_INSPECT_DRAWING"] = "angled" if drawing == "angled" else "1"
+                env["NXAK_INSPECT_DRAWING"] = drawing if drawing in ("angled","survey") else "1"
             if native:
                 env["NXAK_INSPECT_NATIVE"] = "1"
             if preview is not None:
@@ -68,6 +68,26 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             folder.rmdir()
         except OSError:
             pass
+
+
+def survey_job(root, task_id):
+    import background as bg
+    result = bg.status(task_id, True)
+    if result.get("artifact_integrity") != "matched" or result["state"] != "completed":
+        raise ValueError("expected completed verified job")
+    source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
+    data = _read_snapshot(root, source, result["artifact_sha256"], drawing="survey")
+    if bg.status(task_id, True) != result or data.get("consistency_faults") != 0 or data.get("body_count") != 1:
+        raise ValueError("survey integrity error")
+    shapes.verify_volume(data["volume_mm3"],result["volume_mm3"])
+    if result["shape"] == "compound":
+        steps = result["dimensions_mm"]["steps"]
+        if len(steps) == 1 and steps[0]["op"] == "freeform":
+            import freeform775 as ff
+            p = steps[0]
+            data["freeform_check"] = ff.comparison(ff.validate(p["length"],p["width"],p["heights"]),data)
+    return dict(task_id=task_id,artifact_sha256=result["artifact_sha256"],scope="reopened_survey",
+                artifact_integrity="matched",measurements=data)
 
 
 def inspect_drawing(root, task_id, drawing_json, plan_digest):

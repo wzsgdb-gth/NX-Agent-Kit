@@ -72,7 +72,8 @@ def compile_plan(ops, profile_recipe, params):
     _fields(params, "expected_mm3 steps")
     steps, expected = params["steps"], params["expected_mm3"]
     if (type(expected) not in (int, float) or not 0 < expected <= 1e17
-            or not isinstance(steps, list) or not 2 <= len(steps) <= 32):
+            or not isinstance(steps, list) or not 1 <= len(steps) <= 32
+            or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") != "freeform"))):
         raise ValueError("give a positive design volume and 2..32 steps")
     plan, count = [], 0
     for index, step in enumerate(steps):
@@ -80,7 +81,37 @@ def compile_plan(ops, profile_recipe, params):
             raise ValueError("expected a compound step object")
         p = dict(step)
         op = p.pop("op", None)
-        if op in ops.SHAPES:
+        if op == "freeform" and not index:
+            import freeform775
+            _fields(p,"length width heights")
+            values = freeform775.validate(p["length"],p["width"],p["heights"])
+            volume = freeform775.volume(values)
+            if len(steps) == 1 and not _same(volume,expected):
+                raise ValueError("freeform design volume mismatch")
+            plan.append(dict(op=op,values=values,volume=volume))
+        elif op == "arc_extrude":
+            mode = p.pop("mode",None) if index else None
+            if index and mode not in ops.MODES:
+                raise ValueError("expected boolean mode")
+            _, _, volume = profile_recipe(op,p)
+            plan.append(dict(op=op,params=p,mode=mode,volume=volume))
+        elif op == "prism":
+            mode = p.pop("mode",None) if index else None
+            if index and mode not in ops.MODES:
+                raise ValueError("expected boolean mode")
+            _fields(p, "origin u normal vertices distance")
+            origin = ops.vector(p["origin"])
+            u, n = ops.axis(p["u"]), ops.axis(p["normal"])
+            if abs(sum(a*b for a,b in zip(u,n))) > 1e-9:
+                raise ValueError("profile basis is not perpendicular")
+            v = [n[i-2]*u[i-1]-n[i-1]*u[i-2] for i in range(3)]
+            _, _, volume = profile_recipe("extrude", dict(vertices=p["vertices"],distance=p["distance"]))
+            points = [[origin[i]+x*u[i]+y*v[i] for i in range(3)] for x,y in p["vertices"]]
+            for point in points:
+                ops.vector(point)
+                ops.vector([x+d*p["distance"] for x,d in zip(point,n)])
+            plan.append(dict(op=op,mode=mode,points=points,axis=n,distance=p["distance"],volume=volume))
+        elif op in ops.SHAPES:
             mode = None
             if index:
                 mode = p.pop("mode", None)

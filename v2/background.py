@@ -363,7 +363,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         params: dict[str, object] | None = None,
         engine: Literal["auto", "csharp", "python"] = "auto",
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -380,6 +380,12 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         if shape == "native_edit":
             _edit_source(params)
         digest = shapes.digest(request)
+        if shape in ("compound","parametric"):
+            plan = shapes.recipe(request)[0]
+            if any(row["op"] in ("prism","freeform","arc_extrude") for row in plan["steps"]):
+                if engine == "python":
+                    raise ValueError("compound prism, arc_extrude and freeform require the C# channel")
+                engine = "csharp"
         runner_pin = runner_binding(runner(root))
         if _channel(root, shape, engine) == "csharp":
             import csharp774
@@ -464,8 +470,10 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         side: Literal["top", "bottom"] = "top",
         drawing_json: str = "",
         plan_digest: str = "",
+        survey: bool = False,
     ) -> dict[str, object]:
         """For a reviewed drawing or angled extrusion, supply original drawing_json and plan_digest without rim selection.
+        Use survey=true alone with task_id for a checked copy, native feature types, face axes, edge bounds and adjacency.
         Inspect drawing_check.verified and reference_views for dimensions, bores and orthographic evidence.
         Reopen a verified job copy in a separate licensed NX process. Return counts,
         bounds, volume and a change fingerprint. Native hubs and shafts include verified NX expression values and derived formulas. Supply both diameter_mm and expected_count
@@ -473,6 +481,11 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         """
         from p9.inspect_job import inspect_job
 
+        if survey:
+            if drawing_json or plan_digest or diameter_mm is not None or expected_count is not None or side != "top":
+                raise ValueError("survey takes only task_id")
+            from p9.inspect_job import survey_job
+            return survey_job(root, task_id)
         if drawing_json or plan_digest:
             if not drawing_json or not plan_digest or diameter_mm is not None or expected_count is not None or side != "top":
                 raise ValueError("use drawing_json and plan_digest without rim selection")

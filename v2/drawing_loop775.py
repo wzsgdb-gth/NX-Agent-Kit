@@ -25,7 +25,7 @@ def audit(root, key, doc, image, crops, *, source=False):
         raise ValueError("source binding mismatch")
     model, digest = dr.split(doc)
     check = dr.check(doc, model, [], data["measurements"])
-    contours = dr.outlines(image, crops, data["measurements"])
+    contours = dr.outlines(image, crops, data["measurements"], model=model)
     return dict(task_id=key, artifact_sha256=data["artifact_sha256"], plan_digest=digest,
                 geometry=check, contours=contours, verified=check["verified"] and contours["verified"],
                 recipe_verified=data["drawing_check"]["verified"])

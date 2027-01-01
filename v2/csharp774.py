@@ -63,7 +63,17 @@ def _compound(data, plan):
             dims = _dimensions({"params": profile}, op)
             fields.extend(("6" if op == "extrude" else "7", "0", str(len(dims)), *dims))
             continue
-        if op in ("chamfer", "fillet"):
+        if op == "arc_extrude":
+            mode = (None,"unite","subtract","intersect").index(step["mode"])
+            fields.extend(("12",str(mode),*_dimensions({"params":step["params"]},op)))
+            continue
+        if op == "freeform":
+            row = [11,0,*step["values"]]
+        elif op == "prism":
+            mode = (None,"unite","subtract","intersect").index(step["mode"])
+            row = [10,mode,step["distance"],*step["axis"],len(step["points"])]
+            row.extend(x for point in step["points"] for x in point)
+        elif op in ("chamfer", "fillet"):
             edges = step["edges"]
             row = [8 if op == "chamfer" else 9, 0, step["size"], len(edges)]
             row.extend(x for edge in edges for x in edge)

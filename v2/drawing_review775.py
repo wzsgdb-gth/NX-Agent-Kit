@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
 """Bind independent orthographic observations to one immutable review document."""
 from hashlib import sha256
+import math
 
 import plan771
 import drawing_background775
@@ -39,9 +40,12 @@ def check(doc, model, steps, evidence):
     result["image_verified"] = False
     if "reference_views" in doc:
         import views775
-        if model.get("angled", {}).get("allow_intersections") and result["verified"]:
-            evidence = dict(evidence, holes=angled775.merge_walls(evidence["holes"], evidence["bounds_mm"][5], angled775.candidate(model)["bores"]))
-        views = views775.compare(doc["reference_views"], evidence)
+        try:
+            if "angled" in model and result["verified"]:
+                evidence = measured_geometry(model, evidence)
+            views = views775.compare(doc["reference_views"], evidence)
+        except ValueError as exc:
+            views = dict(verified=False,ok=False,issues=[dict(code=str(exc))])
         result["reference_views"] = views
         if not views["verified"]:
             result["verified"] = result["ok"] = False
@@ -50,11 +54,96 @@ def check(doc, model, steps, evidence):
         result["reference_views"] = dict(verified=False, reason="no_independent_views")
     return result
 
-def outlines(image, crops, evidence):
+
+def measured_geometry(model, evidence):
+    """Use the plan to identify faces only. Recover arc data from the reopened body."""
+    import angled775, edge775
+    expected = angled775.candidate(model)
+    rows = edge775.bore_rows(expected,evidence)
+    h = evidence["bounds_mm"][5]
+    if expected["intersecting_bores"]:
+        rows = angled775.merge_walls(rows,h,expected["bores"])
+    arcs = []
+    for check in expected["edge_checks"]:
+        if check["kind"] != "arc":
+            continue
+        faces = [f for f in evidence["edge_faces"] if edge775._matches(check,f,h)]
+        if len(faces) != 1:
+            raise ValueError("ambiguous blend support")
+        face, = faces
+        x,y,z = face["point"]
+        u,v,w = face["direction"]
+        center = [x-z*u/w,y-z*v/w]
+        ends = []
+        for target in (check["start"],check["end"]):
+            matches = []
+            for edge in evidence["edges_mm"]:
+                a,b = sorted((edge[:3],edge[3:]),key=lambda q:q[2])
+                if max(math.dist(a,target+[0]),math.dist(b,target+[h])) <= .01:
+                    matches.append(list(a[:2]))
+            if len(matches) != 1 or abs(math.dist(matches[0],center)-face["radius"]) > .01:
+                raise ValueError("invalid blend tangency")
+            ends.append(matches[0])
+        a,b = [math.atan2(q[1]-center[1],q[0]-center[0]) for q in ends]
+        # The supported blends always subtend less than a half circle.
+        sweep = math.atan2(math.sin(b-a),math.cos(b-a))
+        if sweep*check["sweep_rad"] <= 0:
+            raise ValueError("inconsistent blend orientation")
+        arcs.append(dict(start=ends[0],end=ends[1],center=center,
+                         radius=face["radius"],sweep_rad=sweep))
+    return dict(evidence,holes=rows,arcs_mm=arcs)
+
+
+def _arc_segments(projected, arcs, box):
+    """Add contour strokes only. Reference landmarks continue to use real linear edges."""
+    top = projected["top"]["segments_mm"]
+    # Allocate the rasterizer's bounded line budget by arc length in
+    # square-root radius units, giving roughly equal chordal error.
+    budget = 256-len(top)
+    weights = [abs(a["sweep_rad"])*math.sqrt(a["radius"]) for a in arcs]
+    total = math.fsum(weights)
+    if budget < 2*len(arcs):
+        raise ValueError("too many contour segments")
+    for arc,weight in zip(arcs,weights):
+        r,sweep = arc["radius"],arc["sweep_rad"]
+        x,y = arc["center"]
+        start,end = arc["start"],arc["end"]
+        angle = math.atan2(start[1]-y,start[0]-x)
+        count = min(64,2+int((budget-2*len(arcs))*weight/total))
+        points = [start]
+        for k in range(1,count):
+            t = angle+sweep*k/count
+            points.append([x+r*math.cos(t),y+r*math.sin(t)])
+        points.append(end)
+        top.extend(a+b for a,b in zip(points,points[1:]))
+        # A vertical quarter or oblique blend may extend beyond both
+        # tangent endpoints. Include exact silhouette generators.
+        for i,name in enumerate(("front","right")):
+            lines = projected[name]["segments_mm"]
+            values = [start[i],end[i]]
+            for sign in (-1,1):
+                t = i*math.pi/2 + (math.pi if sign<0 else 0)
+                if ((t-angle)*math.copysign(1,sweep))%math.tau < abs(sweep):
+                    q = arc["center"][i]+sign*r
+                    values.append(q)
+                    lines.append([q,box[2],q,box[5]])
+            for z in (box[2],box[5]):
+                lines.append([min(values),z,max(values),z])
+
+
+def outlines(image, crops, evidence, *, model=None):
     import contour775, views775
     if type(crops) is not dict or set(crops) != {"top","front","right"}:
         raise ValueError("three orthographic PNG crops required")
-    projected = views775._project(evidence, {k: {"segments_mm": []} for k in crops})
+    try:
+        if model is not None and model.get("angled",{}).get("edges"):
+            evidence = measured_geometry(model,evidence)
+        projected = views775._project(evidence, {k: {"segments_mm": []} for k in crops})
+        if evidence.get("arcs_mm"):
+            _arc_segments(projected,evidence["arcs_mm"],evidence["bounds_mm"])
+    except ValueError as exc:
+        return dict(verified=False, per_view={}, scope="exterior_only", image_verified=False,
+                    issues=[dict(code=str(exc))])
     result = {k: contour775.compare(image, crop, projected[k]["segments_mm"], ignore_labels=True)
               for k,crop in crops.items()}
     return dict(verified=all(row["verified"] for row in result.values()), per_view=result,
@@ -83,6 +172,11 @@ def projected_geometry(candidate):
         u, v, w = plane["dir"]
         return z - ((p[0]-x)*u+(p[1]-y)*v)/w
 
+    outline = candidate.get("outline")
+    if outline and candidate.get("edge_checks"):
+        vertices = [item["end"] for item in outline]
+    else:
+        outline = None
     seam = []
     for i, p in enumerate(vertices):
         q = vertices[i-1]
@@ -90,6 +184,11 @@ def projected_geometry(candidate):
         top = p+[min(h, h+a)]
         other = q+[min(h, h+b)]
         points.extend((p+[0], top))
+        if outline and outline[i]["kind"] == "arc":
+            # Surface cuts are guarded away from blends. Only the vertical
+            # tangent remains a straight edge at this endpoint.
+            lines.append(p+[0]+top)
+            continue
         lines.extend((q+[0]+p+[0], p+[0]+top))
         if a*b < -1e-12:
             meet = [x+(y-x)*a/(a-b) for x,y in zip(p,q)]+[h]
@@ -111,6 +210,8 @@ def projected_geometry(candidate):
     holes = [dict(point=b["bottom"]+[0], direction=b["direction"],
                   diameter=b["diameter"], start_z=b.get("start_z",0), end_z=b.get("end_z",h)) for b in candidate["bores"]]
     data = dict(body_count=1, bounds_mm=bounds, vertices_mm=points, edges_mm=lines, holes=holes)
+    if outline:
+        data["arcs_mm"] = [item for item in outline if item["kind"] == "arc"]
     return data
 
 

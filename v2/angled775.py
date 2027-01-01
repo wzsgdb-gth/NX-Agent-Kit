@@ -11,6 +11,7 @@ import re
 import background_shapes as shapes
 import chains771
 import drawing771
+import edge775
 import operations771
 import plan771
 
@@ -91,7 +92,7 @@ def _crossing(first, second, h):
 
 
 def candidate(doc):
-    """Accept drawing, target and angled={vertices,distance,holes?,allow_intersections?,cuts?}; no NX calls."""
+    """Accept drawing, target and angled={vertices,distance,holes?,allow_intersections?,cuts?,edges?}; no NX calls."""
     if type(doc) is not dict or set(doc)-{"chains","image_sha256"} != {"drawing","target","angled"}:
         raise ValueError("expected drawing, target and angled")
     if "image_sha256" in doc and (type(doc["image_sha256"]) is not str
@@ -103,8 +104,8 @@ def candidate(doc):
     chains771.check_chains(chains, dims)
     if drawing["assumptions"]:
         raise ValueError("clarify estimated or assumed dimensions")
-    if type(spec) is not dict or set(spec)-{"holes","allow_intersections","cuts"} != {"vertices","distance"}:
-        raise ValueError("expected vertices, distance and optional holes, allow_intersections and cuts")
+    if type(spec) is not dict or set(spec)-{"holes","allow_intersections","cuts","edges"} != {"vertices","distance"}:
+        raise ValueError("expected vertices, distance and optional holes, allow_intersections, cuts and edges")
     allow = spec.get("allow_intersections",False)
     if type(allow) is not bool:
         raise ValueError("allow_intersections must be boolean")
@@ -169,11 +170,16 @@ def candidate(doc):
         rows.append(dict(op="cylinder", mode="subtract", origin=origin, dir=direction,
                          d=d, h=stop-start if "depth" in hole else length+2*pad))
         losses.append(math.pi*(d/2)**2*depth)
+    cuts = []
     if "cuts" in spec:
         import surface775
         cuts, loss = surface775.compile_cuts(spec["cuts"], vertices, h, bores, resolve)
         rows.extend(cuts)
         losses.append(loss)
+    finishes, loss, outline, checks = edge775.compile_edges(
+        spec.get("edges",[]),vertices,h,bores,cuts,resolve)
+    rows.extend(finishes)
+    losses.append(loss)
     refs = set(plan771._refs(spec))
     if not any(drawing["dimensions"][key]["source"] == "marked" for key in refs):
         raise ValueError("link geometry to at least one marked dimension")
@@ -181,8 +187,7 @@ def candidate(doc):
     if set(dims)-refs-check_refs:
         raise ValueError("unused drawing dimensions")
     volume = stock - math.fsum(losses)
-    xs, ys = zip(*vertices)
-    predicted = dict(bounds_mm=[min(xs),min(ys),0.,max(xs),max(ys),h], volume_mm3=volume)
+    predicted = dict(bounds_mm=edge775.bounds(outline,h), volume_mm3=volume)
     drawing771.check_target(doc["target"], predicted)
     if len(rows)>1:
         args = dict(shape="compound", params=dict(steps=rows, expected_mm3=volume))
@@ -192,6 +197,7 @@ def candidate(doc):
     shapes.digest(args)
     return dict(ready=True, submitted=False, execution_verified=False, drawing_verified=False,
                 plan_digest=hashlib.sha256(plan771.canonical(doc).encode("ascii")).hexdigest(),
+                outline=outline, edge_checks=checks,
                 predicted=predicted, bores=bores, intersecting_bores=sorted(crossed), submit_arguments=args,
                 scope="plan_geometry_only", requires_runtime_check=True)
 
@@ -272,7 +278,7 @@ def verify(doc, evidence):
             or not math.isclose(vol,doc["target"].get("volume_mm3",vol),rel_tol=1e-5)):
         issues.append(dict(code="volume_mismatch"))
     steps = expected["submit_arguments"]["params"].get("steps",[])
-    surfaces = steps[1+len(expected["bores"]):]
+    surfaces = [s for s in steps[1+len(expected["bores"]):] if s["op"] in ("sphere","cylinder")]
     for bore,cut in zip(expected["bores"],steps[1:]):
         if "depth" not in bore:
             continue
@@ -286,7 +292,11 @@ def verify(doc, evidence):
         import surface775
         if not surface775.verify_cuts(surfaces,evidence.get("cut_faces",[])):
             issues.append(dict(code="cut_faces_mismatch"))
-    rows = evidence.get("holes")
+    try:
+        rows = edge775.bore_rows(expected,evidence)
+    except ValueError:
+        issues.append(dict(code="edge_faces_mismatch"))
+        return report
     h = pred["bounds_mm"][5]
     if expected["intersecting_bores"]:
         try:
