@@ -202,3 +202,71 @@ class DrawingBackground(unittest.TestCase):
         import math
         result = _measure([block, cuts[0], (3,6,(8,8,1),True)], "Z")
         self.assertAlmostEqual(result["volume_mm3"], 3200-60*math.pi)
+
+    def test_mixed_fork(self):
+        import csharp774
+        from background_shapes import recipe
+        self.doc = plan771.parse((HERE/"examples/checked-fork771.json").read_text("utf8"))
+        result = self.review()
+        self.assertTrue(result["ready"], result)
+        self.assertFalse(result["submitted"])
+        self.assertEqual(result["source_steps"], [1,2,2,3,3,4,5,6,7,8])
+        args = result["submit_arguments"]
+        rows = args["params"]["steps"]
+        self.assertEqual(rows[2]["dir"], [1,0,0])
+        self.assertEqual(rows[4]["origin"], [-32,0,45])
+        self.assertEqual(rows[5]["mode"], "subtract")
+        self.assertEqual(rows[6]["dir"], [0,0,1])
+        self.assertEqual(result["predicted"]["bounds_mm"], [-55,-35,0,55,35,63])
+        self.assertAlmostEqual(recipe(args)[2], self.doc["target"]["volume_mm3"])
+        csharp774.validate(args)
+        self.doc["steps"][1]["points"][-1][-1] = 64
+        self.assertFalse(self.review()["ready"])
+
+    def test_three_directions(self):
+        import math
+        from drawing_background775 import _mixed
+        box = ("Stock", "add", "poly", "Z", 0,20, [(0,0),(20,0),(20,20),(0,20)])
+        x = ("X bore", "cut","cyl","X",-1,22, 4,4, 1)
+        y = ("Y bore", "cut","cyl","Y",10,23, 5,14, 2)
+        z = ("Z bore", "cut","cyl","Z",0,20, 15,15, 3)
+        predicted, rows, _ = _mixed([box,x,y,z])
+        self.assertAlmostEqual(predicted["volume_mm3"], 8000-240*math.pi)
+        self.assertEqual(rows[2]["origin"], [5,10,14])
+        self.assertEqual(rows[2]["dir"], [0,1,0])
+        with self.assertRaisesRegex(ValueError,"intersecting"):
+            _mixed([box,x,(*z[:6],15,4,2)])
+        with self.assertRaisesRegex(ValueError,"partial"):
+            _mixed([box,(*x[:6],1,4,2)])
+
+    def test_box_overlap_with_side_pocket(self):
+        from drawing_background775 import _mixed
+        box = ("Base", "add", "poly", "Z", 0,5, [(0,0),(20,0),(20,20),(0,20)])
+        ledge = ("Post", "add", "poly","X",4,12, [(1,4),(9,4),(9,12),(1,12)])
+        pocket = ("Slot", "cut", "poly","Y",2,10,[(5,6),(9,6),(9,9),(5,9)])
+        predicted, rows, _ = _mixed([box,ledge,pocket])
+        self.assertEqual(predicted["volume_mm3"], 2000+8*8*7-4*7*3)
+        self.assertEqual(rows[2]["mode"], "subtract")
+        with self.assertRaisesRegex(ValueError,"additions before"):
+            _mixed([box,ledge,pocket,ledge])
+
+    def test_axial_boss_and_side_cut(self):
+        import math
+        from drawing_background775 import _mixed
+        base = ("Stock", "add","poly","Z",0,12, [(0,0),(24,0),(24,24),(0,24)])
+        boss = ("Boss","add","cyl","X",24,32, 12,6, 4)
+        cut = ("Bore","cut","cyl","X",20,33, 12,6, 2)
+        predicted, _, _ = _mixed([base,boss,cut])
+        self.assertAlmostEqual(predicted["volume_mm3"], 24*24*12+(16*8-4*12)*math.pi)
+        with self.assertRaisesRegex(ValueError,"overlapping cylinder"):
+            _mixed([base,(*boss[:4],23,*boss[5:])])
+
+    def test_mixed_no_change_or_edge_only(self):
+        from drawing_background775 import _mixed
+        block = ("Base","add","poly","Z",0,5, [(0,0),(10,0),(10,10),(0,10)])
+        inner = ("Post","add","poly","Y",1,3, [(0,1),(5,1),(5,4),(0,4)])
+        with self.assertRaisesRegex(ValueError,"no measurable"):
+            _mixed([block,inner])
+        corner = ("Post","add","poly","Y",1,3, [(10,5),(15,5),(15,7),(10,7)])
+        with self.assertRaisesRegex(ValueError,"edge-only"):
+            _mixed([block,corner])

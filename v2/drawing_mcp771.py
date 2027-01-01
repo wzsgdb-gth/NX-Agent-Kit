@@ -39,13 +39,22 @@ class Session:
         self.pending = None
         self.binding = live.identity()
 
-    def review(self, raw):
+    def review(self, raw, suggest_repair=False):
         with self.lock:
             self.pending = None
             doc = plan771.parse(raw)
             if self.image and doc.get("image_sha256") != self.image[2]:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
-            steps, summary = plan771.compile_plan(doc)
+            try:
+                steps, summary = plan771.compile_plan(doc)
+            except ValueError as error:
+                if suggest_repair is True:
+                    from drawing_repair775 import suggest
+                    repair = suggest(doc)
+                    if repair is not None:
+                        return dict(reviewed=False, diagnostic=str(error), repair=repair,
+                                    submitted=False, nx_executed=False)
+                raise
             background = drawing_background775.candidate(doc, steps, summary)
             self.pending = (summary["digest"], time.monotonic()+900, plan771.canonical(doc))
             return dict(summary, background=background, reviewed=True, image_bound=bool(self.image),
@@ -102,10 +111,11 @@ def serve(image_path):
         return ["image_sha256="+digest+"\n"+contract, Image(data=data, format=fmt)]
 
     @mcp.tool()
-    def nxak_drawing_review(document_json: str) -> dict[str, object]:
+    def nxak_drawing_review(document_json: str, suggest_repair: bool = False) -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.
+        Set suggest_repair=true for a single marked hole correction. Re-review any returned candidate_document.
         Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
-        return agent.review(document_json)
+        return agent.review(document_json, suggest_repair)
 
     @mcp.tool()
     def nxak_drawing_submit(digest: str) -> dict[str, object]:

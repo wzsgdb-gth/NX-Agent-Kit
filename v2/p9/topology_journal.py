@@ -109,16 +109,47 @@ def expression_snapshot(part):
     return rows
 
 
+def drawing_evidence(nx, uf, body, volume):
+    """Measure the reopened copy in the absolute frame; no expected geometry as input."""
+    def bounds(tag):
+        low, axes, spans = uf.ModlGeneral.AskBoundingBoxExact(tag, 0)
+        if any(abs(axes[i][j] - int(i == j)) > 1e-8 for i in range(3) for j in range(3)):
+            raise ValueError("expected absolute frame")
+        return list(low) + [low[i] + spans[i] for i in range(3)]
+
+    holes = []
+    for face in body.GetFaces():
+        if face.SolidFaceType != nx.Face.FaceType.Cylindrical:
+            continue
+        _, point, direction, _, radius, _, sign = uf.Modeling.AskFaceData(face.Tag)
+        if sign == 1:
+            continue
+        k = max(range(3), key=lambda i: abs(direction[i]))
+        if sign != -1 or abs(abs(direction[k])-1) > 1e-9 or len(holes) >= 256:
+            raise ValueError("unsupported internal cylindrical surface")
+        box = bounds(face.Tag)
+        plane = [i for i in range(3) if i != k]
+        if any(abs(box[i] - (point[i]-radius)) > .001
+               or abs(box[i+3] - (point[i]+radius)) > .001 for i in plane):
+            raise ValueError("incomplete bore wall")
+        holes.append(dict(axis="XYZ"[k], center=[point[i] for i in plane],
+                          diameter=radius*2, start=box[k], end=box[k+3]))
+    return dict(body_count=1, bounds_mm=bounds(body.Tag), volume_mm3=volume, holes=holes)
+
+
 def main():
     import NXOpen
 
     folder, session, part, body, uf = open_copy()
-    snapshot = extract(NXOpen, uf, body)
+    drawing = os.environ.get("NXAK_INSPECT_DRAWING") == "1"
     volume = uf.Modeling.AskMassProps3d(
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
     )[0][1] * 1000
     with (folder / "inspection.json").open("x", encoding="utf8") as out:
-        result = dict(snapshot=snapshot, volume_mm3=volume)
+        if drawing:
+            json.dump(drawing_evidence(NXOpen, uf, body, volume), out, allow_nan=False)
+            return
+        result = dict(snapshot=extract(NXOpen, uf, body), volume_mm3=volume)
         if os.environ.get("NXAK_INSPECT_NATIVE") == "1":
             result["expressions"] = expression_snapshot(part)
         json.dump(result, out, allow_nan=False)

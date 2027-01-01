@@ -8,8 +8,14 @@
 
 后台优先时，完成下面第 1 至 3 步后查看 nxak_drawing_review 的 background 字段。不要再走前台第 4、5 步。示例见 examples/checked-mount771.json。
 - ready=true 仅表示计划可以转换。核对 plan_digest、轮廓与 predicted 后，检查 dev_discover_nx 的 shape=compound。用户授权建模且环境支持时，将原样 submit_arguments 交给同一 V2 后台的 nx_background_submit 一次。记录 task_id，依次用 nx_background_status、nx_background_result 查询。状态不明不重发，勿改用前台重复建模。
-- ready=false 时说明 reason。unchecked_cuts 是尚未提供孔组核对数据的展开步骤编号。缺数据先补读原图，复杂轮廓需要另行审阅，禁止静默简化。后台转换限 2 至 32 个平行轴向矩形或圆形操作，同一层轮廓须严格嵌套、重合或分离。体积按截面分层计算，支持未给 volume_mm3 的计划。
+- ready=false 时说明 reason。unchecked_cuts 是尚未提供孔组核对数据的展开步骤编号。缺数据先补读原图，复杂轮廓需要另行审阅，禁止静默简化。后台限拆分后 2 至 32 个操作。平行矩形或圆形同层需嵌套、重合或分离。混合 X/Y/Z 轴支持先加料再切除的矩形台阶、半圆端耳板、侧凸台及独立孔槽。相交孔或无法推导的切除量停止。source_steps 对应各操作的展开步骤号。可从几何计算体积。
 - 只有实际 completed、产物摘要匹配并复核 PRT 后才报告建模成功。预测与实测的体积、外廓均不能证明图纸理解正确。关键孔位、深度、螺纹和公差须另行验证，缺项明确列出。后台参数不会继承前台授权或前台成品孔位检查。
+
+## 纠错与后台成品反查（Dev2）
+
+1. 在 nxak_drawing_review 中传入 document_json 并设 suggest_repair=true。单个非阵列、非镜像圆柱切削的数值孔心或半径与独立标注冲突时可返回 repair。此时 reviewed=false，旧审阅失效。逐项核对 changes 与原图，重新审阅 candidate_document，确认 digest 等于 candidate_digest。不要篡改标注、忽略错误或把修复建议直接当作执行授权。
+2. 在同一个后台服务确认 completed、artifact_integrity=matched 后，经授权用 nx_background_inspect 传 task_id、drawing_json（最终审阅的完整原文字符串）和 plan_digest（该次审阅的 digest），不混用旧选边参数。会再次占用 UG 许可，在隔离进程重开副本。可用 examples/checked-fork771.json 检查两耳的横孔和四个底孔。
+3. 查看 drawing_check.verified、issues、matches 和 measurements。仅核对绑定任务的实体数、绝对外廓、体积、轴向孔中心、直径、孔壁区间及声明的净距。外廓和孔壁轴向偏差限 0.01 mm，体积相对误差 1e-5，孔心和直径按组内公差。分离的两段内壁分开检查。失败后保留任务号，依据偏差复核原图，不自动重交。原图像素、隐藏结构、非圆槽局部尺寸、螺纹及完整制造公差未验证。drawing_verified 始终为 false。不能用本报告代替加工检验。
 
 ## 配置和演示
 

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
-"""Compile reviewed parallel sections to data-only background requests."""
+"""Compile reviewed parallel and orthogonal sections to data-only background requests."""
 import math
 
 import drawing771
@@ -100,6 +100,159 @@ def _measure(solids, axis):
     return dict(bounds_mm=bounds, volume_mm3=math.fsum(volumes))
 
 
+def _round_end(step):
+    """Decompose a rectangular tab with an exact outward semicircle."""
+    points = step[6]
+    if (step[1] != "add" or len(points) != 4 or
+            sorted(map(len, points)) != [2, 2, 2, 4]):
+        raise ValueError("only rectangular tabs with one semicircular end supported")
+    j = next(i for i, v in enumerate(points) if len(v) == 4)
+    a, b = points[j-1], points[j]
+    u, v = ((a[i]+b[i])/2 for i in (0, 1))
+    r = math.hypot(a[0]-u, a[1]-v)
+    rect, row = _primitive((*step[:6], [p[:2] for p in points]), step[3])
+    x, y, right, top = rect[2]
+    if a[0] == b[0]:
+        tip, length = (u + (r if u == right else -r), v), right-x
+    elif a[1] == b[1]:
+        tip, length = (u, v + (r if v == top else -r)), top-y
+    else:
+        raise ValueError("non-axial arc chord")
+    if tuple(b[2:]) != tip or length < r:
+        raise ValueError("expected an outward semicircle with full backing")
+    disk, cap = _primitive((*step[:2], "cyl", *step[3:6], u, v, r), step[3])
+    return (rect, row), (disk, cap)
+
+
+def _spans(solid, axis):
+    lo, hi, p, _ = solid
+    x, y, u, v = _bounds(p)
+    box = [(x,u), (y,v)]
+    box.insert(axis, (lo,hi))
+    return box
+
+
+def _box_volume(boxes):
+    """Integrate a union of overlapping rectangular additions by XYZ sweeps."""
+    if not boxes:
+        return 0
+    intervals = sorted({t for box in boxes for t in box[0]})
+    widths = []
+    for lo, hi in zip(intervals, intervals[1:]):
+        active = [box[1:] for box in boxes if box[0][0] <= lo and hi <= box[0][1]]
+        if active:
+            widths.append((hi-lo)*(_box_volume(active) if active[0] else 1))
+    return math.fsum(widths)
+
+
+def _box_gain(box, boxes):
+    """Measure only new material, requiring at least a shared face."""
+    clipped = []
+    joined = False
+    for prev in boxes:
+        overlap = [(max(x, l), min(y, r)) for (x,y),(l,r) in zip(box,prev)]
+        if any(x > y for x,y in overlap):
+            continue
+        positive = sum(x < y for x,y in overlap)
+        joined |= positive >= 2
+        if positive == 3:
+            clipped.append(overlap)
+    if boxes and not joined:
+        raise ValueError("detached or edge-only box contact")
+    return math.prod(y-x for x,y in box)-_box_volume(clipped)
+
+
+def _project(box, axis):
+    (x,u), (y,v) = [s for k,s in enumerate(box) if k != axis]
+    return x,y,u,v
+
+
+def _disjoint(a, b):
+    return any(r < x or y < l for (l,r),(x,y) in zip(a,b))
+
+
+def _removed(cutter, axis, stock):
+    """A complete cutter profile must be inside material or clear in each slab."""
+    lo, hi, section, _ = cutter
+    levels = sorted({lo,hi} | {z for box, _, _ in stock for z in box[axis] if lo < z < hi})
+    depths = []
+    for a,b in zip(levels, levels[1:]):
+        partial = False
+        for box, direction, profile in stock:
+            if box[axis][0] > a or box[axis][1] < b:
+                continue
+            # A transverse cylinder's bounding box may only prove clearance.
+            p = profile if direction == axis else _project(box, axis)
+            if direction in (axis, None) and _contains(p, section):
+                depths.append(b-a)
+                break
+            if not _apart(p, section):
+                partial = True
+        else:
+            if partial:
+                raise ValueError("partial or tangent cutter intersection needs live review")
+    if not depths:
+        raise ValueError("cutter misses stock")
+    return math.fsum(depths)*_area(section)
+
+
+def _mixed(steps):
+    """Orthogonal stock and internal cuts. Unsupported intersections fail closed."""
+    stock, cuts, boxes, rows, changes, sources = [], [], [], [], [], []
+    for index, step in enumerate(steps, 1):
+        axis = "XYZ".index(step[3])
+        rounded = step[2] == "poly" and any(len(p) == 4 for p in step[6])
+        pieces = _round_end(step) if rounded else [_primitive(step, step[3])]
+        if len(rows)+len(pieces) > 32:
+            raise ValueError("round ends expand beyond 32 background steps")
+        for solid, row in pieces:
+            lo, hi, p, add = solid
+            box = _spans(solid, axis)
+            if rows:
+                row["mode"] = "unite" if add else "subtract"
+            rows.append(row)
+            sources.append(index)
+            if not add:
+                for prev, i, q in cuts:
+                    if not _disjoint(box, prev) and (i != axis or not _apart(p,q)):
+                        raise ValueError("intersecting or tangent cuts need live review")
+                cuts.append((box,axis,p))
+                changes.append(-_removed(solid, axis, stock))
+                continue
+            if cuts:
+                raise ValueError("mixed axes require additions before cuts")
+            if len(p) == 4:
+                if any(i is not None and not _disjoint(box, prev) for prev,i,_ in stock):
+                    raise ValueError("box intersects a curved addition")
+                if stock and not boxes:
+                    raise ValueError("detached box")
+                changes.append(_box_gain(box, boxes))
+                boxes.append(box)
+                stock.append((box,None,None))
+            else:
+                # A tab's backing rectangle already contains exactly half the disk.
+                # Require clearance to all other stock, or a planar cylinder join.
+                others = stock[:-1] if rounded else stock
+                joined = rounded or not stock
+                for prev,i,_ in others:
+                    if _disjoint(box,prev):
+                        continue
+                    if (rounded or i is not None or
+                            not (lo == prev[axis][1] or hi == prev[axis][0]) or
+                            not _contains(_project(prev,axis),p)):
+                        raise ValueError("overlapping cylinder stock needs live review")
+                    joined = True
+                if not joined:
+                    raise ValueError("detached cylinder")
+                changes.append((hi-lo)*_area(p)*(0.5 if rounded else 1))
+                stock.append((box,axis,p))
+    for i, change in enumerate(changes):
+        if abs(change) <= 1e-10*math.fsum(changes[:i]):
+            raise ValueError("no measurable material change at step %d" % sources[i])
+    bounds = [fn(box[i][k] for box,_,_ in stock) for k,fn in enumerate((min,max)) for i in range(3)]
+    return dict(bounds_mm=bounds, volume_mm3=math.fsum(changes)), rows, sources
+
+
 def candidate(doc, steps, summary):
     """Only return arguments after dimensional, geometric and recipe checks."""
     from background_shapes import recipe
@@ -121,17 +274,25 @@ def candidate(doc, steps, summary):
     axis = steps[0][3]
     solids, rows = [], []
     try:
-        for index, step in enumerate(steps):
-            solid, row = _primitive(step, axis)
-            if index:
-                row["mode"] = "unite" if solid[3] else "subtract"
-            solids.append(solid)
-            rows.append(row)
-        predicted = _measure(solids, axis)
+        if any(s[3] != axis or (s[2] == "poly" and any(len(p) == 4 for p in s[6]))
+               for s in steps):
+            predicted, rows, sources = _mixed(steps)
+        else:
+            for index, step in enumerate(steps):
+                solid, row = _primitive(step, axis)
+                if index:
+                    row["mode"] = "unite" if solid[3] else "subtract"
+                solids.append(solid)
+                rows.append(row)
+                previous = predicted["volume_mm3"] if index else 0
+                predicted = _measure(solids, axis)
+                if math.isclose(previous, predicted["volume_mm3"], rel_tol=1e-10):
+                    raise ValueError("no measurable material change at step %d" % (index+1))
+            sources = list(range(1, len(steps)+1))
         drawing771.check_target(doc["target"], predicted)
         arguments = dict(shape="compound", params=dict(steps=rows, expected_mm3=predicted["volume_mm3"]))
         recipe(arguments)
     except ValueError as error:
         return dict(report, reason=str(error))
-    return dict(report, ready=True, predicted=predicted, submit_arguments=arguments,
+    return dict(report, ready=True, source_steps=sources, predicted=predicted, submit_arguments=arguments,
                 scope="plan_geometry_only", requires_runtime_check=True)

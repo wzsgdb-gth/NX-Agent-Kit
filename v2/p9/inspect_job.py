@@ -16,7 +16,7 @@ from p9.intent import resolve_selection
 from p9.topology_schema import validate_snapshot
 
 
-def _read_snapshot(root, source, digest, preview=None, *, native=False):
+def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=False):
     import background as bg
 
     exe = bg.runner(root)
@@ -38,6 +38,8 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False):
                 env["NXAK_JOB_HOME"] = str(bg.job_home())
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
+            if drawing:
+                env["NXAK_INSPECT_DRAWING"] = "1"
             if native:
                 env["NXAK_INSPECT_NATIVE"] = "1"
             if preview is not None:
@@ -66,6 +68,40 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False):
             folder.rmdir()
         except OSError:
             pass
+
+
+def inspect_drawing(root, task_id, drawing_json, plan_digest):
+    """Verify only the exact compound request compiled from this reviewed plan."""
+    import background as bg
+    import drawing_background775
+    import drawing_verify775
+    import plan771
+
+    doc = plan771.parse(drawing_json)
+    steps, summary = plan771.compile_plan(doc)
+    if not plan_digest or summary["digest"] != plan_digest:
+        raise ValueError("drawing review digest mismatch")
+    candidate = drawing_background775.candidate(doc, steps, summary)
+    if not candidate["ready"]:
+        raise ValueError("drawing not eligible: " + candidate["reason"])
+    result = bg.status(task_id, True)
+    if (result.get("artifact_integrity") != "matched" or result.get("shape") != "compound"
+            or result.get("state") != "completed"):
+        raise ValueError("expected completed verified compound")
+    request = candidate["submit_arguments"]
+    if shapes.digest(request) != shapes.digest(dict(shape="compound", params=result["dimensions_mm"])):
+        raise ValueError("task parameters differ from reviewed drawing")
+    source = bg.folder(task_id) / "model.prt"
+    digest = result["artifact_sha256"]
+    data = _read_snapshot(root, source, digest, drawing=True)
+    if bg.status(task_id, True) != result:
+        raise ValueError("job changed during drawing inspection")
+    check = drawing_verify775.verify(doc, steps, data)
+    return dict(task_id=task_id, artifact_sha256=digest, plan_digest=plan_digest,
+                artifact_integrity="matched", image_sha256=summary["image_sha256"],
+                scope="declared_dimensions_and_bores", measurements=data,
+                drawing_check=check, drawing_verified=False, submitted=False,
+                retry_allowed=False)
 
 
 def inspect_job(root, task_id, diameter_mm=None, expected_count=None, side="top",

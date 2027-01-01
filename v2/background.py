@@ -462,13 +462,22 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         diameter_mm: StrictFloat | None = None,
         expected_count: StrictInt | None = None,
         side: Literal["top", "bottom"] = "top",
+        drawing_json: str = "",
+        plan_digest: str = "",
     ) -> dict[str, object]:
-        """Reopen a verified job copy in a separate licensed NX process. Return counts,
+        """For a reviewed compound, supply original drawing_json and plan_digest without rim selection.
+        Inspect drawing_check.verified for declared dimensions and bores, not full image fidelity.
+        Reopen a verified job copy in a separate licensed NX process. Return counts,
         bounds, volume and a change fingerprint. Native hubs and shafts include verified NX expression values and derived formulas. Supply both diameter_mm and expected_count
         to resolve straight Z through-hole rims. IDs apply only to this report, never to edits.
         """
         from p9.inspect_job import inspect_job
 
+        if drawing_json or plan_digest:
+            if not drawing_json or not plan_digest or diameter_mm is not None or expected_count is not None or side != "top":
+                raise ValueError("use drawing_json and plan_digest without rim selection")
+            from p9.inspect_job import inspect_drawing
+            return inspect_drawing(root, task_id, drawing_json, plan_digest)
         return inspect_job(root, task_id, diameter_mm, expected_count, side)
 
     @server.tool()
