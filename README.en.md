@@ -45,6 +45,8 @@ Confirm selected_root and build. Proceed only if status is staged or verified an
 verification.ok is true. Back up client settings and merge the services from
 nxak-profile.json at profile. Keep unrelated entries. Ask about conflicts or multiple
 background services. Give manual import or reload steps if needed.
+For Codex with a known project folder, copy v2/skills/nxak-modeling to the project's
+.agents/skills/nxak-modeling. Stop on conflicting content. Verify discovery in a new session.
 In a new session confirm nxak2_background offers nx_background_submit with shape and params.
 For 0.7.75 confirm nxak_drawing_review has image_base64, batch_repair and outline_crops,
 nx_background_submit accepts drawing_json and plan_digest, and nx_background_inspect supports survey.

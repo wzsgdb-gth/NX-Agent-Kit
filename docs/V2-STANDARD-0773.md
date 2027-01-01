@@ -33,7 +33,9 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台�
 用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
 用 nxak2_preflight773 的 nxak_check_model 传入
 {"shape":"box","params":{"length":20,"width":12,"height":5}}。
-预期 expected_mm3 为 1200。报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
+预期 expected_mm3 为 1200。若当前客户端为 Codex 且项目目录已明确，将同版 v2/skills/nxak-modeling
+复制到该项目 .agents/skills/nxak-modeling，已有不同内容时先停止并报告。核对新会话可发现 nxak-modeling。
+报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
 不要启动 UG、修改 UG 内置 Python 或许可、提交任务、启用旧兼容包或运行 V1 安装脚本。
 ~~~
 
@@ -53,8 +55,8 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台�
 
 ## 0.7.75 开发版的图纸流程
 
-1. 标准版已注册 nxak2_drawing，默认未指定图片。让视觉 Agent 先读 nxak_drawing_read 的约定，独立从原图提取标注、基准和三视图。不得用生成模型或预测图反填参考数据。需要像素核对时，为图纸服务另加 `--image` 和获准使用的原 PNG 绝对路径，重载后将 image_sha256 写入计划。摘要只能绑定文件。
-2. 对 angled 计划，用 nxak_drawing_review 的 outline_crops 提供 top、front、right 三个裁剪框，去掉标注与延长线。plan_outlines 只比较预测与原图外轮廓，内孔另查。带 angled 或 reference_views 的计划只走后台。核对 reviewed、digest、background.ready 和目标运行环境，取得建模授权后才可提交一次。状态不明时只查原任务号。
+1. 标准版已注册 nxak2_drawing，默认未指定图片。让视觉 Agent 先读 nxak_drawing_read 的约定，独立从原图提取标注、基准和三视图。不得用生成模型或预测图反填参考数据。能读取获准使用的原始附件时，调用 nxak_drawing_review，分开传 document_json 和 image_base64，无需重载服务。单张 PNG 或 JPEG 原件最多 8 MiB，使用无前缀、无换行的标准 Base64，复审时重传。保留返回的 drawing_json 和 digest。若独立图纸服务已用 `--image` 指定原图绝对路径，则将 nxak_drawing_read 返回的 image_sha256 写入计划，不传 image_base64，保留最终 document_json 作为 drawing_json。摘要只能绑定文件。
+2. 对 angled 计划，使用原 PNG，通过 nxak_drawing_review 的 outline_crops 提供 top、front、right 三个裁剪框，去掉标注与延长线。plan_outlines 只比较预测与原图外轮廓，内孔另查。使用 image_base64、angled 或 reference_views 时只走后台。核对 reviewed、image_bound 和 background.ready 均为 true，并核对目标运行环境。取得建模授权后，调用 nx_background_submit 一次，原样传入 background.submit_arguments 中的 shape 和 params，另传 drawing_json 和 plan_digest（即最终 digest）。详见[图纸流程](../v2/DRAWING771.md)。状态不明时只查原任务号。
 3. 等到 completed 且 artifact_integrity 为 matched 后，经授权用 nx_background_inspect 重开副本，需占用 NX 许可。按图检查传 task_id、drawing_json、plan_digest。单独测量特征、面和边时传 task_id 和 survey=true。两种检查均不能证明整图、螺纹及公差合格。
 
 **已完成件纠错**　先用 drawing_loop775.py 检查原配方、独立三视图和绑定的 PNG。改通孔要求原外轮廓匹配。批量纠错限唯一对应的 2 至 31 个通孔，每个端点和直径改动均不超过 5 mm。直孔仅据俯视圆定位，需人工复核。改多边形要求完整的俯视线段和三视图端点，原外轮廓不符且候选匹配。仅限未修边、无曲面切削的数值轮廓，最多 8 个顶点，各偏移不超过 5 mm。

@@ -31,4 +31,4 @@ UG 版本适配可以先在本机运行 [local_adapters.py 的 share 命令](v2/
 - **严禁提交**：`.local/` 目录、本机生成的 MCP 配置文件、客户商业零件（`.prt` / `.stp`）、许可证服务器地址、令牌、`nx.log` 原始完整日志、Siemens NX 二进制文件或官方文档。
 - 不要自动注册或执行他人提交的未经审查的适配器候选。
 
-更多本机适配细节见 [AGENTS.md](AGENTS.md) 与 [Journal 学习指南](docs/LEARNING.md)。
+更多本机适配细节见源码仓库中的 [AGENTS.md](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/AGENTS.md) 与 [Journal 学习指南](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/main/docs/LEARNING.md)。

@@ -49,7 +49,9 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台�
 用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
 用 nxak2_preflight773 的 nxak_check_model 传入
 {"shape":"box","params":{"length":20,"width":12,"height":5}}。
-预期 expected_mm3 为 1200。报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
+预期 expected_mm3 为 1200。若当前客户端为 Codex 且项目目录已明确，将同版 v2/skills/nxak-modeling
+复制到该项目 .agents/skills/nxak-modeling，已有不同内容时先停止并报告。核对新会话可发现 nxak-modeling。
+报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
 不要启动 UG、修改 UG 内置 Python 或许可、提交任务、启用旧兼容包或运行 V1 安装脚本。
 ~~~
 

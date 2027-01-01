@@ -134,12 +134,26 @@ class VerifyDrawing(unittest.TestCase):
                                   (dict(args, params={}), plan, digest)]:
             with self.assertRaises(ValueError):
                 background.bind_drawing(req, text, token)
-        self.assertFalse(agent.review(raw)["image_bound"])
+        unbound = agent.review(raw)
+        self.assertFalse(unbound["image_bound"] or unbound["background_only"])
+        self.assertIsNotNone(agent.pending)
+        for session in (agent, drawing_mcp771.Session()):
+            repeated = session.review(plan)
+            self.assertEqual(repeated["digest"], digest)
+            self.assertFalse(repeated["image_bound"])
+            self.assertTrue(repeated["background_only"])
+            self.assertIsNone(session.pending)
+            with self.assertRaisesRegex(ValueError, "review required"):
+                session.submit(digest)
         for other in ["not data!", base64.b64encode(image+b"x").decode()]:
             with self.assertRaises(ValueError):
                 agent.review(plan, image_base64=other)
             self.assertIsNone(agent.pending)
         agent.image = drawing_mcp771.image_bytes(image)
+        selected = agent.review(plan)
+        self.assertTrue(selected["image_bound"])
+        self.assertFalse(selected["background_only"])
+        self.assertEqual(agent.pending[0], digest)
         with self.assertRaises(ValueError):
             agent.review(plan, image_base64=encoded)
 

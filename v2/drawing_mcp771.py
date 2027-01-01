@@ -93,7 +93,9 @@ class Session:
                     return dict(reviewed=False, diagnostic="projection_conflict", projection=projection,
                                 repair=repair, submitted=False, nx_executed=False)
                 summary["plan_projection"] = projection
-            live_allowed = not image_base64 and "angled" not in doc and "reference_views" not in doc
+            # Only a startup-selected image can authorize live review of a digest-bearing plan.
+            live_allowed = (not image_base64 and ("image_sha256" not in doc or self.image is not None)
+                            and "angled" not in doc and "reference_views" not in doc)
             if live_allowed:
                 self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
             if image_base64:

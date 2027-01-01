@@ -10,7 +10,7 @@ import workbuddy_plugin767 as previous
 from workbuddy_plugin767 import NAME, MANIFEST, EXE, direct, wb, require, _check_pinned
 
 VERSION = "0.7.75"
-ENGINE = "9953c964456a14d1406fb24c8b6e6dc9f13438d305e929daa7cb50d4cf08e516"
+ENGINE = "1ee4b7da847f386914f1933dd5bb7eca4ab82c76c39c158da5cc9a7e099958ad"
 SHAPES = ("box sphere cylinder cone shaft tube vpulley keyed_pulley flange plate "
           "array_plate extrude revolve arc_extrude compound parametric native_hub native_shaft native_sketch native_bearing native_pattern native_nodes native_edit").split()
 LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
@@ -45,7 +45,7 @@ def render(package, root):
     skill = direct.full.SKILL
     text = files[skill].decode().replace("拒绝减重孔和自动保存", "可选轴向减重孔，不自动保存")
     text = text.replace("用户指定的版本不同则停止。", "版本不符时停止使用固定入口，独立新件可按下文选择已运行的版本。")
-    text = text.replace("新建独立零件用 nxak2-background。", "默认版本的新建独立零件用 nxak2-background。")
+    text = text.replace("新建独立零件优先用 nxak2-background。", "默认版本的新建独立零件优先用 nxak2-background。")
     files[skill] = (text + """
 ## 指定运行中的 UG 版本
 
