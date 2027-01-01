@@ -48,6 +48,9 @@ class Channels(TestCase):
 
     def test_legacy_managed(self):
         runtime = Catalog(self.root, self.root / "index").environment()["box_runtime"]
+        for shape in ("extrude", "array_plate", "revolve"):
+            self.assertIn(shape, runtime["csharp_shapes"])
+            self.assertEqual(bg._channel(self.root, shape), "csharp")
         self.assertEqual(runtime["channel"], "csharp")
         self.assertFalse(runtime["execution_verified"])
         self.assertEqual(self.run_job(), 1)
@@ -107,6 +110,40 @@ class Channels(TestCase):
             bg.worker(self.root, self.key, bg.shapes.digest(self.data), self.pin)
             py.assert_not_called()
         self.assertEqual(bg.status(self.key)["state"], "failed")
+
+    def test_worker_exits_before_ack(self):
+        submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
+        with patch("subprocess.Popen") as popen:
+            popen.return_value.pid = 1234
+            popen.return_value.poll.return_value = 1
+            result = submit()
+            popen.assert_called_once()
+        self.assertEqual(result["diagnostic"], "worker_exited_before_start")
+        self.assertEqual(result["state"], "failed")
+        self.assertFalse(result["retry_allowed"])
+
+    def test_slow_start_is_not_a_retry_signal(self):
+        submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
+        with patch("subprocess.Popen") as popen, patch.object(bg.time, "monotonic", side_effect=[0, 2]):
+            popen.return_value.pid = 1234
+            popen.return_value.poll.return_value = None
+            result = submit()
+            popen.assert_called_once()
+        self.assertEqual(result["state"], "queued")
+        self.assertFalse(result["retry_allowed"])
+
+    def test_python_selected_once_redacts_runner_output(self):
+        def fail(args, **options):
+            options["stdout"].write(b"private_marker Cannot connect to license server")
+            raise bg.subprocess.CalledProcessError(1, args)
+        with patch("subprocess.run", side_effect=fail) as child, patch("csharp774.run") as managed:
+            bg.worker(self.root, self.key, bg.shapes.digest(self.data), self.pin, engine="python")
+            child.assert_called_once()
+            managed.assert_not_called()
+        result = bg.status(self.key)
+        self.assertEqual(result["diagnostic"], "license_server_unreachable")
+        self.assertNotIn("private_marker", json.dumps(result))
+        self.assertFalse(result["retry_allowed"])
 
     def test_unconfirmed_start_never_invites_replay(self):
         with patch.object(bg.time, "time", return_value=100):

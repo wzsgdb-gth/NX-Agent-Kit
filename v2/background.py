@@ -95,6 +95,10 @@ def runner_binding(exe):
 
 def _channel(root, shape, engine="auto"):
     report = runtime774.select(root, shape)
+    if engine == "python":
+        if not report["python_candidate"]:
+            raise ValueError("Python is unavailable for this installation or shape")
+        return "python"
     if engine == "csharp":
         if shape not in report["csharp_shapes"] or not report["channel"]:
             raise ValueError("C# requires a managed NX runner and a supported shape")
@@ -156,6 +160,12 @@ def status(key, details=False):
         "receipt",
     ):
         result["stage"] = record["stage"]
+    if state == "failed":
+        code = record.get("diagnostic")
+        if isinstance(code, str) and code in nx_process.DIAGNOSTICS:
+            result.update(diagnostic=code, retry_allowed=False, next_action=nx_process.DIAGNOSTICS[code])
+            if record.get("channel") in ("csharp", "python"):
+                result["channel"] = record["channel"]
     if state == "failed" and result.get("stage") == "runner":
         try:
             detail = shapes.read_json(path / "geometry_failure.json")
@@ -225,7 +235,7 @@ def _edit_worker(path, exe, job, env, pin, params):
         if artifact(path, copy.name) != sha or runner_binding(exe) != pin:
             raise ValueError("copy or runner changed")
         env.update(NXAK_EDIT_PHASE=phase, NXAK_EDIT_SHA=sha)
-        subprocess.run([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
+        nx_process.run_checked([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                        timeout=290, check=True)
         after = artifact(path, copy.name)
@@ -245,6 +255,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         pass
     write(path, "running")
     stage = "request"
+    channel = None
     try:
         exe = runner(root)
         if expected_digest is not None:
@@ -267,7 +278,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         elif expected_digest and submitted.get("shape") == "native_edit":
             _edit_worker(path, exe, job, env, expected_runner, submitted["params"])
         else:
-            subprocess.run(
+            nx_process.run_checked(
                 [str(exe), str(job)],
                 cwd=path,
                 env=env,
@@ -303,6 +314,9 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
         details["channel"] = channel
     except subprocess.TimeoutExpired:
         write(path, "interrupted", stage=stage)
+    except subprocess.CalledProcessError as error:
+        write(path, "failed", stage=stage, channel=channel,
+              diagnostic=getattr(error, "nxak_diagnostic", "runner_failed"))
     except (
         ValueError,
         TypeError,
@@ -327,7 +341,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         height: StrictFloat | None = None,
         shape: Shape = "box",
         params: dict[str, object] | None = None,
-        engine: Literal["auto", "csharp"] = "auto",
+        engine: Literal["auto", "csharp", "python"] = "auto",
     ) -> dict[str, object]:
         """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
@@ -367,7 +381,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
                 write(path, "failed", stage="launch")
                 raise
         try:
-            subprocess.Popen(
+            child = subprocess.Popen(
                 [
                     sys.executable,
                     "-E",
@@ -378,7 +392,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
                     key,
                     digest,
                     *([str(_home)] if _home is not None else []),
-                    *(["--csharp"] if engine == "csharp" else []),
+                    *(["--" + engine] if engine != "auto" else []),
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -388,6 +402,20 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         except OSError:
             write(path, "failed", stage="launch")
             raise
+        # Give the real worker a short window to acknowledge startup. A late
+        # acknowledgement is not failure. Never relaunch an uncertain request.
+        if type(getattr(child, "pid", None)) is int:
+            deadline = time.monotonic() + 1.5
+            while not os.path.lexists(path / "started"):
+                if child.poll() is not None:
+                    if not os.path.lexists(path / "started"):
+                        write(path, "failed", stage="launch", diagnostic="worker_exited_before_start")
+                        return status(key)
+                    break
+                if time.monotonic() >= deadline:
+                    return dict(task_id=key, state="queued", diagnostic="worker_start_unconfirmed",
+                                retry_allowed=False, next_action="poll_same_task")
+                time.sleep(0.025)
         return {"task_id": key, "state": "queued"}
 
     # Advertise the actual shape subset on older installations. The worker
@@ -473,8 +501,8 @@ def register(server, root, *, expected_runner=None, before_launch=None):
 
 
 if __name__ == "__main__":
-    engine = "csharp" if sys.argv[-1] == "--csharp" else "auto"
-    if engine == "csharp":
+    engine = {"--csharp": "csharp", "--python": "python"}.get(sys.argv[-1], "auto")
+    if engine != "auto":
         sys.argv.pop()
     if len(sys.argv) == 6:
         select_home(Path(sys.argv[5]))

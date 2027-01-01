@@ -260,7 +260,7 @@ def recipe(data):
     if journal is None and k not in ("sphere", "cylinder", "cone"):
         # The block request has already passed dimensions() above.
         raise ValueError("NX Python 3.5 supports only box, sphere, cylinder and cone")
-    if _LEGACY and k not in ("sphere", "cylinder", "cone", "shaft", "plate", "tube", "flange"):
+    if _LEGACY and k not in PROFILES + ("sphere", "cylinder", "cone", "shaft", "tube", "flange", "array_plate"):
         raise ValueError("NX Python 3.6 supports only basic and reviewed composite solids")
     if k == "native_edit":
         kind, final = _load("edit703").validate(recipe, p)

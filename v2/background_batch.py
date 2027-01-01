@@ -183,7 +183,12 @@ def execute(path, root, approved, *, verify_completed=None):
     background.runner(root)
     # Refuse a partially executable batch before creating the first part.
     for item in plan["items"]:
-        background._channel(root, item["request"]["shape"])
+        spec = item["request"]
+        if background._channel(root, spec["shape"]) == "csharp":
+            import csharp774
+            data = (dict(l=spec["length"], w=spec["width"], h=spec["height"])
+                    if spec["shape"] == "box" else spec)
+            csharp774.validate(data)
     if sys.platform != "win32":
         raise RuntimeError("requires Windows")
     folder = location(approved)

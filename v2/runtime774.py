@@ -16,8 +16,9 @@ import nx_process
 _DLL = re.compile(r"python([1-9])(0|[1-9][0-9]?)\.dll", re.ASCII | re.I)
 _MANAGED = ("NXOpen.dll", "NXOpen.UF.dll", "NXOpen.Utilities.dll")
 _BASIC = ("box", "sphere", "cylinder", "cone")
-_PY36 = _BASIC + ("tube", "flange", "shaft", "plate")
-CSHARP_SHAPES = _PY36
+_COMPOSITE = _BASIC + ("tube", "flange", "shaft", "plate")
+CSHARP_SHAPES = _COMPOSITE + ("extrude", "array_plate", "revolve")
+_PY36 = CSHARP_SHAPES + ("arc_extrude",)
 _ERRORS = (OSError, RuntimeError, ValueError)
 
 
@@ -119,9 +120,11 @@ def select(root, shape="box"):
     """Choose one candidate before submission. The caller must still validate the recipe."""
     report = detect(root)
 
+    python_candidate = False
+
     def decision(channel, reason, action, *, legacy=False, shapes=()):
         return dict(report, channel=channel, reason=reason, next_action=action,
-                    legacy_python=legacy, supported_shapes=list(shapes))
+                    legacy_python=legacy, python_candidate=python_candidate, supported_shapes=list(shapes))
 
     if not report["runner_available"]:
         return decision(None, "runner_unavailable", "check_local_installation_and_runner")
@@ -147,8 +150,10 @@ def select(root, shape="box"):
 
     version = tuple(map(int, report["embedded_python"].split(".")))
     if version[0] == 3 and version >= (3, 7):
+        python_candidate = True
         return decision("python", "python_candidate", "verify_nxopen_and_license", shapes=("*",))
     python_shapes = {(3, 5): _BASIC, (3, 6): _PY36}.get(version, ())
+    python_candidate = shape in python_shapes
     shapes = tuple(dict.fromkeys((*python_shapes, *report["csharp_shapes"])))
     if shape in report["csharp_shapes"]:
         return decision("csharp", "managed_candidate", "verify_managed_journal_and_license", shapes=shapes)

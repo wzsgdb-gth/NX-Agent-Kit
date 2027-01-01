@@ -25,7 +25,18 @@ def _dimensions(data, shape):
         "flange": ("od", "id", "h", "pcd", "hole_d", "count"),
         "plate": ("l", "w", "h"),
     }
-    if shape == "shaft":
+    if shape == "extrude":
+        # The vertex count disambiguates XY pairs from trailing XYD through holes.
+        values = [p["distance"], p.get("offset", 0), int(p.get("reverse", False)), len(p["vertices"])]
+        values.extend(v for vertex in p["vertices"] for v in vertex)
+        values.extend(v for hole in p.get("holes", []) for v in hole)
+    elif shape == "revolve":
+        values = [p["angle"], int(p.get("reverse", False)), *p["axis_start"], *p["axis_end"], len(p["vertices"])]
+        values.extend(v for vertex in p["vertices"] for v in vertex)
+    elif shape == "array_plate":
+        values = [p[k] for k in ("l", "w", "h", "rows", "cols", "pitch_x", "pitch_y", "hole_d", "chamfer")]
+        values.append(p.get("corner_r", 0))
+    elif shape == "shaft":
         values = [row[k] for row in p["segments"] for k in ("d", "l")]
     elif shape in fields:
         values = [p[k] for k in fields[shape]]
@@ -78,9 +89,9 @@ def run(exe, path, env, expected_digest):
     if any(os.path.lexists(item) for item in (proof, artifact, receipt)):
         raise ValueError("expected a fresh solid job")
     child = dict(env, NXAK_SHAPE=shape, NXAK_BOX_DIR=str(path), NXAK_BOX_MM=",".join(dims))
-    subprocess.run([str(exe), str(journal)], cwd=path, env=child,
-                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                   stderr=subprocess.DEVNULL, timeout=600, check=True)
+    nx_process.run_checked([str(exe), str(journal)], cwd=path, env=child,
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=600, check=True)
     report = shapes.read_json(proof)
     if (report.get("digest") != expected_digest or report.get("reopened") is not True
             or shapes.digest(shapes.read_json(request)) != expected_digest

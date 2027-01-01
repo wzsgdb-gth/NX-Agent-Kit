@@ -1,6 +1,7 @@
 """No NX required. Exercise the C# Journal boundary using fixed synthetic receipts."""
 
 import json
+import math
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -85,6 +86,20 @@ class SolidChannel(TestCase):
             ("plate", {"l": 40, "w": 30, "h": 5, "holes": []}, "40,30,5"),
             ("plate", {"w": 30, "l": 40, "h": 5, "holes": [[5, 6, 4], [25, 23, 8.5]]},
              "40,30,5,5,6,4,25,23,8.5"),
+            ("extrude", dict(vertices=[[0, 0], [18, 0], [0, 12]], distance=4), "4,0,0,3,0,0,18,0,0,12"),
+            ("extrude", dict(vertices=[[-20, -10], [20, -10], [20, 10], [0, 10], [0, 20], [-20, 20]],
+                             holes=[[-12, 6, 4], [7, -3, 5]], distance=5.5, offset=2, reverse=True),
+             "5.5,2,1,6,-20,-10,20,-10,20,10,0,10,0,20,-20,20,-12,6,4,7,-3,5"),
+            ("array_plate", dict(l=100, w=60, h=20, rows=2, cols=2, pitch_x=76, pitch_y=36,
+                                 hole_d=8, chamfer=1), "100,60,20,2,2,76,36,8,1,0"),
+            ("array_plate", dict(l=100, w=60, h=20, rows=1, cols=2, pitch_x=76, pitch_y=0,
+                                 hole_d=8, chamfer=1, corner_r=5), "100,60,20,1,2,76,0,8,1,5"),
+            ("revolve", dict(vertices=[[1, 1], [4, 1], [4, 6], [1, 6]],
+                             axis_start=[0, 0], axis_end=[0, 1], angle=360),
+             "360,0,0,0,0,1,4,1,1,4,1,4,6,1,6"),
+            ("revolve", dict(vertices=[[-5, 1], [4, 1], [4, 8]],
+                             axis_start=[-2, -2], axis_end=[3, -2], angle=72.5, reverse=True),
+             "72.5,1,-2,-2,3,-2,3,-5,1,4,1,4,8"),
             ("sphere", {"d": 25.5}, "25.5"),
             ("cylinder", {"d": 8, "h": 3}, "8,3"),
             ("cone", {"d1": 16, "d2": 0, "h": 10}, "16,0,10"),
@@ -101,6 +116,41 @@ class SolidChannel(TestCase):
                 self.assertFalse((self.job / "block.prt").exists())
                 for name in ("saved.json", "model.prt", "csharp.json"):
                     (self.job / name).unlink()
+
+    def test_profile_limits(self):
+        points = [[100 * math.cos(i * math.pi / 32), 100 * math.sin(i * math.pi / 32)] for i in range(64)]
+        holes = [[5 * i, 0, 2] for i in range(-16, 16)]
+        self.submit_shape("extrude", dict(vertices=points, holes=holes, distance=5))
+        _, dimensions, name, expected = cs._prepare(self.data)
+        self.assertEqual(dimensions[:4], ("5", "0", "0", "64"))
+        self.assertEqual(len(dimensions), 4 + 2 * 64 + 3 * 32)
+        self.assertEqual(dimensions[-3:], ("75", "0", "2"))
+        self.assertEqual(name, "model.prt")
+        self.assertAlmostEqual(expected, 5 * (320000 * math.sin(math.pi / 32) - 32 * math.pi))
+        self.launch.assert_not_called()
+
+    def test_reject_profiles_before_launch(self):
+        plate = dict(l=100, w=60, h=20, rows=2, cols=2, pitch_x=76, pitch_y=36, hole_d=8, chamfer=1)
+        prism = dict(vertices=[[0, 0], [20, 0], [20, 10], [0, 10]], distance=8)
+        for shape, params in (
+            ("revolve", dict(vertices=prism["vertices"], axis_start=[0, 0], axis_end=[1, 0], angle=361)),
+            ("revolve", dict(vertices=prism["vertices"], axis_start=[0, 5], axis_end=[1, 5], angle=90)),
+            ("extrude", dict(prism, holes=[[2, 5, 4]])),
+            ("extrude", dict(prism, holes=[[5, 5, 3], [7, 5, 2]])),
+            ("extrude", dict(prism, vertices=[[0, 0], [10, 10], [0, 10], [10, 0]])),
+            ("extrude", dict(prism, reverse=1)),
+            ("extrude", dict(prism, offset=-1)),
+            ("extrude", dict(prism, offset="1,2")),
+            ("array_plate", dict(plate, chamfer=0)),
+            ("array_plate", dict(plate, corner_r=30)),
+            ("array_plate", dict(plate, rows=True)),
+            ("array_plate", dict(plate, cols=1)),
+            ("array_plate", dict(plate, pitch_x=10)),
+        ):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.submit_shape(shape, params)
+                self.execute()
+        self.launch.assert_not_called()
 
     def test_forbidden_solid(self):
         for shape, params in (

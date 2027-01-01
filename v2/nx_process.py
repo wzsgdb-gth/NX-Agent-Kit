@@ -2,6 +2,47 @@
 import os
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
+
+
+# Only these codes cross the worker boundary. Never return raw NX logs, paths
+# or license server names. Read only a bounded tail from a delete-on-close file.
+DIAGNOSTICS = {
+    "license_server_unreachable": "check_local_license_service",
+    "journal_contextvars_missing": "check_legacy_journal_version",
+    "nxopen_missing": "check_selected_nxopen_binding",
+    "managed_compile_error": "review_managed_api_compatibility",
+    "runner_failed": "review_local_nx_diagnostics",
+    "worker_exited_before_start": "check_external_python_and_job_home",
+}
+
+
+def _diagnose(raw):
+    sample = raw.replace(b"\0", b"").lower()
+    if b"cannot connect to license server" in sample:
+        return "license_server_unreachable"
+    if b"no module named" in sample:
+        if b"contextvars" in sample:
+            return "journal_contextvars_missing"
+        if b"nxopen" in sample:
+            return "nxopen_missing"
+    if b"error cs" in sample:
+        return "managed_compile_error"
+    return "runner_failed"
+
+
+def run_checked(args, **options):
+    """Run exactly once with the caller's timeout. Retain only a diagnostic code."""
+    with tempfile.TemporaryFile(mode="w+b", dir=options["cwd"]) as stream:
+        options.update(stdout=stream, stderr=subprocess.STDOUT)
+        try:
+            return subprocess.run(args, **options)
+        except subprocess.CalledProcessError as error:
+            end = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, end - 65536))
+            error.nxak_diagnostic = _diagnose(stream.read(65536))
+            raise
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/preview2"))
 try:
