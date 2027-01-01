@@ -109,7 +109,7 @@ def expression_snapshot(part):
     return rows
 
 
-def drawing_evidence(nx, uf, body, volume):
+def drawing_evidence(nx, uf, body, volume, angled=False):
     """Measure the reopened copy in the absolute frame; no expected geometry as input."""
     def bounds(tag):
         low, axes, spans = uf.ModlGeneral.AskBoundingBoxExact(tag, 0)
@@ -124,6 +124,13 @@ def drawing_evidence(nx, uf, body, volume):
         _, point, direction, _, radius, _, sign = uf.Modeling.AskFaceData(face.Tag)
         if sign == 1:
             continue
+        if angled:
+            if sign != -1 or len(holes) >= 256:
+                raise ValueError("unsupported bore")
+            box = bounds(face.Tag)
+            holes.append(dict(point=list(point), direction=list(direction), diameter=2*radius,
+                              start_z=box[2], end_z=box[5]))
+            continue
         k = max(range(3), key=lambda i: abs(direction[i]))
         if sign != -1 or abs(abs(direction[k])-1) > 1e-9 or len(holes) >= 256:
             raise ValueError("unsupported internal cylindrical surface")
@@ -134,20 +141,30 @@ def drawing_evidence(nx, uf, body, volume):
             raise ValueError("incomplete bore wall")
         holes.append(dict(axis="XYZ"[k], center=[point[i] for i in plane],
                           diameter=radius*2, start=box[k], end=box[k+3]))
-    return dict(body_count=1, bounds_mm=bounds(body.Tag), volume_mm3=volume, holes=holes)
+    vertices, lines = set(), []
+    for edge in body.GetEdges():
+        if edge.SolidEdgeType != nx.Edge.EdgeType.Linear:
+            continue
+        a, b = [(v.X, v.Y, v.Z) for v in edge.GetVertices()]
+        vertices.update((a,b))
+        lines.append(a+b)
+        if len(vertices) > 2048 or len(lines) > 2048:
+            raise ValueError("too many measured vertices")
+    return dict(body_count=1, bounds_mm=bounds(body.Tag), volume_mm3=volume,
+                holes=holes, vertices_mm=sorted(vertices), edges_mm=sorted(lines))
 
 
 def main():
     import NXOpen
 
     folder, session, part, body, uf = open_copy()
-    drawing = os.environ.get("NXAK_INSPECT_DRAWING") == "1"
+    drawing = os.environ.get("NXAK_INSPECT_DRAWING")
     volume = uf.Modeling.AskMassProps3d(
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
     )[0][1] * 1000
     with (folder / "inspection.json").open("x", encoding="utf8") as out:
-        if drawing:
-            json.dump(drawing_evidence(NXOpen, uf, body, volume), out, allow_nan=False)
+        if drawing in ("1", "angled"):
+            json.dump(drawing_evidence(NXOpen, uf, body, volume, drawing == "angled"), out, allow_nan=False)
             return
         result = dict(snapshot=extract(NXOpen, uf, body), volume_mm3=volume)
         if os.environ.get("NXAK_INSPECT_NATIVE") == "1":

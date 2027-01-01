@@ -39,7 +39,7 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
             if drawing:
-                env["NXAK_INSPECT_DRAWING"] = "1"
+                env["NXAK_INSPECT_DRAWING"] = "angled" if drawing == "angled" else "1"
             if native:
                 env["NXAK_INSPECT_NATIVE"] = "1"
             if preview is not None:
@@ -71,32 +71,34 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
 
 
 def inspect_drawing(root, task_id, drawing_json, plan_digest):
-    """Verify only the exact compound request compiled from this reviewed plan."""
+    """Verify only the exact background request compiled from this reviewed plan."""
     import background as bg
-    import drawing_background775
-    import drawing_verify775
+    import drawing_review775
     import plan771
 
     doc = plan771.parse(drawing_json)
-    steps, summary = plan771.compile_plan(doc)
-    if not plan_digest or summary["digest"] != plan_digest:
+    model, digest = drawing_review775.split(doc)
+    if not plan_digest or digest != plan_digest:
         raise ValueError("drawing review digest mismatch")
-    candidate = drawing_background775.candidate(doc, steps, summary)
+    steps, summary, candidate = drawing_review775.compile_background(model, digest)
+    if ("angled" in doc and "reference_views" in doc and
+            not drawing_review775.projected_check(doc, candidate)["verified"]):
+        raise ValueError("projection conflict in drawing")
     if not candidate["ready"]:
         raise ValueError("drawing not eligible: " + candidate["reason"])
     result = bg.status(task_id, True)
-    if (result.get("artifact_integrity") != "matched" or result.get("shape") != "compound"
+    if (result.get("artifact_integrity") != "matched" or result.get("shape") != candidate["submit_arguments"]["shape"]
             or result.get("state") != "completed"):
-        raise ValueError("expected completed verified compound")
+        raise ValueError("expected completed verified drawing job")
     request = candidate["submit_arguments"]
-    if shapes.digest(request) != shapes.digest(dict(shape="compound", params=result["dimensions_mm"])):
+    if shapes.digest(request) != shapes.digest(dict(shape=result["shape"], params=result["dimensions_mm"])):
         raise ValueError("task parameters differ from reviewed drawing")
     source = bg.folder(task_id) / "model.prt"
     digest = result["artifact_sha256"]
-    data = _read_snapshot(root, source, digest, drawing=True)
+    data = _read_snapshot(root, source, digest, drawing="angled" if "angled" in model else True)
     if bg.status(task_id, True) != result:
         raise ValueError("job changed during drawing inspection")
-    check = drawing_verify775.verify(doc, steps, data)
+    check = drawing_review775.check(doc, model, steps, data)
     return dict(task_id=task_id, artifact_sha256=digest, plan_digest=plan_digest,
                 artifact_integrity="matched", image_sha256=summary["image_sha256"],
                 scope="declared_dimensions_and_bores", measurements=data,

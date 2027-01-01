@@ -465,8 +465,8 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         drawing_json: str = "",
         plan_digest: str = "",
     ) -> dict[str, object]:
-        """For a reviewed compound, supply original drawing_json and plan_digest without rim selection.
-        Inspect drawing_check.verified for declared dimensions and bores, not full image fidelity.
+        """For a reviewed drawing or angled extrusion, supply original drawing_json and plan_digest without rim selection.
+        Inspect drawing_check.verified and reference_views for dimensions, bores and orthographic evidence.
         Reopen a verified job copy in a separate licensed NX process. Return counts,
         bounds, volume and a change fingerprint. Native hubs and shafts include verified NX expression values and derived formulas. Supply both diameter_mm and expected_count
         to resolve straight Z through-hole rims. IDs apply only to this report, never to edits.

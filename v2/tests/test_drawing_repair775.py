@@ -96,3 +96,89 @@ class DrawingRepair(unittest.TestCase):
         fresh = session.review(json.dumps(repair["candidate_document"]))
         self.assertEqual(fresh["digest"],repair["candidate_digest"])
         self.assertTrue(fresh["background"]["ready"])
+
+class BatchRepair(unittest.TestCase):
+    def setUp(self):
+        self.doc = dict(
+            drawing=dict(title="Drilled plate", units="mm", views=["Front"],
+                         dimensions=dict(t=dict(view="Front", source="marked", mm=8)),
+                         assumptions=[], unresolved=[]),
+            target=dict(size_mm=[100,60,8]),
+            steps=[dict(stage="Base", mode="add", shape="box", axis="Z", rect=[0,0,100,60],
+                        start=0, end="$t")],
+            hole_groups=[dict(name="Mount", axis="Z", diameter=6, tolerance_mm=.01,
+                              indices=[2,3,4], centers=[[15,25],[45,25],[75,25]])])
+        self.hole = dict(stage="Hole", mode="cut", shape="cyl", axis="Z", start=-1,
+                         end=9, center=[14,25], radius=3)
+        self.pattern = dict(self.hole, repeat=dict(count=3, delta=[32,0,0]))
+        self.doc["steps"].append(self.pattern)
+
+    def test_linear(self):
+        old = deepcopy(self.doc)
+        self.assertIsNone(repair.suggest(self.doc))
+        proposal = repair.suggest_batch(self.doc)
+        self.assertEqual(self.doc, old)
+        self.assertEqual([row["field"] for row in proposal["changes"]], ["center","repeat.delta"])
+        candidate = proposal["candidate_document"]
+        self.assertEqual(candidate["hole_groups"], self.doc["hole_groups"])
+        self.assertEqual(candidate["steps"][1]["repeat"]["count"], 3)
+        steps, summary = plan771.compile_plan(candidate)
+        self.assertEqual([tuple(op[6:8]) for op in steps[1:]], [(15,25),(45,25),(75,25)])
+        self.assertEqual(proposal["candidate_digest"], summary["digest"])
+        self.assertFalse(proposal["submitted"] or proposal["nx_executed"])
+        self.assertTrue(proposal["requires_review"])
+        self.assertIsNone(repair.suggest_batch(candidate))
+
+    def test_linear_radius_and_pitch(self):
+        self.pattern["radius"] = 2
+        result = repair.suggest_batch(self.doc)
+        self.assertEqual(result["changes"][-1]["field"], "radius")
+        steps, _ = plan771.compile_plan(result["candidate_document"])
+        self.assertEqual([s[-1] for s in steps[1:]], [3,3,3])
+
+    def test_partial_or_non_linear(self):
+        g = self.doc["hole_groups"][0]
+        g["centers"][-1][0] = 75.001
+        self.assertIsNone(repair.suggest_batch(self.doc))
+        g["centers"].pop()
+        g["indices"].pop()
+        self.assertIsNone(repair.suggest_batch(self.doc))
+
+    def test_nonplanar_and_linked_delta(self):
+        for delta in ([32,0,.1], [["mul",4,"$t"],0,0]):
+            self.pattern["repeat"]["delta"] = delta
+            self.assertIsNone(repair.suggest_batch(self.doc))
+
+    def test_multi_standalone_and_atomic_failure(self):
+        self.doc["steps"][1:] = [dict(self.hole, center=[x,25]) for x in (14,45,74)]
+        self.assertIsNone(repair.suggest(self.doc))
+        proposal = repair.suggest_batch(self.doc)
+        self.assertEqual([c["step"] for c in proposal["changes"]], [2,4])
+        self.doc["steps"][3]["center"][0] = ["add",66,"$t"]
+        self.assertIsNone(repair.suggest_batch(self.doc))
+
+    def test_bad_volume(self):
+        self.doc["target"]["volume_mm3"] = 2000
+        self.assertIsNone(repair.suggest_batch(self.doc))
+
+    def test_mixed_axes_and_pattern(self):
+        path = Path(__file__).resolve().parents[1]/"examples"/"checked-fork771.json"
+        doc = plan771.parse(path.read_text(encoding="utf8"))
+        doc["steps"][2]["center"][0] = 1
+        doc["steps"][3]["repeat"]["delta"][0] = 89
+        result = repair.suggest_batch(doc)
+        self.assertEqual([c["step"] for c in result["changes"]], [3,4])
+        self.assertEqual(result["candidate_document"]["steps"][2]["center"], [0,"$pinZ"])
+
+    def test_limit_and_overlap(self):
+        group = self.doc["hole_groups"][0]
+        group["indices"] = list(range(2,11))
+        group["centers"] = [[10*i,25] for i in range(1,10)]
+        self.doc["steps"][1:] = [dict(self.hole,center=[x+1,y]) for x,y in group["centers"]]
+        self.assertIsNone(repair.suggest_batch(self.doc))
+        group["indices"].pop()
+        group["centers"].pop()
+        self.doc["steps"].pop()
+        self.assertIsNotNone(repair.suggest_batch(self.doc))
+        group["centers"][-1][0] = 72
+        self.assertIsNone(repair.suggest_batch(self.doc))

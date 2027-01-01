@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import channel
 import drawing_live771 as live
 import plan771
-import drawing_background775
+import drawing_review775
 
 
 def read_image(path):
@@ -39,26 +39,42 @@ class Session:
         self.pending = None
         self.binding = live.identity()
 
-    def review(self, raw, suggest_repair=False):
+    def review(self, raw, suggest_repair=False, batch_repair=False):
         with self.lock:
             self.pending = None
             doc = plan771.parse(raw)
             if self.image and doc.get("image_sha256") != self.image[2]:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
+            model, digest = drawing_review775.split(doc)
             try:
-                steps, summary = plan771.compile_plan(doc)
+                steps, summary, background = drawing_review775.compile_background(model, digest)
             except ValueError as error:
-                if suggest_repair is True:
-                    from drawing_repair775 import suggest
-                    repair = suggest(doc)
+                if (suggest_repair or batch_repair) and "angled" not in model:
+                    from drawing_repair775 import suggest, suggest_batch
+                    repair = (suggest_batch if batch_repair else suggest)(model)
                     if repair is not None:
+                        fixed = repair["candidate_document"]
+                        if "reference_views" in doc:
+                            fixed["reference_views"] = doc["reference_views"]
+                        corrected, renewed = drawing_review775.split(fixed)
+                        drawing_review775.compile_background(corrected, renewed)
+                        repair["candidate_digest"] = renewed
                         return dict(reviewed=False, diagnostic=str(error), repair=repair,
                                     submitted=False, nx_executed=False)
                 raise
-            background = drawing_background775.candidate(doc, steps, summary)
-            self.pending = (summary["digest"], time.monotonic()+900, plan771.canonical(doc))
+            if "angled" in doc and "reference_views" in doc:
+                projection = drawing_review775.projected_check(doc, background)
+                if not projection["verified"]:
+                    repair = drawing_review775.propose_axis(doc) if batch_repair else None
+                    return dict(reviewed=False, diagnostic="projection_conflict", projection=projection,
+                                repair=repair, submitted=False, nx_executed=False)
+                summary["plan_projection"] = projection
+            live_allowed = "angled" not in doc and "reference_views" not in doc
+            if live_allowed:
+                self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
             return dict(summary, background=background, reviewed=True, image_bound=bool(self.image),
-                        recovery=dict(per_step=1, total=3, requires_verified_undo=True),
+                        reference_views_present="reference_views" in doc, background_only=not live_allowed,
+                        recovery=dict(per_step=1, total=3, requires_verified_undo=True) if live_allowed else None,
                         nx_executed=False, dimensions=doc["drawing"]["dimensions"],
                         expanded_steps=steps, target=doc["target"],
                         chains=doc.get("chains", []), hole_groups=doc.get("hole_groups", []))
@@ -111,11 +127,12 @@ def serve(image_path):
         return ["image_sha256="+digest+"\n"+contract, Image(data=data, format=fmt)]
 
     @mcp.tool()
-    def nxak_drawing_review(document_json: str, suggest_repair: bool = False) -> dict[str, object]:
+    def nxak_drawing_review(document_json: str, suggest_repair: bool = False, batch_repair: bool = False) -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.
-        Set suggest_repair=true for a single marked hole correction. Re-review any returned candidate_document.
+        Use reference_views for independent drawing checks. Angled plans and reference_views are background only.
+        Set suggest_repair=true for one correction or batch_repair=true for independently marked hole groups. Re-review any returned candidate_document.
         Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
-        return agent.review(document_json, suggest_repair)
+        return agent.review(document_json, suggest_repair, batch_repair)
 
     @mcp.tool()
     def nxak_drawing_submit(digest: str) -> dict[str, object]:

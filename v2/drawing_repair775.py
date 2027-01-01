@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
-"""One data-only correction proposal for a standalone cylindrical cut."""
+"""Data-only proposals for independent cylindrical cuts and marked linear patterns."""
 
 import math
 
@@ -9,22 +9,72 @@ import operations771
 import plan771
 
 
-def _standalone(steps):
-    """Map expanded one-based indices to their unpatterned source operations."""
+def _sources(steps, batch):
+    """Map eligible expanded operations to their source step and seed index."""
     cursor = 1
     result = {}
     for number, step in enumerate(steps, 1):
         if "repeat" in step:
-            cursor += step["repeat"]["count"]
+            count = step["repeat"]["count"]
+            if batch and "delta" in step["repeat"]:
+                for index in range(cursor, cursor + count):
+                    result[index] = number, cursor
+            cursor += count
         elif "mirror" in step:
             cursor += 2
         else:
-            result[cursor] = number
+            result[cursor] = number, cursor
             cursor += 1
     return result
 
 
-def _suggest(doc):
+def _linear(source, first, group, resolve, steps, number):
+    """Infer an in-plane linear pattern only from a complete independent group."""
+    repeat = source["repeat"]
+    count = repeat["count"]
+    axis = "XYZ".index(source["axis"])
+    if "delta" not in repeat or resolve(repeat["delta"][axis]) != 0:
+        raise ValueError("require planar linear pattern")
+    marked = dict(zip(group["indices"], group["centers"]))
+    centers = [marked[i] for i in range(first, first + count)]
+    xy = [tuple(map(resolve, c)) for c in centers]
+    pitch = [b-a for a, b in zip(xy[0], xy[1])]
+    if any(abs(point[k]-xy[0][k]-i*pitch[k]) > holes771._EPS
+           for i, point in enumerate(xy) for k in range(2)):
+        raise ValueError("not exactly equally spaced")
+    eps = resolve(group["tolerance_mm"]) + holes771._EPS
+    changes = []
+
+    def record(field, before, after):
+        if before != after:
+            changes.append(dict(step=number, expanded_step=first, count=count, field=field,
+                                before=before, after=after))
+
+    if any(math.dist(steps[first+i-1][6:8], goal) > eps for i, goal in enumerate(xy)):
+        seed = list(source["center"])
+        delta = list(repeat["delta"])
+        for k, j in enumerate(i for i in range(3) if i != axis):
+            if abs(resolve(seed[k])-xy[0][k]) > holes771._EPS:
+                if type(seed[k]) not in (float, int):
+                    raise ValueError("dimension-linked seed")
+                seed[k] = centers[0][k]
+            if abs(resolve(delta[j])-pitch[k]) > holes771._EPS:
+                if type(delta[j]) not in (float, int):
+                    raise ValueError("dimension-linked pitch")
+                delta[j] = ["sub", centers[1][k], centers[0][k]]
+        record("center", source["center"], seed)
+        record("repeat.delta", repeat["delta"], delta)
+        source["center"], repeat["delta"] = seed, delta
+    if abs(2*resolve(source["radius"])-resolve(group["diameter"])) > eps:
+        if type(source["radius"]) not in (float, int):
+            raise ValueError("dimension-linked radius")
+        after = ["div", group["diameter"], 2]
+        record("radius", source["radius"], after)
+        source["radius"] = after
+    return changes
+
+
+def _suggest(doc, batch=False):
     # Roundtrip to detach all aliases. Apply the same limits as a submitted plan.
     copy = plan771.parse(plan771.canonical(doc))
     try:
@@ -44,7 +94,8 @@ def _suggest(doc):
         return None
     resolve = operations771._resolver(dims)
     steps = operations771.compile_steps(copy["steps"], dims)
-    standalone = _standalone(copy["steps"])
+    sources = _sources(copy["steps"], batch)
+    changed = set()
     changes = []
     seen = set()
     for group in copy["hole_groups"]:
@@ -65,10 +116,18 @@ def _suggest(doc):
             resize = abs(2*radius-diameter) > tolerance
             if not (move or resize):
                 continue
-            if changes or index not in standalone:
+            if index not in sources:
                 return None
-            number = standalone[index]
+            number, first = sources[index]
+            if number in changed:
+                continue
+            if len(changed) >= (8 if batch else 1):
+                return None
+            changed.add(number)
             source = copy["steps"][number-1]
+            if "repeat" in source:
+                changes.extend(_linear(source, first, group, resolve, steps, number))
+                continue
             if move:
                 before = source["center"]
                 # Do not detach an existing dimension link to hide a conflict.
@@ -91,9 +150,14 @@ def _suggest(doc):
                                     before=before, after=after))
     if not changes:
         return None
-    _, review = plan771.compile_plan(copy)
+    corrected, review = plan771.compile_plan(copy)
     if review["unused"]:
         return None
+    if batch:
+        import drawing_background775
+        checked = drawing_background775.candidate(copy, corrected, review)
+        if not checked["ready"]:
+            return None
     return dict(candidate_document=copy, candidate_digest=review["digest"], changes=changes,
                 requires_review=True, submitted=False, nx_executed=False)
 
@@ -102,5 +166,15 @@ def suggest(doc):
     """Return a separate proposal or None. Never approve, submit or retry a task."""
     try:
         return _suggest(doc)
+    except (ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError):
+        return None
+
+
+def suggest_batch(doc):
+    """Opt-in atomic repair. Re-review the proposal before any submission."""
+    try:
+        result = _suggest(doc, batch=True)
+        if result:
+            return dict(result, scope="reviewed_hole_batch")
     except (ValueError, TypeError, KeyError, IndexError, OverflowError, RecursionError):
         return None
