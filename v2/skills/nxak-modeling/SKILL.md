@@ -7,7 +7,8 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 先确认用户希望创建新件还是处理当前工作件。检查目标 UG 版本、服务前缀及参数。前台桥离线不妨碍独立后台任务。仅报告实测过的状态。
 
-1. 用 nxak2_adapt 的 dev_discover_nx 核对安装。多个版本有歧义时请用户选择。
+1. 用 nxak2_adapt 的 dev_discover_nx 核对安装。多个版本有歧义时请用户选择。读取所选安装的 box_runtime，区分外部 external_python 和 UG 内置 embedded_python。box_runtime.channel 只代表长方体候选。先核对 supported_shapes，星号表示本层不限制形状，仍需按配方预检。候选为空、版本未知、歧义或路径异常时停止并报告 reason、next_action。不要替换 UG 的 Python、DLL 或安装依赖到 UG。
+   后台默认保留 engine=auto。旧版按本机能力自动选 C# 或兼容的 Python。csharp_shapes 只列可选的基础形状，未验证前不能承诺执行成功。前台 Journal 不继承后台兼容性。
 2. 独立新件优先使用 nxak2_background。检查 nx_background_submit 同时声明 shape、params。若只见长宽高，停下检查连接器，不能向该入口提交其他形状。WorkBuddy 前台较慢，优先后台。
 3. 标准件先用 nxak2_preflight773 的 nxak_check_model 检查毫米参数。自定义平面轮廓在同一个 nxak2_draft773 服务内依次调用 nxak_draft_create、轮廓工具、nxak_draft_finish、nxak_draft_plan。草稿只驻留当前进程，规划结果不代表已生成 PRT。
 4. 确认满足用户要求后，仅向独立后台提交一次 submit_arguments。保留服务名、任务号和所选版本，用同一服务查 status、result。结果不明或找不到任务时停止，不跨服务重试。核对体积、artifact_integrity 和文件相对路径。

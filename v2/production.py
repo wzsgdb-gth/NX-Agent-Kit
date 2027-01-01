@@ -578,7 +578,7 @@ def apply(ops, nx, session, job, mark=None):
                 raise RuntimeError("unexpected volume; aborting batch")
         except Exception as exc:
             if k in ("batch", "script"):
-                error = RuntimeError(f"batch item {index} failed")
+                error = RuntimeError("batch item {} failed".format(index))
                 error.batch_index = index
                 raise error from exc
             raise

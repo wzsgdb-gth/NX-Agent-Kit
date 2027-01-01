@@ -395,7 +395,8 @@ class CompoundFailures(TestCase):
     def test_ledger_failure_never_starts_worker(self):
         with TemporaryDirectory() as base:
             folder = Path(base).resolve()
-            exe = folder / "run_journal.exe"
+            exe = folder / "NXBIN/run_journal.exe"
+            exe.parent.mkdir()
             exe.write_bytes(b"stub")
             calls = {}
             menu = Mock()

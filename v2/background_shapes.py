@@ -1,9 +1,10 @@
-"""Fixed local geometry recipes shared by the worker and NX Python 3.7 Journal."""
+"""Fixed local geometry recipes shared by the worker and NX Python Journal."""
 
 import hashlib
 import importlib.util
 import json
 import math
+import sys
 from pathlib import Path
 
 
@@ -50,7 +51,11 @@ def digest(data):
 
 
 PROFILES = ("extrude", "revolve", "plate", "arc_extrude")
-journal = _load("task_journal")
+# The profile builder imports secrets (3.6) and contextvars (3.7).
+# Only load it on interpreters that can run the full recipe set.
+if sys.version_info[:2] < (3, 5):
+    raise RuntimeError("NX background Python requires Python 3.5 or newer")
+journal = _load("task_journal") if sys.version_info[:2] >= (3, 7) else None
 
 
 def xy(pair):
@@ -251,6 +256,9 @@ def recipe(data):
     k, p = data["shape"], data["params"]
     if not isinstance(k, str) or not isinstance(p, dict):
         raise TypeError("expected shape and dimensions")
+    if journal is None and k not in ("sphere", "cylinder", "cone"):
+        # The block request has already passed dimensions() above.
+        raise ValueError("NX Python 3.5/3.6 supports only box, sphere, cylinder and cone")
     if k == "native_edit":
         kind, final = _load("edit703").validate(recipe, p)
         target = recipe({"shape": kind, "params": final})[2]

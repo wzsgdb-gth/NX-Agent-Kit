@@ -3,6 +3,7 @@
 import re
 import sqlite3
 import nx_process
+import runtime774
 from pathlib import Path
 from xml.parsers import expat
 
@@ -65,6 +66,7 @@ class Catalog:
     def environment(self):
         return {
             "installation": str(self.root),
+            "box_runtime": runtime774.select(self.root),
             "runner": nx_process.runner_available(self.root),
             "index_exists": self.db.is_file(),
             "source_scope": "documentation only",

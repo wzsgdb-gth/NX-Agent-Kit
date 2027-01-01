@@ -181,6 +181,9 @@ def execute(path, root, approved, *, verify_completed=None):
     if not plan["runner_binding"] or approved != plan["fingerprint"]:
         raise ValueError("review the current plan first")
     background.runner(root)
+    # Refuse a partially executable batch before creating the first part.
+    for item in plan["items"]:
+        background._channel(root, item["request"]["shape"])
     if sys.platform != "win32":
         raise RuntimeError("requires Windows")
     folder = location(approved)

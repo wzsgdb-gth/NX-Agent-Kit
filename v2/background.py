@@ -14,6 +14,7 @@ from typing import Literal
 
 import background_shapes as shapes
 import nx_process
+import runtime774
 
 
 _home = None
@@ -60,7 +61,27 @@ def runner_binding(exe):
     if (not os.path.samestat(before, after) or before.st_size != after.st_size
             or before.st_mtime_ns != after.st_mtime_ns or runner(exe.parent.parent) != exe):
         raise ValueError("journal runner changed")
-    return hashlib.sha256(os.fsencode(os.path.normcase(str(exe))) + digest.encode()).hexdigest()
+    # A queued request must not change execution channel when the installation changes.
+    runtime = runtime774.detect(exe.parent.parent)
+    binding = json.dumps(runtime, sort_keys=True, allow_nan=False).encode()
+    return hashlib.sha256(os.fsencode(os.path.normcase(str(exe))) + digest.encode() + binding).hexdigest()
+
+
+def _channel(root, shape, engine="auto"):
+    report = runtime774.select(root, shape)
+    if engine == "csharp":
+        if shape not in report["csharp_shapes"] or not report["channel"]:
+            raise ValueError("C# requires a managed NX runner and a supported primitive")
+        return "csharp"
+    if engine != "auto" or report["channel"] not in ("python", "csharp"):
+        raise ValueError("NX runtime unavailable for this shape: " + report["reason"])
+    return report["channel"]
+
+
+def _check_csharp(receipt, expected):
+    if receipt.get("channel") != "csharp" or receipt.get("reopened") is not True:
+        raise ValueError("C# reopen verification missing")
+    shapes.verify_volume(receipt["volume_mm3"], expected)
 
 
 def artifact(path, filename):
@@ -129,6 +150,16 @@ def status(key, details=False):
             result.update(artifact_integrity="matched", artifact_sha256=digest)
         else:
             result["artifact_integrity"] = "legacy_unverified"
+        if record.get("channel") == "csharp":
+            if shape not in runtime774.CSHARP_SHAPES or "artifact_sha256" not in record:
+                raise ValueError("unexpected C# artifact")
+            _check_csharp(receipt, expected)
+            if receipt["volume_mm3"] != record["volume_mm3"]:
+                raise ValueError("saved receipt changed since completion")
+            result.update(channel="csharp", reopened=True, volume_mm3=receipt["volume_mm3"],
+                          expected_mm3=expected)
+        elif record.get("channel") == "python":
+            result["channel"] = "python"
         if job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
@@ -176,7 +207,7 @@ def _edit_worker(path, exe, job, env, pin, params):
     copy.rename(path / "model.prt")
 
 
-def worker(root, key, expected_digest=None, expected_runner=None):
+def worker(root, key, expected_digest=None, expected_runner=None, engine="auto"):
     path = folder(key)
     with (path / "started").open("x"):
         pass
@@ -197,7 +228,11 @@ def worker(root, key, expected_digest=None, expected_runner=None):
         stage = "runner"
         if expected_runner is not None and runner_binding(exe) != expected_runner:
             raise ValueError("journal runner changed")
-        if expected_digest and submitted.get("shape") == "native_edit":
+        channel = _channel(exe.parent.parent, submitted.get("shape", "box"), engine) if expected_digest else "python"
+        if channel == "csharp":
+            import csharp774
+            csharp774.run(exe, path, env, expected_digest)
+        elif expected_digest and submitted.get("shape") == "native_edit":
             _edit_worker(path, exe, job, env, expected_runner, submitted["params"])
         else:
             subprocess.run(
@@ -230,6 +265,10 @@ def worker(root, key, expected_digest=None, expected_runner=None):
             }
         else:
             details = {"shape": "box", "dimensions_mm": data}
+        if channel == "csharp":
+            _check_csharp(receipt, volume)
+            details["volume_mm3"] = receipt["volume_mm3"]
+        details["channel"] = channel
     except subprocess.TimeoutExpired:
         write(path, "interrupted", stage=stage)
     except (
@@ -240,6 +279,7 @@ def worker(root, key, expected_digest=None, expected_runner=None):
         OverflowError,
         OSError,
         subprocess.SubprocessError,
+        RuntimeError,
     ):
         write(path, "failed", stage=stage)
     else:
@@ -280,8 +320,9 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             "native_edit",
         ] = "box",
         params: dict[str, object] | None = None,
+        engine: Literal["auto", "csharp"] = "auto",
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Explicit csharp supports box, sphere, cylinder and cone only. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -299,6 +340,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             _edit_source(params)
         digest = shapes.digest(request)
         runner_pin = runner_binding(runner(root))
+        _channel(root, shape, engine)
         if expected_runner is not None and runner_pin != expected_runner:
             raise ValueError("journal runner changed")
         if sys.platform != "win32":
@@ -327,6 +369,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
                     key,
                     digest,
                     *([str(_home)] if _home is not None else []),
+                    *(["--csharp"] if engine == "csharp" else []),
                 ],
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -413,6 +456,9 @@ def register(server, root, *, expected_runner=None, before_launch=None):
 
 
 if __name__ == "__main__":
+    engine = "csharp" if sys.argv[-1] == "--csharp" else "auto"
+    if engine == "csharp":
+        sys.argv.pop()
     if len(sys.argv) == 6:
         select_home(Path(sys.argv[5]))
-    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2])
+    worker(sys.argv[1], sys.argv[3], sys.argv[4], sys.argv[2], engine)

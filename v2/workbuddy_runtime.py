@@ -733,7 +733,7 @@ def create(root, *, background=False, gui=False, live=False, inspect=False, mode
         if "stage" in record:
             state["stage"] = record["stage"]
         return dict(state=state, result=record if record["state"] == "completed" else None,
-                    reopened_verified=False)
+                    reopened_verified=record.get("reopened") is True)
 
     @app.tool()
     def nx_gui_observe() -> dict[str, object]:

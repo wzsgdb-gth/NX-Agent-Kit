@@ -13,6 +13,7 @@ import dc_mcp
 import api_diagnostics
 import doctor
 import nx_process
+import runtime774
 import recovery
 from catalog import documents
 from channel import query, state_path
@@ -136,6 +137,7 @@ def describe(root):
         "build": official.get("build"),
         "official_mcp": {k: v for k, v in official.items() if k not in ("installation_id", "build")},
         "runner": nx_process.runner_available(root),
+        "box_runtime": runtime774.select(root),
         "xml": ".xml" in docs,
         "hxx": ".hxx" in docs,
     }

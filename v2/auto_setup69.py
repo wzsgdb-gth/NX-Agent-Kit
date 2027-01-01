@@ -16,6 +16,7 @@ if __name__ == "__main__":
 import nx_profile_candidate as profiles
 import bridge_assist68
 import loader68
+import runtime774
 
 route = profiles.route
 FAILURES = loader68.bridge_doctor.ERRORS
@@ -156,6 +157,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         return dict(reply, status="unavailable", next_action="check_installation_and_build")
     caps = {name: name not in row["missing"] for name in scan["required"]}
     reply.update(selected_root=row["root"], build=row["build"], capabilities=caps)
+    reply["box_runtime"] = runtime774.select(Path(row["root"]))
     if diagnose:
         return dict(reply, status="diagnosed", cache=cache(rows, store),
                     next_action="review_capabilities_then_stage_profile" if sdk else "check_external_python_and_mcp")
@@ -260,6 +262,10 @@ def _menu(compact=False, custom=False):
             print("Profile not ready:", result["status"], result["next_action"])
             return 2
         print("Selected UG:", result["build"], result["selected_root"])
+        if "box_runtime" in result:
+            runtime = result["box_runtime"]
+            print("NX embedded Python:", runtime["embedded_python"] or runtime["python_state"])
+            print("Box channel (static check only):", runtime["channel"], runtime["reason"])
         print("Listed MCP tools:", result["verified_tools"])
         if not compact:
             print("Optional modeling skill:", HERE / "skills" / "nxak-modeling" / "SKILL.md")

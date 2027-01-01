@@ -16,7 +16,7 @@ class Plugin770(unittest.TestCase):
     def test_fixed_identity_and_four_menus(self):
         files = plugin.render(self.package, self.root)
         manifest = json.loads(files[plugin.MANIFEST])
-        self.assertEqual(manifest["version"], "0.7.73")
+        self.assertEqual(manifest["version"], "0.7.74")
         self.assertEqual(manifest["name"], plugin.NAME)
         connectors = manifest["extensions"]["ai.workbuddy"]["connectors"]
         servers = json.loads(files["mcp.json"])["mcpServers"]

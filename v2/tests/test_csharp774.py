@@ -1,0 +1,135 @@
+"""No NX required. Exercise the C# Journal boundary using fixed synthetic receipts."""
+
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+import csharp774 as cs
+
+
+class SolidChannel(TestCase):
+    def setUp(self):
+        home = Path(self.enterContext(TemporaryDirectory())).resolve()
+        self.exe = home / "NX" / "NXBIN" / "run_journal.exe"
+        self.exe.parent.mkdir(parents=True)
+        self.exe.touch()
+        self.job = home / ".nxak-v2" / "jobs" / ("a" * 32)
+        self.job.mkdir(parents=True)
+        (self.job / "temp").mkdir()
+        self.request = self.job / "request.json"
+        self.saved = self.job / "saved.json"
+        self.data = {"l": 12.5, "w": 10, "h": 4}
+        self.request.write_text(json.dumps(self.data), encoding="utf8")
+        self.digest = cs.shapes.digest(self.data)
+        self.env = dict(NXAK_JOB_HOME=str(home), TEMP=str(self.job / "temp"),
+                        NXAK_BLOCK_JOB=self.job.name, NXAK_REQUEST_DIGEST=self.digest)
+        self.launch = self.enterContext(patch.object(cs.subprocess, "run"))
+        self.report = dict(reopened=True, digest=self.digest, volume_mm3=500.0)
+        self.launch.side_effect = self.simulate
+
+    def simulate(self, argv, **kwargs):
+        name = "block.prt" if kwargs["env"]["NXAK_SHAPE"] == "box" else "model.prt"
+        (self.job / name).write_bytes(b"synthetic part")
+        (self.job / "csharp.json").write_text(json.dumps(self.report), encoding="utf8")
+
+    def execute(self):
+        return cs.run(self.exe, self.job, self.env, self.digest)
+
+    def test_one_fixed_journal(self):
+        result = self.execute()
+        self.assertEqual(result, dict(request=self.data, reopened=True,
+                                      channel="csharp", volume_mm3=500.0))
+        self.assertEqual(cs.shapes.read_json(self.saved), result)
+        self.launch.assert_called_once()
+        args, opts = self.launch.call_args
+        self.assertEqual(args[0], [str(self.exe), str(Path(cs.__file__).resolve().with_name("Box774.cs"))])
+        self.assertEqual(opts["cwd"], self.job)
+        self.assertEqual(opts["env"]["NXAK_BOX_MM"], "12.5,10,4")
+        self.assertNotIn("NXAK_BOX_MM", self.env)
+        self.assertTrue(opts["check"])
+
+    def test_no_overwrite(self):
+        for name in ("csharp.json", "block.prt", "saved.json"):
+            file = self.job / name
+            file.write_bytes(b"old")
+            with self.assertRaises(ValueError):
+                self.execute()
+            self.assertEqual(file.read_bytes(), b"old")
+            file.unlink()
+        self.launch.assert_not_called()
+
+    def test_bad_request(self):
+        for data in ({"shape": "sphere", "params": {"d": 10}},
+                     dict(self.data, w=True), dict(self.data, h=5)):
+            self.request.write_text(json.dumps(data), encoding="utf8")
+            with self.assertRaises(ValueError):
+                self.execute()
+        self.launch.assert_not_called()
+
+    def submit_shape(self, shape, params):
+        self.data = {"shape": shape, "params": params}
+        self.request.write_text(json.dumps(self.data), encoding="utf8")
+        self.digest = cs.shapes.digest(self.data)
+        self.env["NXAK_REQUEST_DIGEST"] = self.digest
+        self.report["digest"] = self.digest
+
+    def test_fixed_solid_dimensions(self):
+        for shape, params, dims in (
+            ("sphere", {"d": 25.5}, "25.5"),
+            ("cylinder", {"d": 8, "h": 3}, "8,3"),
+            ("cone", {"d1": 16, "d2": 0, "h": 10}, "16,0,10"),
+            ("cone", {"d1": 16, "d2": 4, "h": 10}, "16,4,10"),
+        ):
+            with self.subTest(params=params):
+                self.submit_shape(shape, params)
+                self.report["volume_mm3"] = cs.shapes.recipe(self.data)[2]
+                self.assertEqual(self.execute()["request"], self.data)
+                child = self.launch.call_args.kwargs["env"]
+                self.assertEqual(child["NXAK_SHAPE"], shape)
+                self.assertEqual(child["NXAK_BOX_MM"], dims)
+                self.assertFalse((self.job / "block.prt").exists())
+                for name in ("saved.json", "model.prt", "csharp.json"):
+                    (self.job / name).unlink()
+
+    def test_forbidden_solid(self):
+        for shape, params in (
+            ("sphere", {"d": 5, "center": [1, 0, 0]}),
+            ("cylinder", {"d": 8, "h": 3, "dir": [1, 0, 0]}),
+            ("cone", {"d1": 16, "d2": 16, "h": 10}),
+            ("cone", {"d1": 16, "d2": -1, "h": 10}),
+            ("tube", {"od": 20, "id": 8, "h": 15}),
+        ):
+            with self.subTest(params=params), self.assertRaises(ValueError):
+                self.submit_shape(shape, params)
+                self.execute()
+        self.launch.assert_not_called()
+
+    def test_wrong_job(self):
+        self.env["NXAK_BLOCK_JOB"] = "c" * 32
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.launch.assert_not_called()
+
+    def test_invalid_receipt(self):
+        for bad in (dict(digest="b" * 64), dict(reopened=1), dict(volume_mm3=5010)):
+            with patch.dict(self.report, bad), self.assertRaises(ValueError):
+                self.execute()
+            self.assertFalse(self.saved.exists())
+            (self.job / "block.prt").unlink()
+            (self.job / "csharp.json").unlink()
+
+    def test_no_receipt_on_zero_exit(self):
+        self.launch.side_effect = None
+        with self.assertRaises(ValueError):
+            self.execute()
+        self.assertFalse(self.saved.exists())
+
+    def test_timeout_never_retried(self):
+        self.launch.side_effect = subprocess.TimeoutExpired("runner", 600)
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.execute()
+        self.launch.assert_called_once()
+        self.assertFalse(self.saved.exists())
