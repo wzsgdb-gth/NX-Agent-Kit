@@ -48,11 +48,34 @@ EXTENSIONS = ("guide", "draft773", "preflight773", "drawing")
 
 # Only these first-party service roles may be selected. Never pass arbitrary commands.
 PACKS = {
+    "legacy-drawing": ("legacy_drawing773",),
+    "legacy-motion": ("legacy_motion773",),
+    "legacy-control": ("legacy_control773",),
     "solids": ("primitive", "rotary", "edit", "copy"),
     "features": ("parameters", "surface"),
     "sketch": ("sketch",),
     "inspect": ("inspect", "geometry"),
 }
+
+
+def local_jobs():
+    # Avoid passing a non-ASCII working directory to older NX journal runners.
+    if str(Path.home()).isascii():
+        return None
+    return Path(__file__).resolve().parents[1] / ".local"
+
+
+def _prepare_jobs(path, *, create):
+    from resident import candidates
+    if not str(path).isascii() or path != local_jobs():
+        raise ValueError("install V2 in a writable local ASCII folder")
+    candidates._local(path.parent)
+    if create and not os.path.lexists(path):
+        path.mkdir(mode=0o700)
+    candidates._local(path)
+    for child in (path / ".nxak-v2", path / ".nxak-v2" / "jobs"):
+        if os.path.lexists(child):
+            candidates._local(child)
 
 
 def _expected(report, directory, compact=False, *, standard=False, without=(), packs=()):
@@ -72,6 +95,9 @@ def _expected(report, directory, compact=False, *, standard=False, without=(), p
         args[args.index("--db") + 1] = str(directory / "nxak-docs.sqlite")
     binding = dict(schema="nxak.profile/1", root=str(root), build=row["build"],
                    installation_id=row["installation_id"], requirements=requirements)
+    if (standard or compact) and "nxak2_background" in servers and local_jobs() is not None:
+        binding["jobs_home"] = str(local_jobs())
+        servers["nxak2_background"]["args"].extend(["--jobs-home", binding["jobs_home"]])
     if standard:
         enabled = [key for key in EXTENSIONS if key not in without]
         binding.update(mode="standard", extensions=enabled, packs=sorted(set(packs)))
@@ -144,6 +170,13 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
         report["differences"] = _audit(source, original)
         if check is not None and report["differences"]:
             return dict(report, status="drift", next_action="repair_to_new_directory")
+    if "jobs_home" in binding:
+        try:
+            _prepare_jobs(Path(binding["jobs_home"]), create=out is not None)
+        except (ValueError, OSError):
+            return dict(report, status="jobs_home_unavailable",
+                        next_action="check_local_ascii_install_and_job_directory")
+        report["jobs_home"] = binding["jobs_home"]
     # Only locally generated commands reach the SDK, even if a supplied profile is corrupt.
     if standard:
         from service_probe773 import probe

@@ -87,6 +87,20 @@ def run():
     wb = registry.registered(workbuddy_runtime.create(code, live=True))[key]["properties"]
     summary["submit"] = dict(background_fields=sorted(background), shapes=background["shape"]["enum"],
                              workbuddy_runtime_fields=sorted(wb))
+    # Report compatibility separately from the unchanged native and WorkBuddy contracts.
+    import migration_schema
+    matched = set()
+    for role in serve.LEGACY_ROLES:
+        adapter = registry.registered(serve.create(role, code, code / "unused.sqlite"))
+        for key in adapter.keys() & runtime.keys():
+            if key not in unmatched or key in matched:
+                raise ValueError("unexpected adapter overlap: " + key)
+            if not migration_schema.compare(runtime[key], adapter[key])["equal"]:
+                raise ValueError("V1 adapter input drift: " + key)
+            rows[key]["optional_input_adapter"] = role
+            matched.add(key)
+    summary.update(optional_matches=len(matched), remaining_after_adapters=sorted(set(unmatched)-matched),
+                   runtime_equal_including_optional=len(runtime)-len(unmatched)+len(matched))
     return dict(summary=summary, tools=rows)
 
 

@@ -89,6 +89,19 @@ class Setup(TestCase):
             self.assertEqual(auto.setup(standard=True, out=bad)["status"], "handshake_failed")
             self.assertFalse(bad.exists())
 
+    def test_non_ascii_profile_uses_only_pinned_job_home(self):
+        with patch.object(Path, "home", return_value=self.base / "用户"):
+            target = auto.profiles.local_jobs()
+            self.assertEqual(target, auto.HERE.parent / ".local")
+            config, binding = auto.profiles._expected(
+                auto.route.plan(["background"], root=self.root), self.base, standard=True)
+            self.assertEqual(config["mcpServers"]["nxak2_background"]["args"][-2:],
+                             ["--jobs-home", str(target)])
+            with self.assertRaises(ValueError):
+                auto.profiles._prepare_jobs(self.base / "arbitrary", create=True)
+        with patch.object(Path, "home", return_value=Path("ascii")):
+            self.assertIsNone(auto.profiles.local_jobs())
+
     def test_custom_menu_and_client_drift(self):
         good = {"ok": True, "services": {}}
         with patch("service_probe773.probe", return_value=good), \

@@ -12,6 +12,15 @@ class Audit773(unittest.TestCase):
     def setUpClass(cls):
         cls.report = audit773.run()
 
+    def test_legacy_adapters_cover_only_prior_input_gaps(self):
+        data = self.report["summary"]
+        self.assertEqual(data["optional_matches"], 18)
+        self.assertEqual(data["remaining_after_adapters"], [])
+        self.assertEqual(data["runtime_equal_including_optional"], 126)
+        self.assertFalse(data["behavior_verified"])
+        self.assertEqual({k for k, row in self.report["tools"].items()
+                          if row.get("optional_input_adapter")}, set(data["unmatched"]))
+
     def test_pinned_baseline_and_offline_scope(self):
         data = self.report["summary"]
         self.assertEqual((data["v1_runtime"], data["v1_api"]), (126, 7))

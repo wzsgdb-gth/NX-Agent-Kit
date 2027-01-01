@@ -8,11 +8,18 @@ import sys
 import adapt
 import doctor
 
-from nx_profile_candidate import PACKS
+from nx_profile_candidate import PACKS, local_jobs, _prepare_jobs
 
 HERE = Path(__file__).resolve().parent
 
 PACK_MENUS = {
+    "legacy_drawing773": {"nx_create_projected_view", "nx_create_dimension", "nx_create_diameter_dimension",
+                          "nx_create_radius_dimension", "nx_create_roughness", "nx_create_title_block",
+                          "nx_delete_annotation"},
+    "legacy_motion773": {"nx_motion_setup", "nx_motion_link", "nx_motion_joint",
+                         "nx_motion_driver", "nx_motion_solve"},
+    "legacy_control773": {"nx_exec", "nx_gui_script", "nx_batch", "nx_script_execute",
+                          "nx_undo", "nx_legacy_undo", "nxak_control_bind_preview"},
     "primitive": {"nx_box", "nx_sphere", "nx_cylinder", "nx_cone"},
     "edit": {"nx_boolean", "nx_unite", "nx_hole", "nx_chamfer", "nx_edge_blend"},
     "copy": {"nx_mirror", "nx_linear_pattern", "nx_circular_pattern"},
@@ -56,6 +63,12 @@ def _commands(config):
                 if len(rest) < 2 or rest[0] != "--root" or not adapt._local_path(rest[1]):
                     raise ValueError("missing local installation")
                 roots.add(rest[1])
+                rest = rest[2:]
+            if role == "background" and rest[:1] == ["--jobs-home"]:
+                home = local_jobs()
+                if home is None or rest[:2] != ["--jobs-home", str(home)]:
+                    raise ValueError("unexpected job directory")
+                _prepare_jobs(home, create=False)
                 rest = rest[2:]
             if role == "api":
                 if len(rest) < 2 or rest[0] != "--db" or not adapt._local_path(rest[1]):

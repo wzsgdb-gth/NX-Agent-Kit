@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "089c964713362dad3f277f035db07e46d5bdb744cd9c9e3218ad3947217338fc"
-NAME = "NX-Agent-Kit-0.7.73-rc2.zip"
+ENGINE = "af702f13166b071d99dba38953d77039035fc0d21b83bb9efe44ca2e2f12efff"
+NAME = "NX-Agent-Kit-0.7.73-rc3.zip"
 EXTRA = (
     "docs/V2-STANDARD-0773.md", "docs/V2-AUDIT-0773.md",
     "01-安装V2.cmd", "02-检查V2.cmd", "03-社区投稿.cmd", "CONTRIBUTING.md", "CONTRIBUTORS.md",

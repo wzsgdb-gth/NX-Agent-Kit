@@ -16,6 +16,7 @@ from task_journal import bound_installation
 
 
 # These optional menus have their own contract, outside the V1 migration matrix.
+LEGACY_ROLES = ("legacy_drawing773", "legacy_motion773", "legacy_control773")
 EXTENSION_ROLES = ("draft773", "preflight773")
 
 ROLES = (
@@ -104,6 +105,19 @@ def restrict(server, only):
 
 
 def create(role, root, db):
+    if role in LEGACY_ROLES:
+        if root is None:
+            raise ValueError("legacy adapter needs a selected NX installation")
+        if role == "legacy_drawing773":
+            from compat_drawing773 import register
+        elif role == "legacy_motion773":
+            from compat_motion773 import register
+        else:
+            from compat_control773 import register
+        server = StrictMenu("nxak_v2_" + role)
+        server.expected = installation_id(root)
+        register(server)
+        return server
     if role in EXTENSION_ROLES:
         from model_extensions773 import register
 
@@ -342,7 +356,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument(
         "role",
-        choices=ROLES + EXTENSION_ROLES,
+        choices=ROLES + EXTENSION_ROLES + LEGACY_ROLES,
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument(

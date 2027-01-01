@@ -30,6 +30,13 @@ def client(role, **reply):
 
 
 class Probe(unittest.IsolatedAsyncioTestCase):
+    async def test_wrong_job_directory_is_not_executed(self):
+        cfg = profile("background")
+        cfg["mcpServers"]["nxak2_background"]["args"].extend(["--jobs-home", str(probe.HERE)])
+        with patch.object(probe, "_session") as session, self.assertRaises(ValueError):
+            await probe.probe(cfg)
+        session.assert_not_called()
+
     async def test_optional_packs_only_list_never_execute(self):
         self.assertEqual(set(probe.PACK_MENUS), {r for rs in probe.PACKS.values() for r in rs})
         for role in probe.PACK_MENUS:

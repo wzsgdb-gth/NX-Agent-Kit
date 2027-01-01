@@ -186,7 +186,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         return dict(reply, status="stale", candidate_written=stage["candidate_written"],
                     next_action="rescan_changed_build")
     reply.update({k: stage[k] for k in ("status", "candidate_written", "servers", "profile",
-                                         "differences", "verification", "next_action") if k in stage})
+                                         "differences", "verification", "jobs_home", "next_action") if k in stage})
     if reply["status"] == "drift":
         reply["repair_argv"] = [sys.executable, "-I", "-B", str(HERE / "auto_setup69.py"),
                                 "--root", row["root"], "--repair", str(check)]
@@ -235,7 +235,7 @@ def _menu(compact=False, custom=False):
         packs = []
         without = []
         if custom:
-            print("Optional packs: solids features sketch inspect")
+            print("Optional packs:", " ".join(profiles.PACKS))
             print("Use spaces between names. Enter keeps the standard selection.")
             packs = input("Add packs: ").split()
             print("Optional standard services: draft773 preflight773 guide drawing")
@@ -266,6 +266,8 @@ def _menu(compact=False, custom=False):
             if result["candidate_written"]:
                 print("Initial capability report:", Path(result["profile"]).with_name("nxak-capabilities.json"))
         print("Profile:", result["profile"])
+        if "jobs_home" in result:
+            print("Job home:", result["jobs_home"], "(keep this folder for existing tasks)")
         print("Client import, Journal connection and modeling are NOT verified.")
         if "nxak2_background" not in result["servers"]:
             print("No background runner detected. Check NXBIN/run_journal.exe.")

@@ -5,7 +5,7 @@
 ## 复制给本机 Agent
 
 ~~~text
-请安装我提供的 NX-Agent-Kit-0.7.73-rc2.zip，不下载其他版本。
+请安装我提供的 NX-Agent-Kit-0.7.73-rc3.zip，不下载其他版本。
 用同目录 SHA256SUMS.txt 校验，核对不通过就停止。解压到全新的本机可写英文目录。
 检查 Windows x64、Python 3.12、Tcl/Tk 和依赖源，审阅说明及安装脚本。
 在根目录运行 .\01-安装V2.cmd --no-pause。成功后在同目录运行
@@ -42,6 +42,14 @@
 ~~~powershell
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard --with-pack solids --with-pack inspect --without drawing
 ~~~
+
+## V1 输入兼容（可选）
+
+P 菜单或 --with-pack 可选 legacy-drawing（7 项制图）、legacy-motion（5 项运动）、legacy-control（6 个旧入口及一个绑定预览的辅助入口）。不和旧同名连接器同时启用。先阅读[逐项限制](V2-AUDIT-0773.md)，不要把参数转换当作执行回执。卸载时停用相应服务并恢复上一个配置。
+
+## 英文任务目录
+
+标准版和精简版在用户主目录含非 ASCII 字符时，为后台服务指定安装包根目录下的 .local 作为 --jobs-home。将包解压在个人专用的可写英文目录。多个客户端接续任务时必须使用同一版后台服务和同一任务目录。实际文件位于该目录的 .nxak-v2/jobs 下，升级时保留原目录。旧任务不会自动迁移，查询旧任务应使用原配置，禁止自动重提。
 
 ## 找不到工具时
 
