@@ -14,8 +14,45 @@ from runtime774 import CSHARP_SHAPES as SHAPES
 def _dimensions(data, shape):
     if shape == "box":
         return shapes.dimensions(data)
-    fields = {"sphere": ("d",), "cylinder": ("d", "h"), "cone": ("d1", "d2", "h")}
-    return tuple(shapes.ops.length(data["params"][key]) for key in fields[shape])
+    # recipe() has already checked the full shape, limits, spacing and placement.
+    # Send only ordered decimal values to NX, never the raw request or expressions.
+    p = data["params"]
+    fields = {
+        "sphere": ("d",),
+        "cylinder": ("d", "h"),
+        "cone": ("d1", "d2", "h"),
+        "tube": ("od", "id", "h"),
+        "flange": ("od", "id", "h", "pcd", "hole_d", "count"),
+        "plate": ("l", "w", "h"),
+    }
+    if shape == "shaft":
+        values = [row[k] for row in p["segments"] for k in ("d", "l")]
+    elif shape in fields:
+        values = [p[k] for k in fields[shape]]
+        if shape == "plate":
+            values.extend(value for hole in p["holes"] for value in hole)
+    else:
+        raise ValueError("unsupported C# dimensions")
+    return tuple(shapes.ops.length(value) for value in values)
+
+
+def _prepare(data):
+    if not isinstance(data, dict):
+        raise ValueError("expected a solid request")
+    shape = data.get("shape", "box")
+    if not isinstance(shape, str) or shape not in SHAPES:
+        raise ValueError("unsupported C# request")
+    try:
+        plan, _, volume = shapes.recipe(data)
+        dims = _dimensions(data, shape)
+    except (TypeError, KeyError, OverflowError) as exc:
+        raise ValueError("invalid C# request") from exc
+    return shape, dims, "model.prt" if plan else "block.prt", volume
+
+
+def validate(data):
+    """Check a normalized request without reading a job, starting NX or reserving output."""
+    _prepare(data)
 
 
 def run(exe, path, env, expected_digest):
@@ -31,12 +68,9 @@ def run(exe, path, env, expected_digest):
         raise ValueError("unexpected C# job binding")
     request = path / "request.json"
     data = shapes.read_json(request)
-    shape = data.get("shape", "box")
-    if shape not in SHAPES or shapes.digest(data) != expected_digest:
-        raise ValueError("unsupported or changed C# request")
-    plan, _, expected_volume = shapes.recipe(data)
-    dims = _dimensions(data, shape)
-    filename = "model.prt" if plan else "block.prt"
+    if shapes.digest(data) != expected_digest:
+        raise ValueError("changed C# request")
+    shape, dims, filename, expected_volume = _prepare(data)
     journal = Path(__file__).resolve().with_name("Box774.cs")
     if journal.is_symlink() or not journal.is_file() or journal.stat().st_nlink != 1:
         raise ValueError("missing or redirected C# journal")

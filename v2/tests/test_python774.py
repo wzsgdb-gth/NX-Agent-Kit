@@ -21,11 +21,14 @@ def load_journal():
 class EmbeddedPython(unittest.TestCase):
     def test_legacy_recipe_gate(self):
         journal = load_journal()
+        # Never simulate a newer parser than the running interpreter.
         for version in [(3, 5), (3, 6)]:
+            if version > sys.version_info[:2]:
+                continue
             with patch.object(sys, "version_info", version):
                 shapes = journal.geometry()
-            self.assertIsNone(shapes.journal)
-            for shape in ("native_edit", "plate", "compound", "shaft", "flange"):
+            self.assertEqual(shapes.journal is None, version == (3, 5))
+            for shape in ("native_edit", "compound", "array_plate") + (("plate", "shaft", "flange") if version == (3, 5) else ()):
                 with self.assertRaisesRegex(ValueError, "supports only"):
                     shapes.recipe(dict(shape=shape, params={}))
             with self.assertRaises(ValueError):
@@ -33,6 +36,23 @@ class EmbeddedPython(unittest.TestCase):
         with patch.object(sys, "version_info", (3, 4)):
             with self.assertRaisesRegex(RuntimeError, "requires Python"):
                 journal.geometry()
+
+    @unittest.skipIf(sys.version_info[:2] < (3, 6), "NX 12 uses Python 3.6")
+    def test_nx12_composites_without_contextvars(self):
+        with patch.object(sys, "version_info", (3, 6, 5)), patch.dict(sys.modules, {"contextvars": None}):
+            shapes = load_journal().geometry()
+            self.assertIsNone(shapes.journal.bound_installation)
+            with self.assertRaisesRegex(RuntimeError, "external MCP host"):
+                shapes.journal.stage({})
+            for kind, params, volume in [
+                ("tube", dict(od=40, id=24, h=30), 7680 * math.pi),
+                ("flange", dict(od=80, id=30, h=10, pcd=60, hole_d=8, count=4), 13110 * math.pi),
+                ("shaft", dict(segments=[dict(d=20, l=10), dict(d=12, l=20)]), 1720 * math.pi),
+                ("plate", dict(l=80, w=50, h=8, holes=[[15, 20, 6], [60, 25, 8]]), 32000 - 200 * math.pi),
+            ]:
+                with self.subTest(kind=kind):
+                    request = dict(shape=kind, params=params)
+                    self.assertAlmostEqual(shapes.recipe(request)[2], volume)
 
     def test_primitive_journals(self):
         for request, builder, volume in [

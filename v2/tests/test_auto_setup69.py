@@ -170,6 +170,38 @@ class Setup(TestCase):
         self.assertNotEqual(fixed["profile"], str(profile))
         self.assertEqual(profile.read_bytes(), b"invalid")
 
+    def test_managed_only_profile_limits_menu_and_pins_installation(self):
+        from runtime774 import CSHARP_SHAPES
+        folder = self.root / "NXBIN"
+        (folder / "python312.dll").unlink()
+        (folder / "python/NXOpen.pyd").unlink()
+        for dll in ("NXOpen", "NXOpen.UF", "NXOpen.Utilities"):
+            (folder / "Managed" / (dll + ".dll")).touch()
+        # A different planner uses Python-only scripts and must not inherit this fallback.
+        self.assertEqual(auto.route.plan(["background"], root=self.root)["status"], "unavailable")
+        diagnose = auto.setup(root=self.root, diagnose=True)
+        self.assertTrue(diagnose["capabilities"]["background"])
+        self.assertEqual(diagnose["box_runtime"]["channel"], "csharp")
+        with patch("service_probe773.probe", return_value={"ok": True, "services": {}}):
+            stage = auto.setup(root=self.root, standard=True, out=self.base / "limited")
+        self.assertEqual(stage["status"], "staged")
+        profile = Path(stage["profile"])
+        args = json.loads(profile.read_text())["mcpServers"]["nxak2_background"]["args"]
+        allowed = list(auto.profiles.COMPACT["nxak2_background"][:3])
+        self.assertEqual([args[i+1] for i, x in enumerate(args) if x == "--only"], allowed)
+        snap = json.loads(profile.with_name("nxak-capabilities.json").read_text())
+        self.assertEqual(snap["box_runtime"]["supported_shapes"], list(CSHARP_SHAPES))
+        compact = auto.setup(root=self.root, compact=True, out=self.base / "compact")
+        self.assertEqual(list(compact["tool_names"]["nxak2_background"]), allowed)
+        (folder / "Managed/NXOpen.UF.dll").unlink()
+        self.assertFalse(auto.setup(root=self.root, diagnose=True)["capabilities"]["background"])
+
+    def test_old_python_dll_conflict_blocks_profile(self):
+        (self.root / "NXBIN/python/python35.dll").touch()
+        result = auto.setup(root=self.root, diagnose=True)
+        self.assertFalse(result["capabilities"]["background"])
+        self.assertEqual(result["box_runtime"]["reason"], "ambiguous_python")
+
     def test_missing_components_omit_services(self):
         (self.root / "NXBIN/run_journal.exe").unlink()
         (self.root / "NXBIN/Managed/NXOpen.xml").unlink()

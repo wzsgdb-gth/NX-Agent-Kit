@@ -127,7 +127,7 @@ def discover(root=None, env=None):
     return sorted(choices)
 
 
-def describe(root):
+def describe(root, shape="box"):
     docs = {p.suffix.lower() for p in documents(root)}
     hint = _PRODUCT.fullmatch(root.name)
     official, = dc_mcp.scan([root])
@@ -138,6 +138,7 @@ def describe(root):
         "official_mcp": {k: v for k, v in official.items() if k not in ("installation_id", "build")},
         "runner": nx_process.runner_available(root),
         "box_runtime": runtime774.select(root),
+        "requested_runtime": dict(runtime774.select(root, shape), shape=shape),
         "xml": ".xml" in docs,
         "hxx": ".hxx" in docs,
     }
@@ -158,7 +159,7 @@ def select_build(version):
     return matches[0]
 
 
-def report(root=None, live=False, diagnose_role=None, compare_root=None):
+def report(root=None, live=False, diagnose_role=None, compare_root=None, *, shape="box"):
     choices = discover(root)
     selected = choices[0] if len(choices) == 1 else None
     reference = None
@@ -179,7 +180,7 @@ def report(root=None, live=False, diagnose_role=None, compare_root=None):
     result = {
         "python": sys.version.split()[0],
         "mcp": mcp_version,
-        "installations": [describe(r) for r in choices],
+        "installations": [describe(r, shape) for r in choices],
         "selection": "unique" if selected else "ambiguous" if choices else "missing",
         "live": "not_requested",
         "verified_actions": [],

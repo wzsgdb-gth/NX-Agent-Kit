@@ -12,6 +12,7 @@ if __name__ == "__main__":
 import adapt
 import dc_mcp
 import nx_process
+import runtime774
 
 
 CAPABILITIES = ("background", "readonly", "preview", "api", "official-mcp")
@@ -115,7 +116,24 @@ def _next(name, root):
     return ["adapt_local.py", name, "--root", root]
 
 
-def plan(required, *, version=None, root=None):
+def _profile_route(row):
+    # The general dispatch planner still requires the Python runner. Only a
+    # dedicated MCP profile can advertise the reduced managed/legacy menu.
+    if "installation" in row["missing"]:
+        return
+    report = runtime774.select(Path(row["root"]))
+    row["box_runtime"] = report
+    if report["runner_build"] != row["build"]:
+        row["missing"].setdefault("background", "runner_build_mismatch")
+    elif report["channel"] is None:
+        row["missing"]["background"] = report["reason"]
+    elif report["channel"] == "csharp" or (
+            report["channel"] == "python" and report["python_state"] == "detected"
+            and report["python_module_state"] == "present"):
+        row["missing"].pop("background", None)
+
+
+def plan(required, *, version=None, root=None, for_profile=False):
     if not isinstance(required, (list, tuple)) or not required or any(n not in CAPABILITIES for n in required):
         raise ValueError("specify one or more supported capabilities")
     if version is not None and (root is not None or not isinstance(version, str) or not VERSION.fullmatch(version)):
@@ -123,6 +141,9 @@ def plan(required, *, version=None, root=None):
     required = list(dict.fromkeys(required))
     paths = [Path(root)] if root is not None else adapt.discover()
     rows = [_candidate(path, required) for path in paths]
+    if for_profile and "background" in required:
+        for row in rows:
+            _profile_route(row)
     matches, alternatives = [], []
     for row in rows:
         build = row["build"]

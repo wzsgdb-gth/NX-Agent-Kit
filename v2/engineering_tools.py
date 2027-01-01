@@ -16,9 +16,13 @@ def register(server, role, read, root):
         from adapt import report
 
         @server.tool()
-        def dev_discover_nx() -> dict[str, object]:
-            """Check installation candidates and document types without exposing paths."""
-            return report(root)
+        def dev_discover_nx(shape: str = "box") -> dict[str, object]:
+            """Check each installation and its background channel for a specific shape. Does not start NX."""
+            from typing import get_args
+            from background import Shape
+            if shape not in get_args(Shape):
+                raise ValueError("unknown background shape")
+            return report(root, shape=shape)
 
         @server.tool()
         def nx_live_capabilities(

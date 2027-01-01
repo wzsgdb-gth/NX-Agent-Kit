@@ -6,7 +6,7 @@ import os
 import re
 import secrets
 import time
-from contextvars import ContextVar
+import sys
 from pathlib import Path
 
 
@@ -335,8 +335,14 @@ def validate(job):
         raise ValueError("unsupported task")
 
 
-bound_installation = ContextVar("nxak_installation", default=None)
-bound_work = ContextVar("nxak_work", default=None)
+# Contexts belong to the external MCP host. NX 12 can import the geometry
+# functions under 3.6, but must never emulate or share host request state.
+if sys.version_info[:2] >= (3, 7):
+    from contextvars import ContextVar
+    bound_installation = ContextVar("nxak_installation", default=None)
+    bound_work = ContextVar("nxak_work", default=None)
+else:
+    bound_installation = bound_work = None
 
 
 def work_id(session):
@@ -382,6 +388,8 @@ def verify_installation(data):
 
 
 def stage(job, *, approval=None, expected_file=None, track_file=False):
+    if bound_installation is None or bound_work is None:
+        raise RuntimeError("task staging requires the external MCP host")
     validate(job)
     path = ticket()
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)

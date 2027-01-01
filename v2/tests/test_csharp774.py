@@ -78,6 +78,13 @@ class SolidChannel(TestCase):
 
     def test_fixed_solid_dimensions(self):
         for shape, params, dims in (
+            ("tube", {"id": 8, "h": 15, "od": 20}, "20,8,15"),
+            ("flange", {"count": 4, "hole_d": 8, "pcd": 60, "od": 80, "h": 10, "id": 30},
+             "80,30,10,60,8,4"),
+            ("shaft", {"segments": [{"l": 6, "d": 20}, {"d": 12.5, "l": 30}]}, "20,6,12.5,30"),
+            ("plate", {"l": 40, "w": 30, "h": 5, "holes": []}, "40,30,5"),
+            ("plate", {"w": 30, "l": 40, "h": 5, "holes": [[5, 6, 4], [25, 23, 8.5]]},
+             "40,30,5,5,6,4,25,23,8.5"),
             ("sphere", {"d": 25.5}, "25.5"),
             ("cylinder", {"d": 8, "h": 3}, "8,3"),
             ("cone", {"d1": 16, "d2": 0, "h": 10}, "16,0,10"),
@@ -85,6 +92,7 @@ class SolidChannel(TestCase):
         ):
             with self.subTest(params=params):
                 self.submit_shape(shape, params)
+                self.assertIsNone(cs.validate(self.data))
                 self.report["volume_mm3"] = cs.shapes.recipe(self.data)[2]
                 self.assertEqual(self.execute()["request"], self.data)
                 child = self.launch.call_args.kwargs["env"]
@@ -100,11 +108,32 @@ class SolidChannel(TestCase):
             ("cylinder", {"d": 8, "h": 3, "dir": [1, 0, 0]}),
             ("cone", {"d1": 16, "d2": 16, "h": 10}),
             ("cone", {"d1": 16, "d2": -1, "h": 10}),
-            ("tube", {"od": 20, "id": 8, "h": 15}),
+            ("tube", {"od": 20, "id": 19.99, "h": 15}),
+            ("shaft", {"segments": [{"d": 10, "l": 15}, {"d": 10, "l": 12}]}),
+            ("shaft", {"segments": [{"d": 10, "l": 50001}, {"d": 8, "l": 50000}]}),
+            ("plate", {"l": 40, "w": 30, "h": 5, "holes": [[2, 5, 4]]}),
+            ("plate", {"l": 40, "w": 30, "h": 5, "holes": [[5, 5, 4], [9, 5, 4]]}),
+            ("flange", {"od": 80, "id": 30, "h": 10, "pcd": 60, "hole_d": 8, "count": 32}),
+            ("flange", {"od": 80, "id": 30, "h": 10, "pcd": 36, "hole_d": 8, "count": 4}),
+            ("flange", {"od": 80, "id": 30, "h": 10, "pcd": 72, "hole_d": 8, "count": 4}),
+            ("flange", {"od": 80, "id": 30, "h": 10, "pcd": 60, "hole_d": 8, "count": True}),
+            ("plate", {"l": 40, "w": 30, "h": 5, "holes": [[5, 5, "4,1"]]}),
         ):
             with self.subTest(params=params), self.assertRaises(ValueError):
                 self.submit_shape(shape, params)
                 self.execute()
+        self.launch.assert_not_called()
+
+    def test_no_io_validation(self):
+        with patch.object(cs.shapes, "read_json", side_effect=AssertionError("no job IO")):
+            self.assertIsNone(cs.validate(self.data))
+            for data in (None, [], {"shape": []}, {"shape": "flange", "params": {}},
+                         {"shape": "tube", "params": {"od": 20, "id": 22, "h": 12}},
+                         {"shape": "shaft", "params": {"segments": [False]}},
+                         {"shape": "plate", "params": {"l": 10, "w": 10, "h": 5,
+                                                       "holes": [[0, 1, 2]]}}):
+                with self.subTest(data=data), self.assertRaises(ValueError):
+                    cs.validate(data)
         self.launch.assert_not_called()
 
     def test_wrong_job(self):

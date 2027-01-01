@@ -138,7 +138,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         raise ValueError("incompatible setup modes")
     # Count installations before filtering capabilities. A broken second install
     # must not turn an ambiguous choice into an implicit selection.
-    scan = route.plan(["background", "readonly", "preview", "api"], root=root, version=version)
+    scan = route.plan(["background", "readonly", "preview", "api"], root=root, version=version, for_profile=True)
     rows = scan["candidates"]
     matched = [r for r in rows if r["version_match"]]
     try:
@@ -157,7 +157,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         return dict(reply, status="unavailable", next_action="check_installation_and_build")
     caps = {name: name not in row["missing"] for name in scan["required"]}
     reply.update(selected_root=row["root"], build=row["build"], capabilities=caps)
-    reply["box_runtime"] = runtime774.select(Path(row["root"]))
+    reply["box_runtime"] = row.get("box_runtime") or runtime774.select(Path(row["root"]))
     if diagnose:
         return dict(reply, status="diagnosed", cache=cache(rows, store),
                     next_action="review_capabilities_then_stage_profile" if sdk else "check_external_python_and_mcp")
@@ -206,6 +206,8 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         reply["verified_tools"] = sum(r["tools"] for r in stage["verification"]["services"].values())
         if compact:
             reply["tool_names"] = {name: profiles.COMPACT[name] for name in reply["servers"]}
+            if "nxak2_background" in reply["tool_names"] and "*" not in reply["box_runtime"]["supported_shapes"]:
+                reply["tool_names"]["nxak2_background"] = profiles.COMPACT["nxak2_background"][:3]
     return reply
 
 
@@ -266,6 +268,9 @@ def _menu(compact=False, custom=False):
             runtime = result["box_runtime"]
             print("NX embedded Python:", runtime["embedded_python"] or runtime["python_state"])
             print("Box channel (static check only):", runtime["channel"], runtime["reason"])
+            print("C# candidates:", ", ".join(runtime["csharp_shapes"]) or "none")
+            if "*" not in runtime["supported_shapes"]:
+                print("Limited background shapes:", ", ".join(runtime["supported_shapes"]) or "none")
         print("Listed MCP tools:", result["verified_tools"])
         if not compact:
             print("Optional modeling skill:", HERE / "skills" / "nxak-modeling" / "SKILL.md")
@@ -276,7 +281,7 @@ def _menu(compact=False, custom=False):
             print("Job home:", result["jobs_home"], "(keep this folder for existing tasks)")
         print("Client import, Journal connection and modeling are NOT verified.")
         if "nxak2_background" not in result["servers"]:
-            print("No background runner detected. Check NXBIN/run_journal.exe.")
+            print("Background disabled. Check runner, build and NXOpen bindings with --diagnose.")
         print("Review and import only the desired entries. Your client settings are unchanged.")
         return 0
     except FAILURES:

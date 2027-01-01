@@ -51,11 +51,12 @@ def digest(data):
 
 
 PROFILES = ("extrude", "revolve", "plate", "arc_extrude")
-# The profile builder imports secrets (3.6) and contextvars (3.7).
+# The profile geometry module needs secrets, available from Python 3.6.
 # Only load it on interpreters that can run the full recipe set.
 if sys.version_info[:2] < (3, 5):
     raise RuntimeError("NX background Python requires Python 3.5 or newer")
-journal = _load("task_journal") if sys.version_info[:2] >= (3, 7) else None
+journal = _load("task_journal") if sys.version_info[:2] >= (3, 6) else None
+_LEGACY = sys.version_info[:2] < (3, 7)
 
 
 def xy(pair):
@@ -258,7 +259,9 @@ def recipe(data):
         raise TypeError("expected shape and dimensions")
     if journal is None and k not in ("sphere", "cylinder", "cone"):
         # The block request has already passed dimensions() above.
-        raise ValueError("NX Python 3.5/3.6 supports only box, sphere, cylinder and cone")
+        raise ValueError("NX Python 3.5 supports only box, sphere, cylinder and cone")
+    if _LEGACY and k not in ("sphere", "cylinder", "cone", "shaft", "plate", "tube", "flange"):
+        raise ValueError("NX Python 3.6 supports only basic and reviewed composite solids")
     if k == "native_edit":
         kind, final = _load("edit703").validate(recipe, p)
         target = recipe({"shape": kind, "params": final})[2]

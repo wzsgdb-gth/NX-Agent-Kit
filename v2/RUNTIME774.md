@@ -6,9 +6,9 @@
 
 ```text
 只做 UG 环境检查，不打开 UG、不提交模型、不改系统设置。
-调用 nxak2_adapt 的 dev_discover_nx，分别列出每个安装的 build、box_runtime.external_python、embedded_python、python_state、supported_shapes、csharp_shapes、reason 和 next_action。
+调用 nxak2_adapt 的 dev_discover_nx，参数 {"shape":"flange"}。分别列出每个安装的 build 和 requested_runtime 中的 external_python、embedded_python、python_module_state、managed_state、channel、supported_shapes、reason 和 next_action。
 如果已选定安装，可以用 nxak2_api 的 dev_environment 核对该安装的 box_runtime。
-请区分静态候选和实机验证。版本不明、多个安装无法区分或文件异常时停止并说明原因。没有 box_runtime 时先核对是否加载 07.74。不要发送本机路径和许可信息。
+请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第二轮。不要发送本机路径和许可信息。
 ```
 
 无 MCP 时，从解压根目录运行以下命令。将示例路径改成本机目标安装根目录。
@@ -19,17 +19,37 @@ py -3.12 -I -B v2/runtime774.py --root "D:\Program Files\Siemens\NX1872" --shape
 
 ## 后台如何选路
 
-独立服务 nxak2_background 的 nx_background_submit 默认使用 engine=auto。安装器和发现工具显示的 box_runtime.channel 仅针对长方体，后台会按实际形状重新选择。
+独立服务 nxak2_background 的 nx_background_submit 默认使用 engine=auto。安装器显示的 box_runtime.channel 仅针对长方体。按实际形状查询 requested_runtime.channel，提交时自动复查。安装器在受限环境中只为独立后台服务配置提交、状态、结果三个工具，并按实际候选限定 shape 选项。
 
 | 本机条件 | 自动处理 |
 |---|---|
 | 检出 Python 3.7 及更高的 3.x | 默认 Python，仍须核对 NXOpen、配方和许可 |
-| Python 3.5、3.6 | 仅支持基础形状候选，有对应托管组件时优先 C#，否则使用兼容 Python Journal |
-| 更早的解释器 | 仅允许检测到托管组件的 C# 基础形状候选 |
+| Python 3.6 | 优先匹配 C#，Python 可作为下列八种形状的候选 |
+| Python 3.5 | 优先匹配 C#，Python 仅支持四种基础形状 |
+| 更早的解释器 | 仅考虑同一安装中匹配的 C# 组件 |
 | 多个版本 DLL、路径不安全、缺少运行器 | 停止，检查目标安装 |
-| 未找到版本化 DLL | 标记 python_unverified。为保留原有特殊目录兼容性，旧调用仍可走 Python。Agent 应先停止并核对环境 |
+| 已识别的运行器缺 Python DLL 或 NXOpen.pyd | 托管组件匹配时可走 C#，否则停止 |
 
-基础形状为长方体 box、球体 sphere、圆柱 cylinder 和圆锥或圆台 cone。supported_shapes 中的星号只表示运行环境层不限制形状。文件名用于推断版本，无法证明 NXOpen 能加载、许可可用或旧版 UG 支持 C# Journal。
+基础形状为长方体 box、球体 sphere、圆柱 cylinder 和圆锥或圆台 cone。supported_shapes 中的星号只表示运行环境层不限制形状。版本化 DLL、NXOpen.pyd 及托管程序集提供静态证据，无法证明许可可用或旧版 UG 支持 C# Journal。若无法读取运行器版本，Agent 应停止并核对安装，不能把 python_unverified 当作验证成功。
+
+C# 另支持以下四种组合零件。尺寸单位均为毫米，预检与提交使用相同的 shape 和 params。
+
+| shape | params 示例 |
+|---|---|
+| tube 圆管 | `{"od":40,"id":24,"h":30}` |
+| flange 均布孔法兰 | `{"od":80,"id":30,"h":10,"pcd":60,"hole_d":8,"count":4}` |
+| shaft 沿 +X 的阶梯轴 | `{"segments":[{"d":20,"l":10},{"d":12,"l":20}]}` |
+| plate 带孔板 | `{"l":80,"w":50,"h":8,"holes":[[15,20,6],[60,25,8]]}` |
+
+C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另核对圆柱面位置和尺寸。
+
+## NX 12.0.2.9 排障
+
+旧版报错 `No module named contextvars` 时，不用替换 python36.dll 或向 UG 注入第三方模块。使用本轮独立目录生成的配置，新开会话核对 dev_discover_nx 支持 shape。若使用 WorkBuddy 原生插件，可调用 nxak2-api 的 dev_environment 检查 box_runtime，确认插件已升级。official_mcp.available 只描述官方服务，与本项目后台服务分开判断。
+
+本轮以 Python 3.6.5 嵌入版（python36.dll 文件版本 3.6.5150.1013）验证几何模块加载、基础形状的模拟调用与四种组合配方。NX 12 的 NXOpen 与许可仍需实机核对。首次验证请用下方长方体，不要直接提交生产件。
+
+任务停在 queued 超过 15 秒且未见启动标记时，状态返回 worker_start_unconfirmed。检查外部 Python 启动权限和任务目录。此提示不能证明任务已停止，不应手动重跑 worker 或重复提交。
 
 ## 授权后的验证
 

@@ -17,6 +17,32 @@ import nx_process
 import runtime774
 
 
+Shape = Literal[
+    "box",
+    "sphere",
+    "cylinder",
+    "cone",
+    "shaft",
+    "tube",
+    "vpulley",
+    "keyed_pulley",
+    "flange",
+    "plate",
+    "array_plate",
+    "extrude",
+    "revolve",
+    "arc_extrude",
+    "compound",
+    "parametric",
+    "native_hub",
+    "native_shaft",
+    "native_sketch",
+    "native_bearing",
+    "native_pattern",
+    "native_nodes",
+    "native_edit",
+]
+
 _home = None
 
 
@@ -71,7 +97,7 @@ def _channel(root, shape, engine="auto"):
     report = runtime774.select(root, shape)
     if engine == "csharp":
         if shape not in report["csharp_shapes"] or not report["channel"]:
-            raise ValueError("C# requires a managed NX runner and a supported primitive")
+            raise ValueError("C# requires a managed NX runner and a supported shape")
         return "csharp"
     if engine != "auto" or report["channel"] not in ("python", "csharp"):
         raise ValueError("NX runtime unavailable for this shape: " + report["reason"])
@@ -117,6 +143,12 @@ def status(key, details=False):
     if state in ("queued", "running") and time.time() - record["time"] > 660:
         state = "unknown"
     result = {"task_id": key, "state": state}
+    if record["state"] == "queued" and time.time() - record["time"] >= 15:
+        # A missing marker does not prove that starting a second worker is safe.
+        started = os.path.lexists(path / "started")
+        result.update(stage="launch", retry_allowed=False,
+                      diagnostic="worker_initializing" if started else "worker_start_unconfirmed",
+                      next_action="inspect_worker_and_job_home_do_not_replay")
     if state in ("failed", "interrupted") and record.get("stage") in (
         "launch",
         "request",
@@ -289,40 +321,15 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto")
 def register(server, root, *, expected_runner=None, before_launch=None):
     from pydantic import StrictFloat, StrictInt
 
-    @server.tool()
     def nx_background_submit(
         length: StrictFloat | None = None,
         width: StrictFloat | None = None,
         height: StrictFloat | None = None,
-        shape: Literal[
-            "box",
-            "sphere",
-            "cylinder",
-            "cone",
-            "shaft",
-            "tube",
-            "vpulley",
-            "keyed_pulley",
-            "flange",
-            "plate",
-            "array_plate",
-            "extrude",
-            "revolve",
-            "arc_extrude",
-            "compound",
-            "parametric",
-            "native_hub",
-            "native_shaft",
-            "native_sketch",
-            "native_bearing",
-            "native_pattern",
-            "native_nodes",
-            "native_edit",
-        ] = "box",
+        shape: Shape = "box",
         params: dict[str, object] | None = None,
         engine: Literal["auto", "csharp"] = "auto",
     ) -> dict[str, object]:
-        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Explicit csharp supports box, sphere, cylinder and cone only. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. compound takes steps (2..32, first a solid, then boolean, hole, array or edge operations) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -340,7 +347,9 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             _edit_source(params)
         digest = shapes.digest(request)
         runner_pin = runner_binding(runner(root))
-        _channel(root, shape, engine)
+        if _channel(root, shape, engine) == "csharp":
+            import csharp774
+            csharp774.validate(request)
         if expected_runner is not None and runner_pin != expected_runner:
             raise ValueError("journal runner changed")
         if sys.platform != "win32":
@@ -380,6 +389,14 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             write(path, "failed", stage="launch")
             raise
         return {"task_id": key, "state": "queued"}
+
+    # Advertise the actual shape subset on older installations. The worker
+    # rechecks this independently even if a client caches an earlier schema.
+    report = runtime774.select(root)
+    available = report["supported_shapes"]
+    if available and "*" not in available:
+        nx_background_submit.__annotations__["shape"] = Literal[tuple(available)]
+    server.tool()(nx_background_submit)
 
     @server.tool()
     def nx_background_status(task_id: str) -> dict[str, object]:

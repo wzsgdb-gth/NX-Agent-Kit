@@ -110,9 +110,20 @@ def _expected(report, directory, compact=False, *, standard=False, without=(), p
             for role in PACKS[pack]:
                 servers["nxak2_" + role] = dict(command=sys.executable,
                     args=[str(here / "serve.py"), role, "--root", str(root)])
+    runtime = row.get("box_runtime", {})
+    limited = ("nxak2_background" in servers and runtime.get("supported_shapes")
+               and "*" not in runtime["supported_shapes"])
+    if limited:
+        binding["background_shapes"] = runtime["supported_shapes"]
+        binding["background_channels"] = runtime["csharp_shapes"]
+        # The four inspection/preview operations still run Python Journals.
+        for tool in COMPACT["nxak2_background"][:3]:
+            servers["nxak2_background"]["args"].extend(["--only", tool])
     if compact:
         binding["compact"] = True
         for name, server in servers.items():
+            if limited and name == "nxak2_background":
+                continue
             for tool in COMPACT[name]:
                 server["args"].extend(["--only", tool])
     if "official-mcp" in requirements:
@@ -150,7 +161,7 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
               standard=False, without=(), packs=()):
     if (check is None) == (out is None) or (repair is not None and out is None):
         raise ValueError("use --check alone or --out with optional --repair")
-    request = dict(version=version, root=root)
+    request = dict(version=version, root=root, for_profile=True)
     report = route.plan(required, **request)
     report.update(protocol="nxak.profile-candidate/1", client_changed=False, candidate_written=False,
                   nx_actions_executed=False, official_mcp_enabled=False)
@@ -186,8 +197,12 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
     report["verification"] = verification
     if not verification["ok"]:
         return dict(report, status="handshake_failed", next_action="check_external_python_and_mcp")
+    def selected_runtime(plan):
+        return next(row.get("box_runtime") for row in plan["candidates"] if row["root"] == plan["selected_root"])
+
     fresh = route.plan(required, **request)
     if (fresh["selected_root"] != report["selected_root"]
+            or selected_runtime(fresh) != selected_runtime(report)
             or files != _files(*_expected(fresh, directory, **options))):
         return dict(report, status="selection_changed", next_action="rescan_before_staging")
     if out is not None:
@@ -195,6 +210,7 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
         if standard:
             # This point-in-time report is informational. Never import its contents.
             snapshot = dict(verification, build=binding["build"], client_import_verified=False,
+                            box_runtime=selected_runtime(report),
                             profile_sha256=hashlib.sha256(files[PROFILE]).hexdigest())
             with (dc_mcp._local(directory) / "nxak-capabilities.json").open("x", encoding="utf8") as f:
                 json.dump(snapshot, f, indent=2, sort_keys=True)

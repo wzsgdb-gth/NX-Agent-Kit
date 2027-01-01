@@ -86,6 +86,18 @@ class Channels(TestCase):
         self.assertEqual(result["channel"], "csharp")
         self.assertEqual(result["volume_mm3"], volume)
 
+    def test_shape_specific_agent_discovery_and_menu(self):
+        (self.exe.parent / "ugraf.exe").touch()
+        discovery = create("adapt", self.root, None)._tool_manager.get_tool("dev_discover_nx").fn
+        chosen = discovery(shape="flange")["installations"][0]["requested_runtime"]
+        self.assertEqual((chosen["shape"], chosen["channel"]), ("flange", "csharp"))
+        self.assertFalse(chosen["nx_started"])
+        self.assertIsNone(discovery(shape="native_edit")["installations"][0]["requested_runtime"]["channel"])
+        with self.assertRaises(ValueError):
+            discovery(shape="../file")
+        tool = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit")
+        self.assertEqual(tool.parameters["properties"]["shape"]["enum"], chosen["supported_shapes"])
+
     def test_bad_volume_no_python_retry(self):
         self.assertEqual(self.run_job(volume_mm3=1234), 1)
         self.assertEqual(bg.status(self.key)["stage"], "receipt")
@@ -96,13 +108,27 @@ class Channels(TestCase):
             py.assert_not_called()
         self.assertEqual(bg.status(self.key)["state"], "failed")
 
+    def test_unconfirmed_start_never_invites_replay(self):
+        with patch.object(bg.time, "time", return_value=100):
+            bg.write(self.path, "queued")
+        with patch.object(bg.time, "time", return_value=116):
+            result = bg.status(self.key)
+            self.assertEqual(result["state"], "queued")
+            self.assertFalse(result["retry_allowed"])
+            self.assertEqual(result["diagnostic"], "worker_start_unconfirmed")
+            (self.path / "started").touch()
+            self.assertEqual(bg.status(self.key)["diagnostic"], "worker_initializing")
+        with patch.object(bg.time, "time", return_value=800):
+            self.assertEqual(bg.status(self.key)["state"], "unknown")
+            self.assertFalse(bg.status(self.key)["retry_allowed"])
+
     def test_reject_before_launch(self):
         submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
         with patch("subprocess.Popen") as spawn:
             with self.assertRaisesRegex(ValueError, "unsupported_embedded_python"):
-                submit(shape="flange", params=dict(od=80, id=30, h=10, pcd=60, hole_d=8, count=4))
+                submit(shape="native_sketch", params=dict(length=20, width=12, height=5))
             with self.assertRaises(ValueError):
-                submit(shape="tube", params=dict(od=10, id=5, h=10), engine="csharp")
+                submit(shape="native_sketch", params=dict(length=20, width=12, height=5), engine="csharp")
             self.exe.with_name("python37.dll").touch()
             for engine in ("auto", "csharp"):
                 with self.assertRaises(ValueError):
