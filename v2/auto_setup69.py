@@ -272,6 +272,8 @@ def _menu(compact=False, custom=False):
             if runtime["routing_state"] != "static_candidate":
                 print("Review before modeling:", runtime["next_action"])
             print("Python candidates:", ", ".join(runtime["python_shapes"]) or "none")
+            if runtime.get("unavailable_journals"):
+                print("Restore Journals from the verified package:", ", ".join(runtime["unavailable_journals"]))
             print("C# candidates:", ", ".join(runtime["csharp_shapes"]) or "none")
             if "*" not in runtime["supported_shapes"]:
                 print("Limited background shapes:", ", ".join(runtime["supported_shapes"]) or "none")

@@ -180,6 +180,50 @@ public class Box774
         }
     }
 
+    static Tag ArcProfile(Part part, UFModl model, double[] v, double z,
+                          double[] min, double[] max)
+    {
+        // Rotate the local basis to the start ray. An arc crossing 0 degrees
+        // then stays a single analytic curve even in older NX versions.
+        double x = v[3], y = v[4], radius = v[5], start = (v[6]%360+360)%360;
+        double sweep = v[7]-v[6], a = start*Math.PI/180, angle = sweep*Math.PI/180;
+        bool sector = Count(v[8], 0, 1) == 1;
+        Require(radius >= 0.01 && Math.Max(Math.Abs(x), Math.Abs(y))+radius <= 100000);
+        Require(sweep > 0 && sweep < 360 && 2*radius*Math.Sin(angle/2) >= 0.01);
+        Require(sector || radius*(1-Math.Cos(angle/2)) >= 0.01);
+        Point3d center = new Point3d(x, y, z);
+        Point3d first = new Point3d(x+radius*Math.Cos(a), y+radius*Math.Sin(a), z);
+        Point3d last = new Point3d(x+radius*Math.Cos(a+angle), y+radius*Math.Sin(a+angle), z);
+        // Include only extrema on the selected sweep, plus the straight closure.
+        Include(min, max, first.X, first.Y, z);
+        Include(min, max, last.X, last.Y, z+v[0]);
+        if (sector) Include(min, max, x, y, z);
+        for (int q = 0; q <= 8; ++q)
+        {
+            if (90*q < start || 90*q > start+sweep) continue;
+            double t = q*Math.PI/2;
+            Include(min, max, x+radius*Math.Cos(t), y+radius*Math.Sin(t), z);
+        }
+        Arc arc = part.Curves.CreateArc(center, new Vector3d(Math.Cos(a), Math.Sin(a), 0),
+                                       new Vector3d(-Math.Sin(a), Math.Cos(a), 0), radius, 0, angle);
+        Line end = part.Curves.CreateLine(last, sector ? center : first);
+        Tag[] curves = new Tag[sector ? 3 : 2], features;
+        curves[0] = arc.Tag;
+        curves[1] = end.Tag;
+        arc.Blank();
+        end.Blank();
+        if (sector)
+        {
+            Line begin = part.Curves.CreateLine(center, first);
+            curves[2] = begin.Tag;
+            begin.Blank();
+        }
+        model.CreateExtruded(curves, "0", new string[] { "0", Num(v[0]) }, new double[] { 0, 0, z },
+                             new double[] { 0, 0, 1 }, FeatureSigns.Nullsign, out features);
+        Require(features.Length == 1);
+        return features[0];
+    }
+
     static Tag Profile(Part part, UFModl model, double[] v, bool turn, double low,
                        double[] min, double[] max)
     {
@@ -461,7 +505,8 @@ public class Box774
             Require((dir.Attributes & FileAttributes.ReparsePoint) == 0);
         string shape = Read("NXAK_SHAPE");
         bool compound = shape == "compound" || shape == "parametric";
-        Require(compound || shape == "box" || shape == "sphere" || shape == "cylinder" || shape == "cone" ||
+        bool arc = shape == "arc_extrude";
+        Require(arc || compound || shape == "box" || shape == "sphere" || shape == "cylinder" || shape == "cone" ||
                 shape == "tube" || shape == "flange" || shape == "shaft" || shape == "plate" ||
                 shape == "array_plate" || shape == "extrude" || shape == "revolve");
         bool profile = shape == "extrude" || shape == "revolve";
@@ -472,7 +517,8 @@ public class Box774
         string digest = Read("NXAK_REQUEST_DIGEST");
         Require(digest.Length == 64 && digest.Trim("0123456789abcdef".ToCharArray()).Length == 0);
         string[] dims = Read("NXAK_BOX_MM").Split(',');
-        if (compound) Require(dims.Length >= 13 && dims.Length <= 6400);
+        if (arc) Require(dims.Length == 9);
+        else if (compound) Require(dims.Length >= 13 && dims.Length <= 6400);
         else if (profile) Require(dims.Length >= 10 && dims.Length <= 228);
         else if (array) Require(dims.Length == 10);
         else if (shape == "shaft") Require(dims.Length >= 2 && dims.Length <= 48 && dims.Length%2 == 0);
@@ -483,7 +529,7 @@ public class Box774
         {
             double n = Double.Parse(dims[i], NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture);
             double low = shape == "box" ? 0.001 : (shape == "cone" && i == 1 ? 0.0 : 0.01);
-            if (profile || compound) low = -100000;
+            if (arc || profile || compound) low = -100000;
             if (array && (i == 5 || i == 6 || i == 9)) low = 0;
             Require(n >= low && n <= 100000);
             values[i] = n;
@@ -491,6 +537,11 @@ public class Box774
         if (shape == "cone") Require(values[1] < values[0]);
 
         double zLow = profile ? ProfileLow(shape, values) : 0;
+        if (arc)
+        {
+            Require(values[0] >= 0.01 && values[1] >= 0 && values[0]+values[1] <= 100000);
+            zLow = Count(values[2], 0, 1) == 1 ? -values[1]-values[0] : values[1];
+        }
         double[] min = { 1e10, 1e10, 1e10 }, max = { -1e10, -1e10, -1e10 };
         double height = shape == "extrude" ? values[0] : values.Length > 2 ? values[2] : 0;
         double chamfer = array ? values[8] : 0;
@@ -551,7 +602,8 @@ public class Box774
         }
         else
         {
-            if (profile) feature = Profile(part, model, values, shape == "revolve", zLow, min, max);
+            if (arc) feature = ArcProfile(part, model, values, zLow, min, max);
+            else if (profile) feature = Profile(part, model, values, shape == "revolve", zLow, min, max);
             else if (shape == "tube" || shape == "flange")
                 model.CreateCyl1(FeatureSigns.Nullsign, origin, dims[2], dims[0], up, out feature);
             else
@@ -584,7 +636,7 @@ public class Box774
         model.AskBoundingBoxExact(bodies[0].Tag, Tag.Null, corner, new double[3,3], lengths);
         for (int i = 0; i < 3; i++)
         {
-            if (profile || compound)
+            if (arc || profile || compound)
             {
                 Require(Math.Abs(corner[i]-min[i]) < 0.001 && Math.Abs(corner[i]+lengths[i]-max[i]) < 0.001);
                 continue;
@@ -609,6 +661,13 @@ public class Box774
             }
         }
         double[] mass = Mass(model, bodies[0].Tag);
+        if (arc)
+        {
+            double angle = (values[7]-values[6])*Math.PI/180, r = values[5];
+            double area = r*r*(values[8] == 1 ? angle : angle-Math.Sin(angle))/2;
+            Require(Same(mass[1], area*values[0]));
+            CheckCylinder(model, bodies[0], 2, new double[] { values[3], values[4], zLow }, 2*r, values[0]);
+        }
         if (compound) Require(Same(mass[1], prior[1]) && Same(mass[0], prior[0]));
         // UF units 3 return centimetres. Check the large end of the cone is at Z=0.
         if (shape == "cone")

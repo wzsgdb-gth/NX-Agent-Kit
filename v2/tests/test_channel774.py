@@ -98,7 +98,7 @@ class Channels(TestCase):
         edit = discovery(shape="native_edit")["installations"][0]["requested_runtime"]
         self.assertEqual(edit["channel"], "csharp")
         self.assertTrue(edit["csharp_limits"]["native_edit"]["copy_only"])
-        self.assertNotIn("native_bearing", edit["csharp_limits"]["native_edit"]["kinds"])
+        self.assertIn("native_bearing", edit["csharp_limits"]["native_edit"]["kinds"])
         with self.assertRaises(ValueError):
             discovery(shape="../file")
         tool = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit")
@@ -268,6 +268,8 @@ class Channels(TestCase):
         submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
         bearing = dict(length=120, width=60, foot=12, span=64, web=32, boss=54, bore=32, bolt=10)
         with patch("subprocess.Popen") as spawn:
+            # A Python 3.5 installation without a complete managed binding still blocks this shape.
+            (self.exe.parent / "managed/NXOpen.dll").unlink()
             with self.assertRaisesRegex(ValueError, "unsupported_embedded_python"):
                 submit(shape="native_bearing", params=bearing)
             with self.assertRaises(ValueError):

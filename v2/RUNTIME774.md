@@ -8,7 +8,7 @@
 只做 UG 环境检查，不打开 UG、不提交模型、不改系统设置。
 调用 nxak2_adapt 的 dev_discover_nx，参数 {"shape":"flange"}。分别列出每个安装的 build 和 requested_runtime 中的 external_python、embedded_python、python_module_state、managed_state、channel、supported_shapes、reason 和 next_action。
 如果已选定安装，可以用 nxak2_api 的 dev_environment 核对该安装的 box_runtime。
-请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第五轮。不要发送本机路径和许可信息。
+请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第六轮。不要发送本机路径和许可信息。
 ```
 
 无 MCP 时，从解压根目录运行以下命令。将示例路径改成本机目标安装根目录。
@@ -48,10 +48,13 @@ C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另�
 
 ## C# 复杂零件与原生特征
 
-本轮 C# 共 19 种候选配方。除上面的 11 种外，还有以下八种。所有组合步骤按顺序操作一个结果实体。已有零件只按已验证的任务号和摘要选择，不能传入脚本或文件路径。
+第六轮 C# 覆盖后台入口的 23 种配方名称。除上面的 11 种外，还有以下 12 种。此数量只表示当前代码可处理这些配方。每台电脑仍需核对组件、许可及目标版本的实际行为。所有组合步骤按顺序操作一个结果实体。已有零件只按已验证的任务号和摘要选择，不能传入脚本或文件路径。
 
 | shape | 用法与边界 |
 |---|---|
+| vpulley | 双槽 V 带轮，参数 `{"outer_d":80,"bore":20,"grooves":2,"angle":40,"depth":4,"pitch":12,"margin":3}`。 |
+| keyed_pulley | 带键槽七槽轮，参数 `{"pitch_d":140,"bore":42,"grooves":7,"angle":34,"hub_d":90,"hub_w":150,"key_w":12,"key_h":4.3,"light_holes":6,"light_r":53,"light_d":8}`。不需减重孔时一起省略三个 light_ 字段。 |
+| arc_extrude | 弓形拉伸，参数 `{"center":[-4,8],"radius":20,"start_deg":-30,"end_deg":200,"closure":"chord","distance":6,"offset":2,"reverse":true}`。扇形使用 sector。角度差必须大于 0 且小于 360 度。 |
 | compound | [组合示例](examples/compound-parts.json) 支持以 box、cylinder、cone、sphere 建实体，或以 extrude、revolve 起步。后续可求和、求差、求交、钻孔、矩形和环形孔阵列、按直边范围倒角或倒圆。 |
 | parametric | [变量示例](examples/parametric-parts.json) 在宿主机计算变量、派生值与约束，再生成组合零件。修改变量后另建一件。 |
 | native_hub | 轮毂参数 `{"od":60,"plate":8,"hub":30,"rise":15,"bore":12}`，总高关联底板厚度与凸台高度。 |
@@ -59,7 +62,8 @@ C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另�
 | native_sketch | 原生 XY 矩形草图和关联拉伸，参数 `{"length":30,"width":22,"height":8}`。结果须有 fully_constrained=true、degrees_of_freedom=0。 |
 | native_pattern | 用表达式定位两排三列孔，参数 `{"length":120,"width":64,"height":10,"pitch":40,"margin":12,"d":8}`。核对 holes_verified=6。 |
 | native_nodes | 使用上一行的六个参数。特征树保留阵列和镜像，检查 pattern_verified、mirror_verified 均为 true 及 holes_verified=6。 |
-| native_edit | 只修改隔离副本，限同一任务目录内的上述五类原生特征件。保留原件和历史任务。 |
+| native_bearing | 原生参数化轴承座，参数 `{"length":120,"width":60,"foot":12,"span":64,"web":32,"boss":54,"bore":32,"bolt":10}`。总高由 foot 和 span 驱动，轴向长度由 web 加 10 mm 得到。 |
+| native_edit | 只修改隔离副本，限同一任务目录内的上述六类原生特征件。保留原件和历史任务。 |
 
 compound 和 parametric 需要独立计算的 expected_mm3，限 2 至 32 个步骤、最多 32 个孔。展开后的 C# 数字参数串最多 24000 字符。多实体分离、无效切削、孔的贯穿状态不符或边选择不唯一时停止。原生轮毂与阶梯轴的 C# 通道在保存重开后临时改变一项长度，检查实体重建，撤销并复核。仅当结果含 edit_verified=true 和 expressions 时，才能报告该项改参验证成功。不得据此推断支持任意已有零件编辑。
 
@@ -80,7 +84,11 @@ compound 和 parametric 需要独立计算的 expected_mm3，限 2 至 32 个步
 }
 ```
 
-base 必须与源件实际输入一致。若源件也是编辑副本，合并上次的 base 和 changes 取得当前尺寸。只能修改输入的数值尺寸，不能改派生公式。离线预检不核对源文件。正式提交时重新检查任务、摘要和模型。结果为新任务，示例预期 4320 mm³。使用 C# 时核对 edit_verified=true，source_sha256 与源摘要相同，edited_sha256 与新 artifact_sha256 一致且不同于源摘要。若校验失败，保留记录并停止。其他应用创建的任意 PRT、装配件和 C# 轴承座编辑不在本轮范围内。
+base 必须与源件实际输入一致。若源件也是编辑副本，合并上次的 base 和 changes 取得当前尺寸。只能修改输入的数值尺寸，不能改派生公式。离线预检不核对源文件。正式提交时重新检查任务、摘要和模型。结果为新任务，示例预期 4320 mm³。使用 C# 时核对 edit_verified=true，source_sha256 与源摘要相同，edited_sha256 与新 artifact_sha256 一致且不同于源摘要。若校验失败，保留记录并停止。本轮不能按路径修改任意外部 PRT 或装配件。
+
+## 安装后出现配方缺失
+
+查看 requested_runtime 中的 unavailable_journals。若返回文件名，表示检测到缺失、空文件或异常链接。检查的是本项目的 C# 脚本，不会修改 UG 安装目录。请从已核对摘要的同版本完整压缩包重新解压到新目录，再重建配置。若只有部分脚本可用，csharp_shapes 和 csharp_limits.native_edit.kinds 会排除受影响的配方。缺少运行器或托管组件时先读 reason 和 next_action，列表为空不能单独证明安装正常。
 
 ## Agent 自动检查顺序
 

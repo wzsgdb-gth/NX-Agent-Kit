@@ -19,9 +19,50 @@ _BASIC = ("box", "sphere", "cylinder", "cone")
 _COMPOSITE = _BASIC + ("tube", "flange", "shaft", "plate")
 _PROFILES = _COMPOSITE + ("extrude", "array_plate", "revolve")
 _PY36 = _PROFILES + ("arc_extrude",)
-MANAGED_NATIVE = ("native_hub", "native_shaft", "native_sketch", "native_pattern", "native_nodes")
-CSHARP_SHAPES = _PROFILES + ("compound", "parametric") + MANAGED_NATIVE + ("native_edit",)
+MANAGED_NATIVE = ("native_hub", "native_shaft", "native_sketch", "native_pattern", "native_nodes", "native_bearing")
+CSHARP_SHAPES = (_PROFILES + ("arc_extrude", "vpulley", "keyed_pulley", "compound", "parametric")
+                 + MANAGED_NATIVE + ("native_edit",))
 _ERRORS = (OSError, RuntimeError, ValueError)
+
+
+_JOURNALS = {
+    "Box774.cs": _PROFILES + ("arc_extrude", "compound", "parametric"),
+    "Pulley774.cs": ("vpulley", "keyed_pulley"),
+    "Native774.cs": ("native_hub", "native_shaft"),
+    "Bearing774.cs": ("native_bearing",),
+    "Sketch774.cs": ("native_sketch",),
+    "Pattern774.cs": ("native_pattern", "native_nodes"),
+}
+_BY_SHAPE = {kind: name for name, kinds in _JOURNALS.items() for kind in kinds}
+
+
+def journal_for(kind):
+    """Resolve only a fixed, local, nonempty Journal. Edited copies use their original kind."""
+    if kind not in _BY_SHAPE:
+        raise ValueError("unsupported C# journal")
+    path = Path(__file__).resolve().with_name(_BY_SHAPE[kind])
+    try:
+        info = path.lstat()
+        if (not path.is_symlink() and not getattr(info, "st_file_attributes", 0) & 0x400
+                and path.is_file() and info.st_size and info.st_nlink == 1):
+            return path
+    except OSError:
+        pass
+    raise ValueError("missing or redirected C# journal")
+
+
+def _installed():
+    unavailable = []
+    for name, kinds in _JOURNALS.items():
+        try:
+            journal_for(kinds[0])
+        except ValueError:
+            unavailable.append(name)
+    active = [k for k in CSHARP_SHAPES if k in _BY_SHAPE and _BY_SHAPE[k] not in unavailable]
+    editable = [k for k in MANAGED_NATIVE if k in active]
+    if editable and "native_edit" in CSHARP_SHAPES:
+        active.append("native_edit")
+    return active, editable, unavailable
 
 
 def _machine(path):
@@ -56,18 +97,20 @@ def _managed(root, directory, runner_build):
                     not build or build.split(".")[0] != runner_build.split(".")[0]
                     for build in versions)):
                 return dict(managed_state="build_mismatch")
+            active, editable, unavailable = _installed()
             limits = {}
-            if "native_edit" in CSHARP_SHAPES:
-                limits["native_edit"] = dict(kinds=list(MANAGED_NATIVE), copy_only=True)
+            if "native_edit" in active:
+                limits["native_edit"] = dict(kinds=editable, copy_only=True)
             for shape in ("compound", "parametric"):
-                if shape in CSHARP_SHAPES:
+                if shape in active:
                     limits[shape] = dict(solids=["box", "cylinder", "cone", "sphere"],
                                          modes=["unite", "subtract", "intersect"],
                                          first_profiles=["extrude", "revolve"],
                                          cuts=["hole", "grid", "circle"],
                                          finishes=["chamfer", "fillet"])
             return dict(managed_state="present", managed_layout=folder.relative_to(root).as_posix(),
-                        csharp_candidate=True, csharp_shapes=list(CSHARP_SHAPES), csharp_limits=limits)
+                        csharp_candidate=bool(active), csharp_shapes=active, csharp_limits=limits,
+                        unavailable_journals=unavailable)
         except FileNotFoundError:
             continue
         except _ERRORS:
@@ -135,7 +178,7 @@ def detect(root):
                   embedded_python=None, python_state="unknown", python_evidence=[],
                   python_module=None, python_module_state="missing", python_module_build=None,
                   runner_available=False, runner_layout=None, runner_build=None,
-                  managed_layout=None, managed_state="missing", csharp_candidate=False, csharp_shapes=[],
+                  managed_layout=None, managed_state="missing", csharp_candidate=False, csharp_shapes=[], unavailable_journals=[],
                   csharp_limits={}, python_builds=[], machine_evidence={}, architecture_state="unverified",
                   execution_verified=False, execution_authorized=False, license_checked=False,
                   nx_started=False, retry_allowed=False)
@@ -191,6 +234,8 @@ def select(root, shape="box"):
     module = report["python_module_state"]
     if module in ("ambiguous", "build_mismatch"):
         return decision(None, "nxopen_" + module, "check_matching_python_nxopen")
+    unavailable = _BY_SHAPE.get(shape) in report["unavailable_journals"] or (
+        shape == "native_edit" and report["unavailable_journals"] and shape not in report["csharp_shapes"])
     if report["runner_build"] and (module == "missing" or report["python_state"] == "unknown"):
         # A versioned installation with no Python binding can still run a
         # reviewed managed Journal. No re-submission after launching either one.
@@ -198,6 +243,8 @@ def select(root, shape="box"):
         if shape in shapes:
             return decision("csharp", "managed_without_python", "verify_managed_journal_and_license",
                             shapes=shapes)
+        if unavailable:
+            return decision(None, "journal_unavailable", "restore_verified_package", shapes=shapes)
         reason = "missing_python_dll" if report["python_state"] == "unknown" else "missing_python_nxopen"
         return decision(None, reason, "check_python_installation_or_select_managed_shape", shapes=shapes)
     if report["python_state"] == "unknown":
@@ -215,6 +262,8 @@ def select(root, shape="box"):
     if shape in python_shapes:
         return decision("python", "legacy_python_candidate", "verify_legacy_nxopen_and_license",
                         legacy=True, shapes=shapes)
+    if unavailable:
+        return decision(None, "journal_unavailable", "restore_verified_package", shapes=shapes)
     return decision(None, "unsupported_embedded_python", "review_shape_or_select_compatible_installation",
                     shapes=shapes)
 

@@ -25,6 +25,42 @@ class RuntimeRouting(TestCase):
             (folder / name).touch()
         return folder
 
+    def test_complete_managed_catalog(self):
+        from typing import get_args
+        from background import Shape
+        import edit703
+        self.assertCountEqual(runtime.CSHARP_SHAPES, get_args(Shape))
+        self.assertCountEqual(runtime.MANAGED_NATIVE, edit703.KINDS)
+        self.assertCountEqual(runtime._BY_SHAPE, set(get_args(Shape)) - {"native_edit"})
+        self.assertEqual(sum(map(len, runtime._JOURNALS.values())), len(runtime._BY_SHAPE))
+        self.assertEqual(runtime._installed(), (list(runtime.CSHARP_SHAPES), list(runtime.MANAGED_NATIVE), []))
+        with self.assertRaises(ValueError):
+            runtime.journal_for("../Box774.cs")
+
+    def test_damaged_journal_is_localized(self):
+        self.managed(self.bin)
+        (self.bin / "python36.dll").touch()
+        package = self.root / "package"
+        package.mkdir()
+        for name in runtime._JOURNALS:
+            if name != "Pulley774.cs":
+                (package / name).write_bytes(b"" if name == "Bearing774.cs" else b"fixture")
+        with patch.object(runtime, "__file__", str(package / "runtime774.py")):
+            report = runtime.select(self.root, "keyed_pulley")
+            self.assertEqual(report["reason"], "journal_unavailable")
+            self.assertEqual(report["next_action"], "restore_verified_package")
+            self.assertIsNone(report["channel"])
+            self.assertCountEqual(report["unavailable_journals"], ["Pulley774.cs", "Bearing774.cs"])
+            for key in ("vpulley", "keyed_pulley", "native_bearing"):
+                self.assertNotIn(key, report["supported_shapes"])
+            self.assertNotIn("native_bearing", report["csharp_limits"]["native_edit"]["kinds"])
+            self.assertEqual(runtime.select(self.root, "native_nodes")["channel"], "csharp")
+            (package / "Box774.cs").unlink()
+            self.assertEqual(runtime.select(self.root, "arc_extrude")["channel"], "python")
+            for name in ("Native774.cs", "Pattern774.cs", "Sketch774.cs"):
+                (package / name).unlink()
+            self.assertEqual(runtime.select(self.root, "native_edit")["reason"], "journal_unavailable")
+
     def test_modern_runners_prefer_python(self):
         self.managed(self.bin)
         for filename, version in (("python37.dll", "3.7"), ("PYTHON310.DLL", "3.10"),
@@ -262,7 +298,8 @@ class RuntimeRouting(TestCase):
                 self.assertEqual(result["channel"], "csharp")
                 self.assertEqual(result["reason"], "managed_without_python")
                 self.assertEqual(result["supported_shapes"], list(runtime.CSHARP_SHAPES))
-                result = runtime.select(self.root, "native_bearing")
+                self.assertEqual(runtime.select(self.root, "native_bearing")["channel"], "csharp")
+                result = runtime.select(self.root, "unknown_recipe")
                 self.assertIsNone(result["channel"])
                 self.assertEqual(result["reason"], case)
         (self.bin / "NXOpen.pyd").touch()

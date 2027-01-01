@@ -8,6 +8,7 @@ import subprocess
 
 import background_shapes as shapes
 import nx_process
+import runtime774
 from runtime774 import CSHARP_SHAPES as SHAPES, MANAGED_NATIVE as NATIVE
 import edit703
 
@@ -98,6 +99,8 @@ def _dimensions(data, shape):
         "tube": ("od", "id", "h"),
         "flange": ("od", "id", "h", "pcd", "hole_d", "count"),
         "plate": ("l", "w", "h"),
+        "vpulley": ("outer_d", "bore", "grooves", "angle", "depth", "pitch", "margin"),
+        "keyed_pulley": ("pitch_d", "bore", "grooves", "angle", "hub_d", "hub_w", "key_w", "key_h"),
     }
     if shape == "native_edit":
         kind, final = edit703.validate(shapes.recipe, p)
@@ -108,12 +111,17 @@ def _dimensions(data, shape):
         plate = ("length", "width", "height", "pitch", "margin", "d")
         fields.update(native_sketch=plate[:3], native_pattern=plate, native_nodes=plate)
         import native702
-        fields.update(native_shaft=native702.SHAFT_NAMES, native_hub=native702.NAMES)
+        import bearing703
+        fields.update(native_shaft=native702.SHAFT_NAMES, native_hub=native702.NAMES,
+                      native_bearing=bearing703.NAMES)
     if shape == "extrude":
         # The vertex count disambiguates XY pairs from trailing XYD through holes.
         values = [p["distance"], p.get("offset", 0), int(p.get("reverse", False)), len(p["vertices"])]
         values.extend(v for vertex in p["vertices"] for v in vertex)
         values.extend(v for hole in p.get("holes", []) for v in hole)
+    elif shape == "arc_extrude":
+        values = [p["distance"], p.get("offset", 0), int(p.get("reverse", False)), *p["center"],
+                  p["radius"], p["start_deg"], p["end_deg"], int(p["closure"] == "sector")]
     elif shape == "revolve":
         values = [p["angle"], int(p.get("reverse", False)), *p["axis_start"], *p["axis_end"], len(p["vertices"])]
         values.extend(v for vertex in p["vertices"] for v in vertex)
@@ -124,6 +132,8 @@ def _dimensions(data, shape):
         values = [row[k] for row in p["segments"] for k in ("d", "l")]
     elif shape in fields:
         values = [p[k] for k in fields[shape]]
+        if shape == "keyed_pulley" and "light_holes" in p:
+            values.extend(p[k] for k in ("light_holes", "light_r", "light_d"))
         if shape == "plate":
             values.extend(value for hole in p["holes"] for value in hole)
     else:
@@ -147,7 +157,8 @@ def _prepare(data):
 
 def validate(data):
     """Check a normalized request without reading a job, starting NX or reserving output."""
-    _prepare(data)
+    shape = _prepare(data)[0]
+    runtime774.journal_for(data["params"]["kind"] if shape == "native_edit" else shape)
 
 
 def run(exe, path, env, expected_digest):
@@ -168,11 +179,7 @@ def run(exe, path, env, expected_digest):
     shape, dims, filename, expected_volume = _prepare(data)
     editing = shape == "native_edit"
     kind = data["params"]["kind"] if editing else shape
-    name = {"native_sketch": "Sketch774.cs", "native_pattern": "Pattern774.cs",
-            "native_nodes": "Pattern774.cs"}.get(kind, "Native774.cs" if kind in NATIVE else "Box774.cs")
-    journal = Path(__file__).resolve().with_name(name)
-    if journal.is_symlink() or not journal.is_file() or journal.stat().st_nlink != 1:
-        raise ValueError("missing or redirected C# journal")
+    journal = runtime774.journal_for(kind)
     proof, artifact, receipt = (path / name for name in ("csharp.json", filename, "saved.json"))
     if any(os.path.lexists(item) for item in (proof, artifact, receipt)):
         raise ValueError("expected a fresh solid job")

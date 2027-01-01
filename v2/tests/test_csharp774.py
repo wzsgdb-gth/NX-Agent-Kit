@@ -117,6 +117,53 @@ class SolidChannel(TestCase):
                 for name in ("saved.json", "model.prt", "csharp.json"):
                     (self.job / name).unlink()
 
+    def test_managed_pulley_and_arc_wire_format(self):
+        plain = dict(outer_d=80, bore=20, grooves=2, angle=40, depth=4, pitch=12, margin=3)
+        keyed = dict(pitch_d=140, bore=42, grooves=7, angle=34, hub_d=90, hub_w=150, key_w=12, key_h=4.3)
+        arc = dict(center=[-4, 8], radius=20, start_deg=-30, end_deg=200, closure="chord", distance=6)
+        for shape, params, fields, name in (
+            ("vpulley", plain, "80,20,2,40,4,12,3", "Pulley774.cs"),
+            ("keyed_pulley", keyed, "140,42,7,34,90,150,12,4.3", "Pulley774.cs"),
+            ("keyed_pulley", dict(keyed, light_holes=6, light_r=53, light_d=8),
+             "140,42,7,34,90,150,12,4.3,6,53,8", "Pulley774.cs"),
+            ("arc_extrude", arc, "6,0,0,-4,8,20,-30,200,0", "Box774.cs"),
+            ("arc_extrude", dict(arc, closure="sector", offset=2, reverse=True),
+             "6,2,1,-4,8,20,-30,200,1", "Box774.cs"),
+        ):
+            self.submit_shape(shape, params)
+            self.report["volume_mm3"] = cs.shapes.recipe(self.data)[2]
+            self.execute()
+            self.assertEqual(Path(self.launch.call_args.args[0][1]).name, name)
+            self.assertEqual(self.launch.call_args.kwargs["env"]["NXAK_BOX_MM"], fields)
+            for filename in ("saved.json", "model.prt", "csharp.json"):
+                (self.job / filename).unlink()
+        for shape, params in (("keyed_pulley", dict(keyed, light_r=53)),
+                              ("vpulley", dict(plain, grooves=True)),
+                              ("arc_extrude", dict(arc, end_deg=330))):
+            self.submit_shape(shape, params)
+            with self.assertRaises(ValueError):
+                self.execute()
+        self.assertEqual(self.launch.call_count, 5)
+
+    def test_bearing_expression_and_copy_checks(self):
+        import bearing703
+        p = dict(length=120, width=60, foot=12, span=64, web=32, boss=54, bore=32, bolt=10)
+        self.submit_shape("native_bearing", p)
+        self.assertEqual(",".join(cs._prepare(self.data)[1]), "120,60,12,64,32,54,32,10")
+        values = dict(p, web=36)
+        self.submit_shape("native_edit", dict(kind="native_bearing", base=p, changes=dict(web=36),
+                                             source_task_id="b"*32, source_sha256="1"*64))
+        self.assertEqual(",".join(cs._prepare(self.data)[1]), "120,60,12,64,36,54,32,10")
+        rows = {"nxak_" + k: dict(mm=v) for k, v in values.items()}
+        for key, formula, value in bearing703._derived(values):
+            rows["nxak_" + key] = dict(mm=value, formula=formula)
+        proof = dict(expressions=rows, source_sha256="1"*64, edited_sha256="2"*64, edit_verified=True)
+        self.assertEqual(cs.native_proof(self.data, proof, "2"*64), proof)
+        rows["nxak_reach"]["formula"] = "46"
+        with self.assertRaises(ValueError):
+            cs.native_proof(self.data, proof, "2"*64)
+        self.launch.assert_not_called()
+
     def test_profile_limits(self):
         points = [[100 * math.cos(i * math.pi / 32), 100 * math.sin(i * math.pi / 32)] for i in range(64)]
         holes = [[5 * i, 0, 2] for i in range(-16, 16)]
