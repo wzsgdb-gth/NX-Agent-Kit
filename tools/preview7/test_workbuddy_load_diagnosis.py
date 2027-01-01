@@ -18,6 +18,15 @@ FULL = [line("api", 7), line("runtime", 40), line("background", 7)]
 
 
 class LoadDiagnosis(unittest.TestCase):
+    def test_075_requires_four_connectors(self):
+        rows = [line("api", 7), line("runtime", 45), line("background", 7)]
+        self.assertEqual(diagnose(rows, START, version="0.7.75")["missing"], ["nxak2-live"])
+        self.assertTrue(diagnose(rows, START, version="0.7.67")["menu_matches"])
+        rows.append(line("live", 7))
+        self.assertTrue(diagnose(rows, START, version="0.7.75")["menu_matches"])
+        with self.assertRaises(ValueError):
+            diagnose(rows, START, version="0.7.76")
+
     def test_no_evidence_is_not_failure(self):
         r = diagnose([b"echo " + FULL[0], line("api", 7, 9), line("other", 1)], START)
         self.assertEqual(r["state"], "no_evidence")
@@ -95,6 +104,10 @@ class LoadDiagnosis(unittest.TestCase):
         rows = [(f"[2026-12-31T05:33:10.001Z] [pid=55] rpc.notifyToolCallUpdate toolCallId=a sessionId=b "
                  f"prefixedToolName=mcp__{key}__{method} result=" + '{"isError":false,"private":1}').encode()
                 for key, method in CALLS.items()]
+        current = diagnose([FULL[0], line("runtime", 45), FULL[2], line("live", 7)], START, version="0.7.75")
+        self.assertFalse(with_calls(current, rows, since)["client_call_verified"])
+        live = rows[0].replace(b"nxak2-api__dev_environment", b"nxak2-live__nxak_live_select")
+        self.assertTrue(with_calls(current, [*rows, live], since)["client_call_verified"])
         report = with_calls(diagnose(FULL, START), rows, since)
         self.assertTrue(report["client_call_verified"])
         self.assertFalse(report["cutover_allowed"])

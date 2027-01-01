@@ -1,4 +1,6 @@
-# V2 Beta 7 · 0.7.74 标准版安装与排障
+# V2 标准版安装与排障
+
+公开版为 Beta 7（0.7.74）。0.7.75 开发版尚待验收，仅在已有可信本地包时试用。以下下载和校验链接均属于 Beta 7。
 
 [下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/NX-Agent-Kit-v2.0.0-beta.7.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
 
@@ -6,21 +8,32 @@
 
 ## 复制给本机 Agent
 
+安装开发版时，随提示词附上本地 ZIP 和同批 SHA256SUMS.txt，或指定两者所在目录。不要用 Beta 7 的校验清单检查开发包。
+
 ~~~text
-请帮我安装 NX-Agent-Kit V2 Beta 7，接入当前 MCP 客户端。
-从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
-下载 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt，已有文件可复用。
-核对 SHA-256，不匹配就停止。完整解压到新的个人专用、可写的英文目录，保留旧版、配置和历史任务。
-检查 Windows x64、Python 3.12、Tcl/Tk 和依赖源，审阅说明及安装脚本。
-在根目录运行 .\01-安装V2.cmd --no-pause。成功后在同目录运行
+请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit V2 标准版。
+若我附上或指定了本地 0.7.75 开发包或其目录，只用该 ZIP 与同批可信 SHA256SUMS.txt，
+不要另下 Beta 7。找不到包、候选不唯一或缺校验文件时停下向我确认。
+仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
+下载公开版 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt。
+按 ZIP 完整文件名查找唯一校验项，用 Get-FileHash -Algorithm SHA256 核对，不匹配就停止。
+完整解压到新的固定、个人专用、可写英文目录，保留旧版、配置和历史任务。
+在含 01-安装V2.cmd 的根目录读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，
+核对包版本，审阅脚本。检查 Python 3.12、Tcl/Tk 和依赖源。确认无误后依次运行：
+.\01-安装V2.cmd --no-pause
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard
-若存在多个 UG 版本，请让我选择再用 --root 指定安装目录。仅当 status 为 staged 或 verified 且 verification.ok 为 true 时继续。
-根据 profile 字段查找 nxak-profile.json。先备份客户端配置，遇到同名冲突先问我。
-仅合并所需服务。若无法直接导入，告诉我配置路径和下一步。
-在客户端新会话核对 nxak2_background 的 nx_background_submit 有 shape 和 params。
-用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。若缺失请检查服务版本，不要改动 UG 内置 Python。
-再用 nxak2_preflight773 的 nxak_check_model 预检 box，params 为 {"length":20,"width":12,"height":5}。
-预期 1200 mm³。报告服务数、工具数、漏项和未验证项，不启动 UG，不提交建模。
+若 status 为 ambiguous，让我选 UG，再给第二条命令加 --root "所选安装目录"。
+未找到 UG 或自检失败就停止。核对 selected_root 和 build，仅当 status 为 staged 或
+verified 且 verification.ok 为 true 时，备份客户端配置，按 profile 指向的 nxak-profile.json
+合并服务，保留其他条目。同名冲突或已有其他后台入口先问我，勿同时启用两版。
+无法导入或需刷新时告诉我具体步骤。在新会话确认 nxak2_background 的
+nx_background_submit 有 shape 和 params。仅装 0.7.75 时还要核对 nxak2_drawing 的
+nxak_drawing_review 有 batch_repair 和 outline_crops，后台有 nx_background_inspect。
+用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
+用 nxak2_preflight773 的 nxak_check_model 传入
+{"shape":"box","params":{"length":20,"width":12,"height":5}}。
+预期 expected_mm3 为 1200。报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
+不要启动 UG、修改 UG 内置 Python 或许可、提交任务、启用旧兼容包或运行 V1 安装脚本。
 ~~~
 
 低版本 UG 请先看[运行环境诊断](../v2/RUNTIME774.md)。官方 MCP 不可用时，仍可检查本地后台通道。NX 12.0.2.9 尚待实机验证。
@@ -36,6 +49,18 @@
 - 标准版带[建模 Skill](../v2/skills/nxak-modeling/SKILL.md)，按客户端方式显式导入或直接让 Agent 阅读。草稿保存在服务进程中，服务重启后需重建。
 - **仅限 WorkBuddy**，本机实测实时桥前台建模较慢，建议优先独立后台建模。若已安装原生插件，请核对连接器名称和任务目录。通用配置使用 nxak2_background，插件使用 nxak2-background。旧 runtime 同名入口仅支持长方体。查不到任务时不要跨服务重提。
 - 图纸入口随标准配置生成。读图由视觉 Agent 完成，前台执行仍需[图纸 Journal 和 UG 确认](../v2/DRAWING771.md)。离线、授权拒绝或状态不明时停止。
+
+## 0.7.75 开发版的图纸流程
+
+1. 标准版已注册 nxak2_drawing，默认未指定图片。让视觉 Agent 先读 nxak_drawing_read 的约定，独立从原图提取标注、基准和三视图。不得用生成模型或预测图反填参考数据。需要像素核对时，为图纸服务另加 `--image` 和获准使用的原 PNG 绝对路径，重载后将 image_sha256 写入计划。摘要只能绑定文件。
+2. 对 angled 计划，用 nxak_drawing_review 的 outline_crops 提供 top、front、right 三个裁剪框，去掉标注与延长线。plan_outlines 只比较预测与原图外轮廓，内孔另查。带 angled 或 reference_views 的计划只走后台。核对 reviewed、digest、background.ready 和目标运行环境，取得建模授权后才可提交一次。状态不明时只查原任务号。
+3. 等到 completed 且 artifact_integrity 为 matched 后，经授权用 nx_background_inspect 重开副本，需占用 NX 许可。按图检查传 task_id、drawing_json、plan_digest。单独测量特征、面和边时传 task_id 和 survey=true。两种检查均不能证明整图、螺纹及公差合格。
+
+**已完成件纠错**　先用 drawing_loop775.py 检查原配方、独立三视图和绑定的 PNG。改通孔要求原外轮廓匹配。批量纠错限唯一对应的 2 至 31 个通孔，每个端点和直径改动均不超过 5 mm。直孔仅据俯视圆定位，需人工复核。改多边形要求完整的俯视线段和三视图端点，原外轮廓不符且候选匹配。仅限未修边、无曲面切削的数值轮廓，最多 8 个顶点，各偏移不超过 5 mm。
+
+**已失败任务恢复**　recover_job775.py 仅处理明确终止、失败步已知、无 PRT 或回执的 C# compound 减料任务，须为 failed / runner_failed。仅在能证明贯穿圆柱刀具两端已超出毛坯时才考虑向外延长。许可异常、状态不明或已恢复的任务不得重放。
+
+两项均为独立命令行工具。首次检查不加 `--approve`。逐项核对修改并取得明确批准后，才可带对应 approval_digest 生成一次新件。保留原件与任务记录，重开核查。详见[图纸命令、示例与适用范围](../v2/DRAWING771.md)。
 
 ## 自选建模扩展
 
@@ -70,6 +95,10 @@ P 菜单或 --with-pack 可选 legacy-drawing（7 项制图）、legacy-motion�
 4. 旧配置被手动修改时保留原文件，用相同参数追加 --repair 和旧配置目录，检查新输出。不得把旧客户端命令直接拿来执行。
 
 ## 回退
+
+**升级试用 0.7.75**　待当前任务结束，保存零件，备份客户端配置并记下原 Profile、UG Build 和后台任务目录。新包独立解压，重新生成标准配置。确认切换后停用旧连接器，接入新配置并重开会话，执行上方预检。不要复用旧虚拟环境或直接覆盖旧目录。
+
+**恢复 Beta 7**　等新任务结束，保存工作，停用开发版服务，恢复 Beta 7 安装、配置和原任务目录。前台操作使用配套 Journal。新会话重查所选安装、后台参数及 1200 mm³ 预检。保留开发版目录和任务号，切换配置不会撤销已保存的零件修改。
 
 等待任务结束并保留模型，停用 Beta 7 的连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 对应的引擎和配置。不要混用不同发布版的插件及引擎。
 

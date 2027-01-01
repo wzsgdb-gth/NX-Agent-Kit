@@ -11,7 +11,7 @@ sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
 ENGINE = "1a862b616427382c33da772267e50fc3e7ea548d537fa75743e8e2590034a757"
-NAME = "NX-Agent-Kit-0.7.75-dev6.zip"
+NAME = "NX-Agent-Kit-0.7.75-rc1.zip"
 EXTRA = (
     "docs/V2-STANDARD-0773.md", "docs/V2-AUDIT-0773.md",
     "01-安装V2.cmd", "02-检查V2.cmd", "03-社区投稿.cmd", "CONTRIBUTING.md", "CONTRIBUTORS.md",

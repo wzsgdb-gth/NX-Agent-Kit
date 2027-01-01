@@ -58,8 +58,9 @@ def render(package, root):
         item.update(command="./" + EXE, cwd="${PLUGIN_ROOT}")
     files["mcp.json"] = wb.encode(config)
     jobs = (package.parent / "background-home/.nxak-v2/jobs").as_posix()
+    require(files[full.SKILL].decode().count("按原连接器的任务目录定位文件，核对自定义 jobs-home。") == 1)
     files[full.SKILL] = files[full.SKILL].decode().replace(
-        "文件位于用户主目录的 .nxak-v2 下。", f"任务目录为 `{jobs}`，relative_path 相对其上一级解析。").encode()
+        "按原连接器的任务目录定位文件，核对自定义 jobs-home。", f"任务目录为 `{jobs}`，relative_path 相对其上一级解析。").encode()
     files["README.md"] = (files["README.md"].decode().replace(full.VERSION, VERSION)
                           + f"\n本机 Python 直连，后台任务目录为 `{jobs}`。安装路径变化时需重新生成。\n").encode()
     return files

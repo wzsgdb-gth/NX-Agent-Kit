@@ -15,36 +15,46 @@
 
 **Beta 7 新增运行环境诊断和 C# 后台建模。** Agent 可按零件类型检查 UG 内置 Python 和 NXOpen .NET 组件。C# 通道覆盖 23 种后台配方，包含参数化草图、镜像、阵列和已验证零件的副本修改。NX 12.0.2.9 尚未完成实机验证，详见[低版本适配说明](v2/RUNTIME774.md)。
 
+**0.7.75 开发版正在准备发布候选，尚待验收。** 上方下载仍为公开 Beta 7（0.7.74）。有本地新包时，可用下方提示词安装到独立目录。
+
+- **从图纸到后台 PRT**　视觉 Agent 从原图独立读出尺寸和三视图，审阅通过后可按授权提交支持的计划。可处理部分斜孔、斜切和球窝。C# 组合建模另支持空间拉伸、圆弧轮廓和用 4×4 控制高度定义的 Bézier 曲面。
+- **核对与纠错**　可重开副本核对声明的孔位和几何。原 PNG 三视图外轮廓需单独裁图比对。限符合条件的通孔或多边形轮廓，用户审批后可重建一次，保留原件。螺纹、公差和未标明的结构仍需人工核对。见[图纸流程与限制](v2/DRAWING771.md)。
+
 **默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、36 个工具，包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
 
 ## 一键安装提示词
 
-复制整段发给能操作本机的 Agent。选择 UG 版本、信任连接器或刷新客户端时，可能需要你配合。
+复制整段发给能操作本机的 Agent。安装开发版时一并附上本地 ZIP 和同批校验文件，或指定两者所在目录。选择 UG 版本、信任连接器或刷新客户端时，可能需要你配合。
 
 ~~~text
-请在 Windows x64 上为当前 Agent 安装 NX-Agent-Kit V2 Beta 7 标准版。
-从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
-下载 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt，核对压缩包 SHA-256。
-校验不通过就停止。完整解压到新的固定、可写、纯英文目录，保留旧版、任务和配置。
-阅读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，审阅脚本。
-检查 Python 3.12、Tcl/Tk 和依赖源，缺少时先告诉我。依次在解压根目录运行：
+请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit V2 标准版。
+若我附上或指定了本地 0.7.75 开发包或其目录，只用该 ZIP 与同批可信 SHA256SUMS.txt，
+不要另下 Beta 7。找不到包、候选不唯一或缺校验文件时停下向我确认。
+仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
+下载公开版 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt。
+按 ZIP 完整文件名查找唯一校验项，用 Get-FileHash -Algorithm SHA256 核对，不匹配就停止。
+完整解压到新的固定、个人专用、可写英文目录，保留旧版、配置和历史任务。
+在含 01-安装V2.cmd 的根目录读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，
+核对包版本，审阅脚本。检查 Python 3.12、Tcl/Tk 和依赖源。确认无误后依次运行：
 .\01-安装V2.cmd --no-pause
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard
-若检测到多个 UG 版本，让我选择，再给第二条命令加 --root "所选安装目录"。
-未找到 UG 或检查失败时停止并报告。核对 selected_root、build、status 和 verification，
-只在 staged 或 verified 时备份当前客户端配置，合并 profile 指向的服务，保留其他条目。
-遇到同名服务或多套后台入口先问我。无法导入或需刷新时告诉我具体步骤。
-在新会话确认 nxak2_background 的 nx_background_submit 具有 shape 和 params，
-用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。若缺失请检查服务版本，不要改动 UG 内置 Python。
-再调用 nxak2_preflight773 的 nxak_check_model，传入
+若 status 为 ambiguous，让我选 UG，再给第二条命令加 --root "所选安装目录"。
+未找到 UG 或自检失败就停止。核对 selected_root 和 build，仅当 status 为 staged 或
+verified 且 verification.ok 为 true 时，备份客户端配置，按 profile 指向的 nxak-profile.json
+合并服务，保留其他条目。同名冲突或已有其他后台入口先问我，勿同时启用两版。
+无法导入或需刷新时告诉我具体步骤。在新会话确认 nxak2_background 的
+nx_background_submit 有 shape 和 params。仅装 0.7.75 时还要核对 nxak2_drawing 的
+nxak_drawing_review 有 batch_repair 和 outline_crops，后台有 nx_background_inspect。
+用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
+用 nxak2_preflight773 的 nxak_check_model 传入
 {"shape":"box","params":{"length":20,"width":12,"height":5}}。
-预期 expected_mm3 为 1200。分别报告服务数、工具数、自检与客户端实测，未验证项标明。
-不要启动 UG、修改许可、提交建模任务、启用旧兼容包或运行 V1 安装脚本。
+预期 expected_mm3 为 1200。报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
+不要启动 UG、修改 UG 内置 Python 或许可、提交任务、启用旧兼容包或运行 V1 安装脚本。
 ~~~
 
 ## 第一次使用
 
-[校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
+[Beta 7 校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）、Python 依赖源和支持本机 stdio MCP 的客户端。实际建模需要已安装的 UG 和有效许可。
 
@@ -91,6 +101,8 @@
 [自愿分享 UG 适配](v2/LOCAL_ADAPTERS.md) · [提交 MCP、Skill 或知识库](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [贡献者名单](CONTRIBUTORS.md) · [开发指南](CONTRIBUTING.md)
 
 ## 回退到旧版本
+
+**从 0.7.75 回退到 Beta 7**　等任务结束并保存零件，停用开发版连接器，恢复 Beta 7 原安装、客户端配置、任务目录及对应 Journal。新开会话，按上方提示词复查后台参数和长方体预检。保留开发版目录以便查阅新任务。详见[升级与回退](docs/V2-STANDARD-0773.md#回退)。
 
 等待任务结束并保存工作。停用 Beta 7 连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 的独立目录、对应客户端配置和原任务目录。更早版本见 [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)。
 

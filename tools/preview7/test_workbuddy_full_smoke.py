@@ -63,6 +63,13 @@ class MenuContract(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(submit["shape"]["default"], "box")
         self.assertEqual(len(submit["shape"]["enum"]), 12)
         self.assertNotIn("script", submit)
+        self.assertEqual(submit["engine"], dict(type="string", enum=["auto", "csharp", "python"], default="auto"))
+        inspect = expected["nx_background_inspect"]
+        self.assertEqual(inspect["required"], ["task_id"])
+        props = inspect["properties"]
+        self.assertEqual(props["survey"], dict(type="boolean", default=False))
+        for name in ("drawing_json", "plan_digest"):
+            self.assertEqual(props[name], dict(type="string", default=""))
         self.assertIn("expected_fingerprint", expected["nx_background_preview_chamfer"]["required"])
 
     async def test_background_only_lists(self):

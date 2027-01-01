@@ -16,7 +16,7 @@ class Plugin770(unittest.TestCase):
     def test_fixed_identity_and_four_menus(self):
         files = plugin.render(self.package, self.root)
         manifest = json.loads(files[plugin.MANIFEST])
-        self.assertEqual(manifest["version"], "0.7.74")
+        self.assertEqual(manifest["version"], "0.7.75")
         self.assertEqual(manifest["name"], plugin.NAME)
         connectors = manifest["extensions"]["ai.workbuddy"]["connectors"]
         servers = json.loads(files["mcp.json"])["mcpServers"]
@@ -30,6 +30,8 @@ class Plugin770(unittest.TestCase):
         self.assertIn("--store", servers["nxak2-live"]["args"])
         self.assertNotIn("--root", servers["nxak2-live"]["args"])
         self.assertIn("array_plate", files[plugin.direct.full.SKILL].decode())
+        self.assertIn((self.package.parent / "background-home/.nxak-v2/jobs").as_posix(),
+                      files[plugin.direct.full.SKILL].decode())
         self.assertNotIn("拒绝减重孔", files[plugin.direct.full.SKILL].decode())
         plugin.direct.build(self.base / "plugin", files)
 

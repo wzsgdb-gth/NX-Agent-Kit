@@ -15,39 +15,50 @@ The feature tree on the left shows how the body, wheels and holes took shape. Th
 
 **Beta 7 adds runtime diagnostics and a C# backend for all 23 recipe types.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
 
+**0.7.75 is a development build pending release acceptance.** The public download above is still Beta 7 (0.7.74). Use the prompt below to install a local build separately.
+
+- **Drawing to background PRT.** A vision agent reads dimensions and three views independently from the drawing. Supported plans can run after review and authorization. Examples include angled holes, sloped cuts and spherical pockets. C# compound recipes also support oriented extrusions, arc profiles and a Bézier surface defined by a 4×4 grid of control heights.
+- **Inspection and corrections.** Reopen a copy to check declared geometry and holes. Comparing outer silhouettes requires separate crops of the three views from the original PNG. Eligible through-hole or polygon corrections allow one approved rebuild while preserving the source. Check threads, tolerances and unresolved details manually. See [drawing workflow and limits](v2/DRAWING771.md).
+
 **Standard profile recommended.** On installations with local documentation and an NX journal runner, we tested 8 services and 36 tools, including in-memory sketches, parameter checks and drawing tools. See [optional modeling packs](docs/V2-STANDARD-0773.md) and [V1 compatibility limits](docs/V2-AUDIT-0773.md).
 
 ## Install with your agent
 
-Copy this prompt into a local agent. You may need to select an installation, approve connectors or refresh your client.
+Copy this prompt into a local agent. For a development build, attach the local ZIP and corresponding checksum file or specify their folder. You may need to select an installation, approve connectors or refresh your client.
 
 ~~~text
-Install NX-Agent-Kit V2 Beta 7 Standard for my current agent on Windows x64.
-From https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
-download NX-Agent-Kit-v2.0.0-beta.7.zip and SHA256SUMS.txt. Verify SHA-256.
-Stop on mismatch. Extract the full archive to a fresh permanent writable ASCII path.
-Keep existing versions, jobs and client settings. Read 00-使用说明.txt and
-docs/V2-STANDARD-0773.md. Review the scripts. Check Python 3.12 with Tcl/Tk
-and a package source. Report missing prerequisites. Run from the extracted root:
+Install NX-Agent-Kit V2 Standard for my current agent on Windows x64.
+If I supplied a local 0.7.75 development ZIP or its folder, use only that package
+and its trusted SHA256SUMS.txt. Stop if either is missing or the choice is ambiguous.
+Only when I specified no local package, download NX-Agent-Kit-v2.0.0-beta.7.zip and
+SHA256SUMS.txt from https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
+Match exactly one checksum entry by full ZIP filename. Use Get-FileHash -Algorithm SHA256.
+Stop on mismatch. Extract to a fresh permanent writable private ASCII path.
+Keep old installs, jobs and settings. In the folder containing 01-安装V2.cmd, read
+00-使用说明.txt and docs/V2-STANDARD-0773.md. Confirm the version and review scripts.
+Check Python 3.12 with Tcl/Tk and a package source. If all checks pass, run in order:
 .\01-安装V2.cmd --no-pause
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard
-If multiple NX versions are detected, ask me to choose, then rerun the second command
-with --root "selected installation path". Stop on missing NX or failed checks.
-Check selected_root, build, status and verification. Only if staged or verified,
-back up client settings and merge the generated profile, preserving unrelated entries.
-Ask about collisions or multiple background services. Give any manual import steps.
-In a fresh session, confirm nxak2_background offers nx_background_submit with shape
-and params. Call nxak2_adapt dev_discover_nx with {"shape":"box"}. Report requested_runtime channel, reason and next_action. If absent, check the service version. Leave embedded Python unchanged.
-Then call nxak2_preflight773's nxak_check_model with
+For ambiguous status ask me to choose NX, then rerun the second command with
+--root "selected installation path". Stop on missing NX or failed checks.
+Confirm selected_root and build. Proceed only if status is staged or verified and
+verification.ok is true. Back up client settings and merge the services from
+nxak-profile.json at profile. Keep unrelated entries. Ask about conflicts or multiple
+background services. Give manual import or reload steps if needed.
+In a new session confirm nxak2_background offers nx_background_submit with shape and params.
+For 0.7.75 also check nxak2_drawing's nxak_drawing_review for batch_repair and
+outline_crops and the background service for nx_background_inspect.
+Call nxak2_adapt dev_discover_nx with {"shape":"box"}. Report requested_runtime channel, reason and next_action.
+Call nxak2_preflight773 nxak_check_model with
 {"shape":"box","params":{"length":20,"width":12,"height":5}}.
-Expect expected_mm3 = 1200. Report service and tool counts, setup checks, actual
-client calls and unverified steps separately. Do not launch NX, change licenses,
-submit modeling jobs, enable legacy adapters or run V1 installers.
+Expect expected_mm3 = 1200. Report package version, service and tool counts, setup
+checks, actual client calls and unverified steps separately. Do not launch NX,
+change embedded Python or licenses, submit jobs, enable legacy adapters or run V1 installers.
 ~~~
 
 ## First run
 
-[SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [Beta 6 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
+[Beta 7 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [Beta 6 rollback](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
 
 Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. You need a Python package source and a client supporting local stdio MCP. Modeling requires an NX installation and license.
 
@@ -90,6 +101,8 @@ See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-
 [Share an NX adapter](v2/LOCAL_ADAPTERS.md) · [Submit an independent extension](https://github.com/wzsgdb-gth/NX-Agent-Kit/issues/new?template=community-extension.md) · [Community credits](CONTRIBUTORS.md) · [Contributing](CONTRIBUTING.md)
 
 ## Roll back
+
+**From 0.7.75 to Beta 7** · Finish active jobs and save your parts. Disable the development connectors. Restore the Beta 7 installation, client settings, job directory and matching Journal. Open a fresh session and repeat the background schema check and box preflight above. Keep the development folder for its job records.
 
 Finish active tasks and save your work. Disable the Beta 7 connectors, then restore the separate [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) installation, matching client settings and original job directory. [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4) remains available.
 
