@@ -1,4 +1,4 @@
-# WorkBuddy 本机插件 · V2 Beta 6 · 0.7.73
+# WorkBuddy 本机插件 · V2 Beta 7 · 0.7.74
 
 > [!WARNING]
 > **仅限 WorkBuddy：建议优先使用后台建模。** 在本机实测中，通过实时桥在 UG 前台逐步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。仅在需要现场演示或操作当前工作件时考虑前台建模。
@@ -11,7 +11,7 @@
 
 ## 本机构建
 
-从 [Beta 6 发布页](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 下载 NX-Agent-Kit-v2.0.0-beta.6.zip，核对同页 SHA256SUMS.txt 后，解压到全新的个人专用可写英文目录，如 D:\NXAK\Beta6\engine。运行 01-安装V2.cmd，按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
+从 [Beta 7 发布页](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7) 下载 NX-Agent-Kit-v2.0.0-beta.7.zip，核对同页 SHA256SUMS.txt 后，解压到全新的个人专用可写英文目录，如 D:\NXAK\Beta7\engine。运行 01-安装V2.cmd，按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
 
 在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。下面的首次构建命令会在解压目录的上一级创建 background-home 和 plugin，执行前请确认该位置可写，且这两个目录尚不存在。保留旧任务目录以便查询。
 

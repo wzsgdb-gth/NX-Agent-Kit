@@ -2,7 +2,7 @@
 
 **用 Codex、WorkBuddy 等 AI Agent 在 Siemens NX（UG）里建模。** 通过本机 MCP 选择 NX 版本、检查参数、在后台生成并校验 PRT，也可以在 UG 前台审阅图纸建模计划并分步执行。
 
-**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · Beta 6 · 0.7.73](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.6/NX-Agent-Kit-v2.0.0-beta.6.zip)** · [手动安装](#第一次使用) · [选装与排障](docs/V2-STANDARD-0773.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
+**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · Beta 7 · 0.7.74](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/NX-Agent-Kit-v2.0.0-beta.7.zip)** · [手动安装](#第一次使用) · [选装与排障](docs/V2-STANDARD-0773.md) · [实测范围](#beta-验证范围) · [English](README.en.md)
 
 > [!WARNING]
 > **仅限 WorkBuddy 用户，建议优先使用后台建模。** 本机实测通过实时桥在 UG 前台分步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。需要现场演示或操作当前工作件时再考虑前台建模。
@@ -13,16 +13,18 @@
 
 左侧特征树记录了车身拉伸、轮毂成形和开孔等操作。这个示例按工程图分步构建，座舱局部尺寸采用估算，M30 螺纹简化为光孔。加工前仍需对照原图复核尺寸和公差。
 
-**Beta 6 默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、36 个工具，包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
+**Beta 7 新增运行环境诊断和 C# 后台建模。** Agent 可按零件类型检查 UG 内置 Python 和 NXOpen .NET 组件。C# 通道覆盖 23 种后台配方，包含参数化草图、镜像、阵列和已验证零件的副本修改。NX 12.0.2.9 尚未完成实机验证，详见[低版本适配说明](v2/RUNTIME774.md)。
+
+**默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、36 个工具，包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
 
 ## 一键安装提示词
 
 复制整段发给能操作本机的 Agent。选择 UG 版本、信任连接器或刷新客户端时，可能需要你配合。
 
 ~~~text
-请在 Windows x64 上为当前 Agent 安装 NX-Agent-Kit V2 Beta 6 标准版。
-从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6
-下载 NX-Agent-Kit-v2.0.0-beta.6.zip 和 SHA256SUMS.txt，核对压缩包 SHA-256。
+请在 Windows x64 上为当前 Agent 安装 NX-Agent-Kit V2 Beta 7 标准版。
+从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
+下载 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt，核对压缩包 SHA-256。
 校验不通过就停止。完整解压到新的固定、可写、纯英文目录，保留旧版、任务和配置。
 阅读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，审阅脚本。
 检查 Python 3.12、Tcl/Tk 和依赖源，缺少时先告诉我。依次在解压根目录运行：
@@ -33,7 +35,8 @@
 只在 staged 或 verified 时备份当前客户端配置，合并 profile 指向的服务，保留其他条目。
 遇到同名服务或多套后台入口先问我。无法导入或需刷新时告诉我具体步骤。
 在新会话确认 nxak2_background 的 nx_background_submit 具有 shape 和 params，
-只调用 nxak2_preflight773 的 nxak_check_model，传入
+用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。若缺失请检查服务版本，不要改动 UG 内置 Python。
+再调用 nxak2_preflight773 的 nxak_check_model，传入
 {"shape":"box","params":{"length":20,"width":12,"height":5}}。
 预期 expected_mm3 为 1200。分别报告服务数、工具数、自检与客户端实测，未验证项标明。
 不要启动 UG、修改许可、提交建模任务、启用旧兼容包或运行 V1 安装脚本。
@@ -41,11 +44,11 @@
 
 ## 第一次使用
 
-[校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.6/SHA256SUMS.txt) · [回退到 Beta 5](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5)
+[校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）、Python 依赖源和支持本机 stdio MCP 的客户端。实际建模需要已安装的 UG 和有效许可。
 
-1. **下载与解压**　校验 ZIP 的 SHA-256，完整解压到个人专用的可写英文目录，例如 D:\NXAK\Beta6。保留旧目录、客户端配置和零件备份。
+1. **下载与解压**　校验 ZIP 的 SHA-256，完整解压到个人专用的可写英文目录，例如 D:\NXAK\Beta7。保留旧目录、客户端配置和零件备份。
 2. **生成配置**　双击 **01-安装V2.cmd**，依赖自检完成后按 **Y** 生成标准版配置。多版本共存时按编号选 UG。按 **C** 选精简版，**P** 自选扩展，**N** 仅安装依赖。
 3. **接入客户端**　核对 Selected UG 和 Profile，备份后合并 nxak-profile.json 中的服务并新建会话。初次生成的 nxak-capabilities.json 记录本地检测结果。用上方提示词末尾的预检确认客户端能调用工具。
 4. **调整与排障**　运行 **02-检查V2.cmd** 复查环境。打开 v2/Start-V2.cmd，选 8 重新生成标准配置，选 3 自选扩展，选 6 可在无 UG 时离线预览。
@@ -89,7 +92,7 @@
 
 ## 回退到旧版本
 
-等待任务结束并保存工作。停用 Beta 6 连接器，恢复 [Beta 5](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5) 的独立目录、对应客户端配置和原任务目录。更早版本见 [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)。
+等待任务结束并保存工作。停用 Beta 7 连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 的独立目录、对应客户端配置和原任务目录。更早版本见 [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)。
 
 ## 回退到 V1
 

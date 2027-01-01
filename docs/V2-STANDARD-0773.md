@@ -1,15 +1,15 @@
-# V2 Beta 6 · 0.7.73 标准版安装与排障
+# V2 Beta 7 · 0.7.74 标准版安装与排障
 
-[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.6/NX-Agent-Kit-v2.0.0-beta.6.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.6/SHA256SUMS.txt) · [回退到 Beta 5](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5)
+[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/NX-Agent-Kit-v2.0.0-beta.7.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
 
 推荐使用标准版通用 stdio MCP 配置。WorkBuddy 用户也可以选择[四连接器原生插件](V2-WORKBUDDY.md)。优先只选一种，避免同名工具混用。
 
 ## 复制给本机 Agent
 
 ~~~text
-请帮我安装 NX-Agent-Kit V2 Beta 6，接入当前 MCP 客户端。
-从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6
-下载 NX-Agent-Kit-v2.0.0-beta.6.zip 和 SHA256SUMS.txt，已有文件可复用。
+请帮我安装 NX-Agent-Kit V2 Beta 7，接入当前 MCP 客户端。
+从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
+下载 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt，已有文件可复用。
 核对 SHA-256，不匹配就停止。完整解压到新的个人专用、可写的英文目录，保留旧版、配置和历史任务。
 检查 Windows x64、Python 3.12、Tcl/Tk 和依赖源，审阅说明及安装脚本。
 在根目录运行 .\01-安装V2.cmd --no-pause。成功后在同目录运行
@@ -18,9 +18,12 @@
 根据 profile 字段查找 nxak-profile.json。先备份客户端配置，遇到同名冲突先问我。
 仅合并所需服务。若无法直接导入，告诉我配置路径和下一步。
 在客户端新会话核对 nxak2_background 的 nx_background_submit 有 shape 和 params。
-用 nxak2_preflight773 的 nxak_check_model 预检 box，params 为 {"length":20,"width":12,"height":5}。
+用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。若缺失请检查服务版本，不要改动 UG 内置 Python。
+再用 nxak2_preflight773 的 nxak_check_model 预检 box，params 为 {"length":20,"width":12,"height":5}。
 预期 1200 mm³。报告服务数、工具数、漏项和未验证项，不启动 UG，不提交建模。
 ~~~
+
+低版本 UG 请先看[运行环境诊断](../v2/RUNTIME774.md)。官方 MCP 不可用时，仍可检查本地后台通道。NX 12.0.2.9 尚待实机验证。
 
 ## 手动安装
 
@@ -68,6 +71,6 @@ P 菜单或 --with-pack 可选 legacy-drawing（7 项制图）、legacy-motion�
 
 ## 回退
 
-等待任务结束并保留模型，停用 Beta 6 的连接器，恢复 [Beta 5](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.5) 对应的引擎和配置。不要混用不同发布版的插件及引擎。
+等待任务结束并保留模型，停用 Beta 7 的连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 对应的引擎和配置。不要混用不同发布版的插件及引擎。
 
 [查看 V1/V2 审计范围和差异](V2-AUDIT-0773.md)
