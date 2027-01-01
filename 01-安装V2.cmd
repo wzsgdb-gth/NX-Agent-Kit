@@ -33,11 +33,12 @@ set "rc=0"
 echo Installation and dependency checks passed. UG licensing and modeling were not tested.
 echo You can repeat diagnostics with the 02 script. Use v2\Start-V2.cmd option 6 for offline preview.
 if defined batch goto done
-echo A compact MCP profile is optional. No client settings will be changed.
-"%SystemRoot%\System32\choice.exe" /c YN /n /m "Detect UG and verify a compact MCP profile now? [Y/N] "
-if errorlevel 2 goto done
+echo Standard includes modeling extensions. No client settings will be changed.
+"%SystemRoot%\System32\choice.exe" /c YCPN /n /m "Verify MCP profile? [Y] Standard (recommended), [C] Compact, [P] Pick packs, [N] Skip: "
+if errorlevel 4 goto done
 if not errorlevel 1 goto done
-".venv\Scripts\python.exe" -I -B auto_setup69.py --menu
+if errorlevel 3 (set "mode=--custom") else if errorlevel 2 (set "mode=--compact") else (set "mode=")
+".venv\Scripts\python.exe" -I -B auto_setup69.py --menu %mode%
 if not errorlevel 1 goto done
 echo Profile setup failed. Installation is intact. Retry with v2\Start-V2.cmd option 8.
 set "rc=2"

@@ -4,12 +4,12 @@ pushd "%~dp0" || exit /b 1
 echo NX-Agent-Kit V2 ^| External Python 3.12
 echo 1. Check environment
 echo 2. Install or repair V2 dependencies
-echo 3. Generate verified MCP profile
+echo 3. Customize MCP modeling packs
 echo 4. Run offline tests
 echo 5. Retire managed environment
 echo 6. Open the V2 desktop manager
 echo 7. Select NX and verify a separate background profile
-echo 8. Auto-detect UG and verify an isolated compact MCP profile
+echo 8. Auto-detect UG and verify an isolated standard MCP profile
 echo Q. Exit
 set "NXAK_PY=py -3.12"
 where py.exe >nul 2>&1
@@ -40,7 +40,7 @@ goto done
 %NXAK_PY% -I bootstrap.py install
 goto done
 :profile
-%NXAK_PY% -I bootstrap.py profile
+%NXAK_PY% -I -B auto_setup69.py --menu --custom
 goto done
 :test
 %NXAK_PY% -I bootstrap.py test

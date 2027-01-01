@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> **0.7.73 开发分支** · [标准版安装、扩展选择与排障](docs/V2-STANDARD-0773.md) · [V1/V2 能力复审](docs/V2-AUDIT-0773.md)。下方下载和提示词仍对应已发布的 Beta 5。
+
 **让 AI Agent 在 Siemens NX（UG）里建模。** 通过 MCP 连接本机 NX，在前台看零件逐步成形，或在后台生成并校验 PRT 文件。
 
 **[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [快速安装](#第一次使用) · [图纸建模](v2/DRAWING771.md) · [实测范围](#beta-验证范围) · [English](README.en.md)

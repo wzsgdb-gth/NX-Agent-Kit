@@ -43,7 +43,23 @@ COMPACT = {
 }
 
 
-def _expected(report, directory, compact=False):
+EXTENSIONS = ("guide", "draft773", "preflight773", "drawing")
+
+
+# Only these first-party service roles may be selected. Never pass arbitrary commands.
+PACKS = {
+    "solids": ("primitive", "rotary", "edit", "copy"),
+    "features": ("parameters", "surface"),
+    "sketch": ("sketch",),
+    "inspect": ("inspect", "geometry"),
+}
+
+
+def _expected(report, directory, compact=False, *, standard=False, without=(), packs=()):
+    if packs and (not standard or set(packs) - set(PACKS)):
+        raise ValueError("invalid modeling pack")
+    if (standard and compact) or (without and not standard) or set(without) - set(EXTENSIONS):
+        raise ValueError("invalid extension selection")
     root = Path(report["selected_root"])
     row, = [r for r in report["candidates"] if r["root"] == str(root)]
     requirements = sorted(report["required"])
@@ -56,6 +72,18 @@ def _expected(report, directory, compact=False):
         args[args.index("--db") + 1] = str(directory / "nxak-docs.sqlite")
     binding = dict(schema="nxak.profile/1", root=str(root), build=row["build"],
                    installation_id=row["installation_id"], requirements=requirements)
+    if standard:
+        enabled = [key for key in EXTENSIONS if key not in without]
+        binding.update(mode="standard", extensions=enabled, packs=sorted(set(packs)))
+        here = Path(__file__).resolve().parent
+        for role in enabled:
+            args = (["-I", "-B", str(here / "drawing_mcp771.py")] if role == "drawing"
+                    else [str(here / "serve.py"), role])
+            servers["nxak2_" + role] = dict(command=sys.executable, args=args)
+        for pack in binding["packs"]:
+            for role in PACKS[pack]:
+                servers["nxak2_" + role] = dict(command=sys.executable,
+                    args=[str(here / "serve.py"), role, "--root", str(root)])
     if compact:
         binding["compact"] = True
         for name, server in servers.items():
@@ -92,7 +120,8 @@ def _audit(directory, files):
     return differences
 
 
-def candidate(required, *, version=None, root=None, out=None, check=None, repair=None, compact=False):
+def candidate(required, *, version=None, root=None, out=None, check=None, repair=None, compact=False,
+              standard=False, without=(), packs=()):
     if (check is None) == (out is None) or (repair is not None and out is None):
         raise ValueError("use --check alone or --out with optional --repair")
     request = dict(version=version, root=root)
@@ -105,26 +134,37 @@ def candidate(required, *, version=None, root=None, out=None, check=None, repair
     source = _folder(repair) if repair is not None else directory
     if repair is not None and source in directory.parents:
         raise ValueError("use a separate output directory")
-    config, binding = _expected(report, directory, compact)
+    options = dict(compact=compact, standard=standard, without=without, packs=packs)
+    config, binding = _expected(report, directory, **options)
     files = _files(config, binding)
     report["build"] = binding["build"]
     report["servers"] = sorted(config["mcpServers"])
     if check is not None or repair is not None:
-        original = files if check is not None else _files(*_expected(report, source, compact))
+        original = files if check is not None else _files(*_expected(report, source, **options))
         report["differences"] = _audit(source, original)
         if check is not None and report["differences"]:
             return dict(report, status="drift", next_action="repair_to_new_directory")
     # Only locally generated commands reach the SDK, even if a supplied profile is corrupt.
-    verification = asyncio.run(doctor.verify(config))
+    if standard:
+        from service_probe773 import probe
+        verification = asyncio.run(probe(config))
+    else:
+        verification = asyncio.run(doctor.verify(config))
     report["verification"] = verification
     if not verification["ok"]:
         return dict(report, status="handshake_failed", next_action="check_external_python_and_mcp")
     fresh = route.plan(required, **request)
     if (fresh["selected_root"] != report["selected_root"]
-            or files != _files(*_expected(fresh, directory, compact))):
+            or files != _files(*_expected(fresh, directory, **options))):
         return dict(report, status="selection_changed", next_action="rescan_before_staging")
     if out is not None:
         _folder(directory, new=True).mkdir(mode=0o700)
+        if standard:
+            # This point-in-time report is informational. Never import its contents.
+            snapshot = dict(verification, build=binding["build"], client_import_verified=False,
+                            profile_sha256=hashlib.sha256(files[PROFILE]).hexdigest())
+            with (dc_mcp._local(directory) / "nxak-capabilities.json").open("x", encoding="utf8") as f:
+                json.dump(snapshot, f, indent=2, sort_keys=True)
         for name, data in files.items():
             with (dc_mcp._local(directory) / name).open("xb") as stream:
                 stream.write(data)

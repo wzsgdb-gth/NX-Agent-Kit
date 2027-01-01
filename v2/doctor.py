@@ -8,6 +8,9 @@ from pathlib import Path
 
 # Minimal sentinels for a generated profile. Handshakes must not invoke NX tools.
 MENUS = {
+    "draft773": {"nxak_draft_create", "nxak_draft_finish"},
+    "preflight773": {"nxak_check_model", "nxak_check_holes"},
+    "drawing": {"nxak_drawing_read", "nxak_drawing_review", "nxak_drawing_submit", "nxak_drawing_status"},
     "runtime": {"nx_status", "nx_part_info"},
     "adapt": {"dev_discover_nx", "nx_live_capabilities"},
     "guide": {"dev_api_examples", "dev_api_errors"},

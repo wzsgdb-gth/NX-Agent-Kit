@@ -135,4 +135,6 @@ class Launcher(TestCase):
         self.assertIn(r'set NXAK_PY="%LOCALAPPDATA%\Programs\Python\Python312\python.exe"', text)
         self.assertIn(":manager\n%NXAK_PY% -I bootstrap.py manager\ngoto done", text)
         self.assertIn(r'%NXAK_PY% -I -B auto_setup69.py --menu', text)
-        self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 7)
+        self.assertIn(":profile\n%NXAK_PY% -I -B auto_setup69.py --menu --custom\ngoto done", text)
+        self.assertIn(":auto\n%NXAK_PY% -I -B auto_setup69.py --menu\ngoto done", text)
+        self.assertEqual(text.count("%NXAK_PY% -I bootstrap.py "), 6)

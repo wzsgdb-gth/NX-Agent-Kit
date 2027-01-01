@@ -9,8 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workbuddy_plugin767 as previous
 from workbuddy_plugin767 import NAME, MANIFEST, EXE, direct, wb, require, _check_pinned
 
-VERSION = "0.7.72"
-ENGINE = "b0930c23f4c89ea4c5bec9de983dc89597a74ad77dd23e2b08260e909bed1377"
+VERSION = "0.7.73"
+ENGINE = "089c964713362dad3f277f035db07e46d5bdb744cd9c9e3218ad3947217338fc"
 SHAPES = ("box sphere cylinder cone shaft tube vpulley keyed_pulley flange plate "
           "array_plate extrude revolve arc_extrude compound parametric native_hub native_shaft native_sketch native_bearing native_pattern native_nodes native_edit").split()
 LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",

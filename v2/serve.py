@@ -15,6 +15,9 @@ from engineering import installation_id
 from task_journal import bound_installation
 
 
+# These optional menus have their own contract, outside the V1 migration matrix.
+EXTENSION_ROLES = ("draft773", "preflight773")
+
 ROLES = (
     "api",
     "compat",
@@ -101,6 +104,12 @@ def restrict(server, only):
 
 
 def create(role, root, db):
+    if role in EXTENSION_ROLES:
+        from model_extensions773 import register
+
+        server = StrictMenu("nxak_v2_" + role)
+        register(server, role)
+        return server
     if role not in ROLES:
         raise ValueError("unknown server")
     menu = (
@@ -333,7 +342,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(allow_abbrev=False)
     parser.add_argument(
         "role",
-        choices=ROLES,
+        choices=ROLES + EXTENSION_ROLES,
     )
     parser.add_argument("--root", type=Path)
     parser.add_argument(

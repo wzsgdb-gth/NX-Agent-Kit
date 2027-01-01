@@ -122,7 +122,13 @@ def _destination(row, compact):
 
 
 def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pid=None,
-          store=None, out=None, check=None, repair=None, compact=False):
+          store=None, out=None, check=None, repair=None, compact=False, standard=False, without=(), packs=()):
+    packs = sorted(set(packs))
+    if packs and (not standard or set(packs) - set(profiles.PACKS)):
+        raise ValueError("invalid modeling pack")
+    without = sorted(set(without))
+    if compact and standard or without and (not standard or set(without) - set(profiles.EXTENSIONS)):
+        raise ValueError("invalid profile mode")
     if (sum(x is not None for x in [root, version]) > 1
             or sum([diagnose, prepare_readonly, check is not None, repair is not None]) > 1
             or (out is not None and (diagnose or prepare_readonly or check is not None))
@@ -140,6 +146,8 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
         sdk = None
     reply = dict(FLAGS, installations=rows, compact=compact, mcp_version=sdk,
                  python_version=".".join(map(str, sys.version_info[:3])))
+    if standard:
+        reply.update(mode="standard", without=without, packs=packs)
     if len(matched) != 1:
         return dict(reply, status="ambiguous" if matched else "unavailable",
                     next_action="specify_exact_root" if rows else "supply_local_root")
@@ -164,7 +172,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
     if not required:
         return dict(reply, status="unavailable", next_action="inspect_missing_inputs")
     if check is None and out is None:
-        out = _destination(row, compact)
+        out = _destination(row, ["standard-773", without, packs] if standard else compact)
         if repair is not None:
             out = out.with_name(out.name + "-" + uuid.uuid4().hex[:12])
         elif os.path.lexists(out):
@@ -172,7 +180,8 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
     # Pin the selected build before delegating the recheck and MCP handshake.
     if route._candidate(Path(row["root"]), required).get("build") != row["build"]:
         return dict(reply, status="stale", next_action="rescan_changed_build")
-    stage = profiles.candidate(required, root=Path(row["root"]), out=out, check=check, repair=repair, compact=compact)
+    stage = profiles.candidate(required, root=Path(row["root"]), out=out, check=check, repair=repair, compact=compact,
+                               standard=standard, without=without, packs=packs)
     if stage.get("build", row["build"]) != row["build"]:
         return dict(reply, status="stale", candidate_written=stage["candidate_written"],
                     next_action="rescan_changed_build")
@@ -183,6 +192,14 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
                                 "--root", row["root"], "--repair", str(check)]
         if compact:
             reply["repair_argv"].append("--compact")
+        if not standard and not compact:
+            reply["repair_argv"].append("--base")
+        if standard:
+            reply["repair_argv"].append("--standard")
+            for pack in packs:
+                reply["repair_argv"].extend(["--with-pack", pack])
+            for role in without:
+                reply["repair_argv"].extend(["--without", role])
     if reply["status"] in ("verified", "staged"):
         reply["verified_tools"] = sum(r["tools"] for r in stage["verification"]["services"].values())
         if compact:
@@ -190,7 +207,7 @@ def setup(*, root=None, version=None, diagnose=False, prepare_readonly=False, pi
     return reply
 
 
-def _menu():
+def _menu(compact=False, custom=False):
     """The Windows menu is interactive. The Agent CLI always returns JSON."""
     import bootstrap
     try:
@@ -215,16 +232,43 @@ def _menu():
         else:
             print("No usable UG installation detected. Use option 6 for offline preview.")
             return 2
+        packs = []
+        without = []
+        if custom:
+            print("Optional packs: solids features sketch inspect")
+            print("Use spaces between names. Enter keeps the standard selection.")
+            packs = input("Add packs: ").split()
+            print("Optional standard services: draft773 preflight773 guide drawing")
+            without = input("Omit services: ").split()
+            if set(packs) - set(profiles.PACKS) or set(without) - set(profiles.EXTENSIONS):
+                print("Unknown pack or service. No profile created.")
+                return 2
+        flags = [arg for key in packs for arg in ("--with-pack", key)]
+        flags.extend(arg for key in without for arg in ("--without", key))
         if python != Path(sys.executable):
-            bootstrap.run([python, "-I", "-B", HERE / "auto_setup69.py", "--compact", "--root", root])
+            bootstrap.run([python, "-I", "-B", HERE / "auto_setup69.py",
+                           "--compact" if compact else "--standard", "--root", root, *flags])
             return 0
-        result = setup(root=Path(root), compact=True)
+        result = setup(root=Path(root), compact=compact, standard=not compact,
+                       packs=packs, without=without)
+        verification = result.get("verification", {})
+        for name, info in verification.get("services", {}).items():
+            print("MCP:", name, info.get("status"), info.get("tools", 0), info.get("check", ""))
+        if verification.get("duplicates"):
+            print("Duplicate tools:", verification["duplicates"])
         if result["status"] not in ("staged", "verified"):
             print("Profile not ready:", result["status"], result["next_action"])
             return 2
         print("Selected UG:", result["build"], result["selected_root"])
-        print("Verified MCP tools:", result["verified_tools"])
+        print("Listed MCP tools:", result["verified_tools"])
+        if not compact:
+            print("Optional modeling skill:", HERE / "skills" / "nxak-modeling" / "SKILL.md")
+            if result["candidate_written"]:
+                print("Initial capability report:", Path(result["profile"]).with_name("nxak-capabilities.json"))
         print("Profile:", result["profile"])
+        print("Client import, Journal connection and modeling are NOT verified.")
+        if "nxak2_background" not in result["servers"]:
+            print("No background runner detected. Check NXBIN/run_journal.exe.")
         print("Review and import only the desired entries. Your client settings are unchanged.")
         return 0
     except FAILURES:
@@ -242,20 +286,46 @@ def main(argv=None):
     mode.add_argument("--prepare-readonly", action="store_true", help="prepare a Journal without loading")
     mode.add_argument("--check", type=Path, help="candidate directory")
     mode.add_argument("--repair", type=Path, help="inspect old candidate and stage in a new directory")
-    cli.add_argument("--compact", action="store_true", help="restrict generated MCP menus to common checks and background tasks")
+    modes = cli.add_mutually_exclusive_group()
+    modes.add_argument("--standard", action="store_true", help="verify the standard modeling extension pack")
+    cli.add_argument("--with-pack", dest="packs", choices=profiles.PACKS, action="append", default=[],
+                     help="add selected first-party modeling services, repeat as needed")
+    cli.add_argument("--without", choices=profiles.EXTENSIONS, action="append", default=[],
+                     help="omit an optional standard service, repeat as needed")
+    modes.add_argument("--compact", action="store_true", help="restrict generated MCP menus to common checks and background tasks")
     cli.add_argument("--pid", type=int)
     cli.add_argument("--store", type=Path, help="explicit ASCII bridge cache; no fallback")
     cli.add_argument("--out", type=Path, help="new profile directory")
+    modes.add_argument("--base", action="store_true", help="legacy unfiltered base services only")
+    cli.add_argument("--client-json", type=Path, help="compare an existing MCP JSON without executing it")
     args = cli.parse_args(argv)
+    client = args.client_json
+    del args.client_json
+    if not args.compact and not args.base:
+        args.standard = True
+    del args.base
     try:
         result = setup(**vars(args))
+        if client and result["status"] in ("staged", "verified"):
+            checked = Path(result["profile"])
+            expected = json.loads(profiles.recovery.read(checked))
+            result["client_audit"] = profiles.doctor.audit(client, expected)
+            if result["client_audit"]["status"] == "drift":
+                result["client_audit"]["action"] = "备份后对照本次生成的 profile 合并服务，并新建会话复查。"
+            result["client_calls_verified"] = False
+            if result["client_audit"]["status"] != "match":
+                result["next_action"] = "check_client_entries_and_restart_before_use"
     except FileExistsError:
         result = dict(FLAGS, status="output_exists", next_action="choose_new_directory")
     except FAILURES:
         result = dict(FLAGS, status="invalid", next_action="check_options_local_paths_and_inventory")
     print(json.dumps(result, allow_nan=False))
+    if result.get("client_audit", {}).get("status", "match") != "match":
+        return 2
     return 0 if result["status"] in ("staged", "verified", "diagnosed", "prepared") else 2
 
 
 if __name__ == "__main__":
-    sys.exit(_menu() if sys.argv[1:] == ["--menu"] else main())
+    if sys.argv[1:] in (["--menu"], ["--menu", "--compact"], ["--menu", "--custom"]):
+        sys.exit(_menu(compact="--compact" in sys.argv, custom="--custom" in sys.argv))
+    sys.exit(main())

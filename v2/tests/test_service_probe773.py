@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
+import asyncio
+import json
+import sys
+from types import SimpleNamespace as Obj
+import unittest
+from unittest.mock import AsyncMock, patch
+
+import service_probe773 as probe
+
+
+def profile(*roles):
+    servers = {}
+    for role in roles:
+        args = [str(probe.HERE / "serve.py"), role]
+        if role in probe.ROOTED:
+            args.extend(["--root", str(probe.HERE)])
+        if role == "api":
+            args.extend(["--db", str(probe.HERE / "index.sqlite")])
+        if role == "drawing":
+            args = ["-I", "-B", str(probe.HERE / "drawing_mcp771.py")]
+        servers["nxak2_" + role] = {"command": sys.executable, "args": args}
+    return {"mcpServers": servers}
+
+
+def client(role, **reply):
+    items = [Obj(name=name, inputSchema={}) for name in probe._expected(role)]
+    return Obj(list_tools=AsyncMock(return_value=Obj(tools=items, nextCursor=None)),
+               call_tool=AsyncMock(return_value=Obj(isError=False, structuredContent=reply)))
+
+
+class Probe(unittest.IsolatedAsyncioTestCase):
+    async def test_optional_packs_only_list_never_execute(self):
+        self.assertEqual(set(probe.PACK_MENUS), {r for rs in probe.PACKS.values() for r in rs})
+        for role in probe.PACK_MENUS:
+            c = client(role)
+            result = await probe._check(c, role, [], False)
+            self.assertEqual(result["check"], "menu_only")
+            c.call_tool.assert_not_called()
+
+    async def test_reject_entire_config_before_any_start(self):
+        for change in (dict(command="other"), dict(args=["-c", "pass"]), dict(env={}),
+                       dict(args=[str(probe.HERE / "serve.py"), "api"]),
+                       dict(args=[str(probe.HERE / "serve.py"), "runtime", "--root",
+                                  str(probe.HERE), "--jobs-home", str(probe.HERE)])):
+            config = profile("guide", "runtime")
+            config["mcpServers"]["nxak2_runtime"].update(change)
+            with patch.object(probe, "_session") as session, self.assertRaises(ValueError):
+                await probe.probe(config)
+            session.assert_not_called()
+        config = profile("drawing")
+        config["mcpServers"]["nxak2_drawing"]["args"].extend(["--image", "secret"])
+        with self.assertRaises(ValueError):
+            await probe.probe(config)
+
+    async def test_duplicate_and_timeout_redacted(self):
+        async def run(role, args, live):
+            if role == "drawing":
+                raise asyncio.TimeoutError("secret")
+            if role == "runtime":
+                raise RuntimeError("private path")
+            return dict(status="listed", names=["duplicate"], tools=1)
+        with patch.object(probe, "_session", run):
+            report = await probe.probe(profile("guide", "api", "runtime", "drawing"))
+        self.assertFalse(report["ok"])
+        self.assertEqual(report["duplicates"], {"duplicate": ["guide", "api"]})
+        self.assertEqual(report["services"]["drawing"]["status"], "timeout")
+        self.assertEqual(report["services"]["runtime"]["status"], "error")
+        self.assertNotIn("secret", json.dumps(report))
+        self.assertNotIn("private path", json.dumps(report))
+
+    async def test_bridge_opt_in_only_and_offline_not_misclassified(self):
+        c = client("runtime")
+        c.call_tool.return_value = Obj(isError=True, content=[Obj(text="Live journal unavailable or rejected.")])
+        self.assertEqual((await probe._check(c, "runtime", [], False))["check"], "bridge_not_checked")
+        c.call_tool.assert_not_called()
+        result = await probe._check(c, "runtime", [], True)
+        self.assertEqual((result["status"], result["check"]), ("listed", "bridge_unavailable"))
+        c.call_tool.assert_awaited_once_with("nx_status", {})
+        c.call_tool.return_value = Obj(isError=True, content=[Obj(text="other error")])
+        self.assertEqual((await probe._check(c, "runtime", [], True))["status"], "error")
+
+    async def test_background_schema_checked_without_submitting(self):
+        c = client("background")
+        for field in ("shape", "params"):
+            result = await probe._check(c, "background", [], False)
+            self.assertEqual((result["status"], result["check"]), ("error", "legacy_block_only"))
+            for tool in c.list_tools.return_value.tools:
+                if tool.name == "nx_background_submit":
+                    tool.inputSchema.setdefault("properties", {})[field] = {}
+        self.assertEqual((await probe._check(c, "background", [], False))["status"], "listed")
+        c.call_tool.assert_not_called()
+        c.list_tools.return_value.tools.pop()
+        self.assertEqual((await probe._check(c, "background", [], False))["check"], "menu_mismatch")
+
+    async def test_preflight_must_verify_volume_and_no_write(self):
+        c = client("preflight773", expected_mm3=1200, model_modified=False, submitted=False)
+        self.assertEqual((await probe._check(c, "preflight773", [], False))["check"], "read_verified")
+        c.call_tool.return_value.structuredContent["submitted"] = True
+        self.assertEqual((await probe._check(c, "preflight773", [], False))["status"], "error")
+
+    async def test_discard_in_memory_draft(self):
+        c = client("draft773")
+        c.call_tool.side_effect = [
+            Obj(isError=False, structuredContent=dict(sketch_id="draft", model_modified=False)),
+            Obj(isError=False, structuredContent=dict(discarded=True)),
+        ]
+        result = await probe._check(c, "draft773", [], False)
+        self.assertEqual(result["status"], "listed")
+        c.call_tool.assert_awaited_with("nxak_draft_discard", {"sketch_id": "draft"})
+
+    async def test_paginated_or_duplicated_lists_block_call(self):
+        c = client("guide")
+        page = c.list_tools.return_value
+        page.nextCursor = "next"
+        self.assertEqual((await probe._check(c, "guide", [], False))["status"], "error")
+        page.nextCursor = None
+        page.tools.append(page.tools[0])
+        self.assertEqual((await probe._check(c, "guide", [], False))["status"], "error")
+        c.call_tool.assert_not_called()

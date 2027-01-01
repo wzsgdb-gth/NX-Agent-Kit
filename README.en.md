@@ -1,5 +1,7 @@
 # NX-Agent-Kit V2
 
+> **0.7.73 development branch** · [Standard setup and optional packs](docs/V2-STANDARD-0773.md) · [Migration audit](docs/V2-AUDIT-0773.md). The download and prompt below still target Beta 5.
+
 **Build parts in Siemens NX with your AI agent.** Connect to a local NX installation over MCP. Watch features take shape in an interactive session or generate and verify PRT files in the background.
 
 **[Install with your agent](#install-with-your-agent)** · **[Download for Windows · Beta 5 · 0.7.72](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.5/NX-Agent-Kit-v2.0.0-beta.5.zip)** · [Quick start](#first-run) · [Drawing setup](v2/DRAWING771.md) · [Tested configurations](#beta-coverage) · [简体中文](README.md)

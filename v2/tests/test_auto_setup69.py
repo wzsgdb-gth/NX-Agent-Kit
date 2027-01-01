@@ -37,20 +37,83 @@ class Setup(TestCase):
             self.assertEqual(auto._menu(), 0)
             run.assert_not_called()
             self.assertEqual(auto._menu(), 0)
-            self.assertEqual(run.call_args.args[0][-3:], ["--compact", "--root", str(self.root)])
+            self.assertEqual(run.call_args.args[0][-3:], ["--standard", "--root", str(self.root)])
 
     def test_installer_menu_reports_checked_profile_and_rejects_drift(self):
         with patch("bootstrap.location", return_value=(self.base, Path(auto.sys.executable))), \
                 patch("builtins.print") as output:
-            self.assertEqual(auto._menu(), 0)
-            output.assert_any_call("Verified MCP tools:", 13)
+            self.assertEqual(auto._menu(compact=True), 0)
+            output.assert_any_call("Listed MCP tools:", 13)
             path, = [Path(call.args[1]) for call in output.call_args_list if call.args[0] == "Profile:"]
             self.assertTrue(path.is_file())
             path.write_bytes(b"changed")
             output.reset_mock()
-            self.assertEqual(auto._menu(), 2)
+            self.assertEqual(auto._menu(compact=True), 2)
             self.assertFalse(any(call.args[0] == "Profile:" for call in output.call_args_list))
             self.assertEqual(path.read_bytes(), b"changed")
+
+    def test_standard_extensions_and_isolated_repair(self):
+        verification = {"ok": True, "services": {"draft773": {"tools": 12, "status": "listed"}}}
+        with patch("service_probe773.probe", return_value=verification) as probe, \
+                patch("bootstrap.location", return_value=(self.base, Path(auto.sys.executable))), \
+                patch("builtins.print") as output:
+            self.assertEqual(auto._menu(), 0)
+            standard = auto.setup(standard=True)
+            self.assertEqual(standard["status"], "verified")
+            config = probe.await_args.args[0]
+            self.assertEqual(set(config["mcpServers"]),
+                             set(auto.profiles.COMPACT) | {"nxak2_" + s for s in auto.profiles.EXTENSIONS})
+            self.assertFalse(any("--only" in e["args"] for e in config["mcpServers"].values()))
+            path = Path(standard["profile"])
+            report = json.loads(path.with_name("nxak-capabilities.json").read_text())
+            self.assertFalse(report["client_import_verified"])
+            self.assertEqual(report["profile_sha256"], auto.hashlib.sha256(path.read_bytes()).hexdigest())
+            reduced = auto.setup(standard=True, without=["drawing", "draft773"])
+            extra = auto.setup(standard=True, packs=["solids", "sketch", "solids"])
+            self.assertIn("nxak2_primitive", extra["servers"])
+            self.assertIn("nxak2_sketch", extra["servers"])
+            self.assertNotIn("nxak2_primitive", standard["servers"])
+            self.assertNotEqual(standard["profile"], extra["profile"])
+            self.assertNotIn("nxak2_drawing", reduced["servers"])
+            self.assertNotIn("nxak2_draft773", reduced["servers"])
+            self.assertNotEqual(reduced["profile"], standard["profile"])
+            self.assertNotEqual(auto.setup(compact=True)["profile"], standard["profile"])
+            path.write_bytes(b"untrusted")
+            probe.reset_mock()
+            self.assertEqual(auto.setup(standard=True)["status"], "drift")
+            probe.assert_not_awaited()
+            self.assertEqual(auto.setup(standard=True, repair=path.parent)["status"], "staged")
+            self.assertEqual(path.read_bytes(), b"untrusted")
+            probe.return_value = {"ok": False, "services": {}}
+            bad = self.base / "failed"
+            self.assertEqual(auto.setup(standard=True, out=bad)["status"], "handshake_failed")
+            self.assertFalse(bad.exists())
+
+    def test_custom_menu_and_client_drift(self):
+        good = {"ok": True, "services": {}}
+        with patch("service_probe773.probe", return_value=good), \
+                patch("bootstrap.location", return_value=(self.base, Path(auto.sys.executable))), \
+                patch("builtins.input", side_effect=["solids inspect", "drawing", "scripts", ""]), \
+                patch("builtins.print") as output:
+            self.assertEqual(auto._menu(custom=True), 0)
+            self.assertEqual(auto._menu(custom=True), 2)
+            path, = [Path(c.args[1]) for c in output.call_args_list if c.args[0] == "Profile:"]
+            entries = json.loads(path.read_bytes())["mcpServers"]
+            self.assertIn("nxak2_primitive", entries)
+            self.assertNotIn("nxak2_drawing", entries)
+            self.assertEqual(auto.main(["--client-json", str(path)]), 2)
+            report = json.loads(output.call_args.args[0])
+            self.assertIn("nxak2_drawing", report["client_audit"]["missing"])
+            self.assertFalse(report["client_calls_verified"])
+            self.assertNotIn("--write", report["client_audit"]["action"])
+            self.assertEqual(auto.main(["--client-json", str(path), "--with-pack", "inspect",
+                                        "--with-pack", "solids", "--without", "drawing"]), 0)
+
+    def test_bad_extensions_rejected_before_staging(self):
+        for kwargs in (dict(standard=True, compact=True), dict(without=["guide"]),
+                       dict(standard=True, without=["background"]), dict(standard=True, packs=["scripts"])):
+            with self.assertRaises(ValueError):
+                auto.setup(**kwargs)
 
     def test_diagnose_read_only(self):
         result = auto.setup(diagnose=True)
