@@ -1,4 +1,4 @@
-# WorkBuddy 本机插件 · V2 0.7.75 候选版（公开 Beta 7 为 0.7.74）
+# WorkBuddy 本机插件 · v2.0.0 正式版（插件版本 0.7.75）
 
 > [!WARNING]
 > **仅限 WorkBuddy：建议优先使用后台建模。** 在本机实测中，通过实时桥在 UG 前台逐步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。仅在需要现场演示或操作当前工作件时考虑前台建模。
@@ -11,7 +11,7 @@
 
 ## 本机构建
 
-从 [Beta 7 发布页](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7) 下载 NX-Agent-Kit-v2.0.0-beta.7.zip，核对同页 SHA256SUMS.txt 后，解压到全新的个人专用可写英文目录，如 D:\NXAK\Beta7\engine。运行 01-安装V2.cmd，按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
+从 [v2.0.0 发布页](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0) 下载 NX-Agent-Kit-v2.0.0.zip，核对同页 SHA256SUMS.txt 后，解压到全新的个人专用可写英文目录，如 D:\NXAK\v2.0.0\engine。运行 01-安装V2.cmd，按 N 跳过通用配置。保留根目录的 engine.zip，无需二次解压。插件不会自动安装外部技能或图纸服务。
 
 在包含 01-安装V2.cmd 的目录打开 PowerShell。把 $nx 换成目标安装目录。下面的首次构建命令会在解压目录的上一级创建 background-home 和 plugin，执行前请确认该位置可写，且这两个目录尚不存在。保留旧任务目录以便查询。
 
@@ -35,4 +35,4 @@ New-Item -ItemType Directory -Path "$base\background-home" -ErrorAction Stop
 
 动态入口 nxak2-live 先用 nxak_live_select 确认 PID、版本及 epoch。切换后重新选择目标并使用新 epoch，前台待审操作不会迁移。后台需确认 model_ready，用 nxak_model_submit 提交一次并保留任务号。前台只读检查用 nxak_live_connect，若返回 prepared，在对应 UG 中五分钟内用 Alt+F8 运行单次 Journal，核对授权后再连接。检查完用 nxak_live_release 释放。只读授权不允许写入。
 
-[Beta 1 对应说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.1/docs/V2-WORKBUDDY.md) 仅供回退，旧插件不能与新引擎混用。
+[Beta 7 回退包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7) · [Beta 1 对应说明](https://github.com/wzsgdb-gth/NX-Agent-Kit/blob/v2.0.0-beta.1/docs/V2-WORKBUDDY.md) 仅供回退，旧插件不能与新引擎混用。

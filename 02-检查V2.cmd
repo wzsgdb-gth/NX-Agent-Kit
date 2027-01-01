@@ -26,7 +26,7 @@ if errorlevel 1 goto failed
 if errorlevel 1 goto failed
 echo Dependencies OK. Review the selection field above.
 echo unique = one UG found. ambiguous = choose manually. missing = offline preview only.
-echo Open v2\Start-V2.cmd and choose 8 for compact MCP setup or 6 for offline preview.
+echo Open v2\Start-V2.cmd and choose 8 for standard MCP setup or 6 for offline preview.
 set "rc=0"
 goto done
 :failed

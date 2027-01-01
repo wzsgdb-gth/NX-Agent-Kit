@@ -1,21 +1,21 @@
 # V2 标准版安装与排障
 
-公开版为 Beta 7（0.7.74）。0.7.75 开发版尚待验收，仅在已有可信本地包时试用。以下下载和校验链接均属于 Beta 7。
+本文适用于 v2.0.0 正式版（内部版本 0.7.75）。升级时请使用新目录，保留旧版配置与任务记录。
 
-[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/NX-Agent-Kit-v2.0.0-beta.7.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0-beta.7/SHA256SUMS.txt) · [回退到 Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6)
+[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0/NX-Agent-Kit-v2.0.0.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0/SHA256SUMS.txt) · [回退到 Beta 7](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7)
 
 推荐使用标准版通用 stdio MCP 配置。WorkBuddy 用户也可以选择[四连接器原生插件](V2-WORKBUDDY.md)。优先只选一种，避免同名工具混用。
 
 ## 复制给本机 Agent
 
-安装开发版时，随提示词附上本地 ZIP 和同批 SHA256SUMS.txt，或指定两者所在目录。不要用 Beta 7 的校验清单检查开发包。
+复制整段发给能操作本机的 Agent。已下载时可指定正式版 ZIP 和同批 SHA256SUMS.txt 所在目录。
 
 ~~~text
-请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit V2 标准版。
-若我附上或指定了本地 0.7.75 开发包或其目录，只用该 ZIP 与同批可信 SHA256SUMS.txt，
-不要另下 Beta 7。找不到包、候选不唯一或缺校验文件时停下向我确认。
-仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7
-下载公开版 NX-Agent-Kit-v2.0.0-beta.7.zip 和 SHA256SUMS.txt。
+请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit v2.0.0 正式版（内部版本 0.7.75），使用标准配置。
+若我指定了本地包或目录，只用其中的 NX-Agent-Kit-v2.0.0.zip 和同批可信 SHA256SUMS.txt。
+找不到指定的包、候选不唯一或缺校验文件时停下向我确认。
+仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0
+下载 NX-Agent-Kit-v2.0.0.zip 和 SHA256SUMS.txt。
 按 ZIP 完整文件名查找唯一校验项，用 Get-FileHash -Algorithm SHA256 核对，不匹配就停止。
 完整解压到新的固定、个人专用、可写英文目录，保留旧版、配置和历史任务。
 在含 01-安装V2.cmd 的根目录读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，
@@ -27,8 +27,8 @@
 verified 且 verification.ok 为 true 时，备份客户端配置，按 profile 指向的 nxak-profile.json
 合并服务，保留其他条目。同名冲突或已有其他后台入口先问我，勿同时启用两版。
 无法导入或需刷新时告诉我具体步骤。在新会话确认 nxak2_background 的
-nx_background_submit 有 shape 和 params。仅装 0.7.75 时还要核对 nxak2_drawing 的
-nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台提交有 drawing_json 和 plan_digest，
+nx_background_submit 有 shape、params、drawing_json 和 plan_digest。核对 nxak2_drawing 的
+nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，
 反查 nx_background_inspect 有 survey。若缺参数，先核对新会话实际加载的服务和路径，不提交旧任务。
 用 nxak2_adapt 的 dev_discover_nx 传入 {"shape":"box"}，报告 requested_runtime 的 channel、reason 和 next_action。
 用 nxak2_preflight773 的 nxak_check_model 传入
@@ -53,7 +53,7 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，后台�
 - **仅限 WorkBuddy**，本机实测实时桥前台建模较慢，建议优先独立后台建模。若已安装原生插件，请核对连接器名称和任务目录。通用配置使用 nxak2_background，插件使用 nxak2-background。旧 runtime 同名入口仅支持长方体。查不到任务时不要跨服务重提。
 - 图纸入口随标准配置生成。读图由视觉 Agent 完成，前台执行仍需[图纸 Journal 和 UG 确认](../v2/DRAWING771.md)。离线、授权拒绝或状态不明时停止。
 
-## 0.7.75 开发版的图纸流程
+## 从图纸生成后台零件
 
 1. 标准版已注册 nxak2_drawing，默认未指定图片。让视觉 Agent 先读 nxak_drawing_read 的约定，独立从原图提取标注、基准和三视图。不得用生成模型或预测图反填参考数据。能读取获准使用的原始附件时，调用 nxak_drawing_review，分开传 document_json 和 image_base64，无需重载服务。单张 PNG 或 JPEG 原件最多 8 MiB，使用无前缀、无换行的标准 Base64，复审时重传。保留返回的 drawing_json 和 digest。若独立图纸服务已用 `--image` 指定原图绝对路径，则将 nxak_drawing_read 返回的 image_sha256 写入计划，不传 image_base64，保留最终 document_json 作为 drawing_json。摘要只能绑定文件。
 2. 对 angled 计划，使用原 PNG，通过 nxak_drawing_review 的 outline_crops 提供 top、front、right 三个裁剪框，去掉标注与延长线。plan_outlines 只比较预测与原图外轮廓，内孔另查。使用 image_base64、angled 或 reference_views 时只走后台。核对 reviewed、image_bound 和 background.ready 均为 true，并核对目标运行环境。取得建模授权后，调用 nx_background_submit 一次，原样传入 background.submit_arguments 中的 shape 和 params，另传 drawing_json 和 plan_digest（即最终 digest）。详见[图纸流程](../v2/DRAWING771.md)。状态不明时只查原任务号。
@@ -99,10 +99,12 @@ P 菜单或 --with-pack 可选 legacy-drawing（7 项制图）、legacy-motion�
 
 ## 回退
 
-**升级试用 0.7.75**　待当前任务结束，保存零件，备份客户端配置并记下原 Profile、UG Build 和后台任务目录。新包独立解压，重新生成标准配置。确认切换后停用旧连接器，接入新配置并重开会话，执行上方预检。不要复用旧虚拟环境或直接覆盖旧目录。
+**升级到 v2.0.0**　待当前任务结束，保存零件，备份客户端配置并记下原 Profile、UG Build 和后台任务目录。新包独立解压，重新生成标准配置。确认切换后停用旧连接器，接入新配置并重开会话，执行上方预检。不要复用旧虚拟环境或直接覆盖旧目录。
 
-**恢复 Beta 7**　等新任务结束，保存工作，停用开发版服务，恢复 Beta 7 安装、配置和原任务目录。前台操作使用配套 Journal。新会话重查所选安装、后台参数及 1200 mm³ 预检。保留开发版目录和任务号，切换配置不会撤销已保存的零件修改。
+**恢复 Beta 7**　等新任务结束，保存工作，停用正式版服务，恢复 Beta 7 安装、配置和原任务目录。前台操作使用配套 Journal。新会话重查所选安装、后台 shape、params 及 1200 mm³ 预检。保留正式版目录和任务号，切换配置不会撤销已保存的零件修改。
 
 等待任务结束并保留模型，停用 Beta 7 的连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 对应的引擎和配置。不要混用不同发布版的插件及引擎。
+
+如需[回退到 V1](../README.md#回退到-v1)，先保存工作，停用 V2 连接器，再恢复独立的 V1 安装与原客户端配置。
 
 [查看 V1/V2 审计范围和差异](V2-AUDIT-0773.md)
