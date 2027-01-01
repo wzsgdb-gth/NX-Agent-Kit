@@ -72,7 +72,10 @@ class ExtensionTests(unittest.IsolatedAsyncioTestCase):
         managed = await self.call("check_model", shape="native_hub", params=hub)
         self.assertTrue(managed["csharp_recipe_supported"])
         sketch = await self.call("check_model", shape="native_sketch", params=dims)
-        self.assertFalse(sketch["csharp_recipe_supported"])
+        self.assertTrue(sketch["csharp_recipe_supported"])
+        bearing = dict(length=120, width=60, foot=12, span=64, web=32, boss=54, bore=32, bolt=10)
+        unsupported = await self.call("check_model", shape="native_bearing", params=bearing)
+        self.assertFalse(unsupported["csharp_recipe_supported"])
         self.assertFalse(data["model_modified"] or data["submitted"])
         for bad in (dict(dims, d=1), dict(dims, height=True), {}, dict(dims, width=-5)):
             with self.assertRaisesRegex(Exception, "box requires|invalid dimensions"):

@@ -237,6 +237,28 @@ class SolidChannel(TestCase):
             cs.validate(self.data)
         self.launch.assert_not_called()
 
+    def test_managed_feature_tree_proof(self):
+        import pattern703
+        plate = dict(length=120, width=64, height=10, pitch=40, margin=12, d=8)
+        self.submit_shape("native_nodes", plate)
+        self.assertEqual(",".join(cs._prepare(self.data)[1]), "120,64,10,40,12,8")
+        rows = {"nxak_" + k: dict(mm=v) for k, v in plate.items()}
+        for key, value in pattern703._derived(plate).items():
+            rows["nxak_" + key] = dict(mm=value, formula=pattern703.FORMULAS[key])
+        rows["nxak_ycenter"] = dict(mm=32, formula="nxak_width/2")
+        proof = dict(edit_verified=True, expressions=rows, holes_verified=6,
+                     mirror_verified=True, pattern_verified=True)
+        self.assertEqual(cs.native_proof(self.data, proof), proof)
+        for field in (dict(holes_verified=5), dict(mirror_verified=1), dict(pattern_verified=False)):
+            with self.assertRaises(ValueError):
+                cs.native_proof(self.data, dict(proof, **field))
+        del rows["nxak_ycenter"]
+        self.submit_shape("native_pattern", plate)
+        result = cs.native_proof(self.data, proof)
+        self.assertNotIn("mirror_verified", result)
+        self.assertNotIn("pattern_verified", result)
+        self.launch.assert_not_called()
+
     def test_wrong_job(self):
         self.env["NXAK_BLOCK_JOB"] = "c" * 32
         with self.assertRaises(ValueError):

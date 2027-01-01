@@ -95,7 +95,10 @@ class Channels(TestCase):
         chosen = discovery(shape="flange")["installations"][0]["requested_runtime"]
         self.assertEqual((chosen["shape"], chosen["channel"]), ("flange", "csharp"))
         self.assertFalse(chosen["nx_started"])
-        self.assertIsNone(discovery(shape="native_edit")["installations"][0]["requested_runtime"]["channel"])
+        edit = discovery(shape="native_edit")["installations"][0]["requested_runtime"]
+        self.assertEqual(edit["channel"], "csharp")
+        self.assertTrue(edit["csharp_limits"]["native_edit"]["copy_only"])
+        self.assertNotIn("native_bearing", edit["csharp_limits"]["native_edit"]["kinds"])
         with self.assertRaises(ValueError):
             discovery(shape="../file")
         tool = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit")
@@ -128,6 +131,79 @@ class Channels(TestCase):
         saved.write_text(json.dumps(proof))
         with self.assertRaises(ValueError):
             bg.status(self.key, True)
+
+    def managed_edit(self, fault=None):
+        src = bg.folder("5" * 32)
+        src.mkdir()
+        original = src / "model.prt"
+        original.write_bytes(b"original")
+        sha = bg.artifact(src, original.name)
+        base = dict(length=80, width=50, height=12)
+        request = dict(shape="native_sketch", params=base)
+        (src / "saved.json").write_text(json.dumps(dict(request=request, volume_mm3=48000)))
+        bg.write(src, "completed", shape="native_sketch", dimensions_mm=base, volume_mm3=48000,
+                 artifact_sha256=sha)
+        params = dict(source_task_id=src.name, source_sha256=sha, kind="native_sketch",
+                      base=base, changes=dict(width=56))
+        data = dict(shape="native_edit", params=params)
+        (self.path / "request.json").write_text(json.dumps(data))
+        digest = bg.shapes.digest(data)
+
+        def journal(cmd, **kwargs):
+            self.assertEqual(Path(cmd[1]).name, "Sketch774.cs")
+            env = kwargs["env"]
+            self.assertEqual(env["NXAK_EDIT_SHA"], sha)
+            self.assertEqual(env["NXAK_EDIT_KIND"], "native_sketch")
+            self.assertEqual(env["NXAK_BASE_MM"], "80,50,12")
+            self.assertEqual(env["NXAK_BOX_MM"], "80,56,12")
+            copy = self.path / "editing.prt"
+            self.assertEqual(copy.read_bytes(), original.read_bytes())
+            self.assertFalse(copy.samefile(original))
+            if fault != "unchanged":
+                copy.write_bytes(b"modified")
+            if fault == "source":
+                original.write_bytes(b"external modification")
+            rows = {"nxak_" + k: {"mm": v} for k, v in dict(base, width=56).items()}
+            proof = dict(expressions=rows, volume_mm3=53760, reopened=True, edit_verified=True,
+                         digest=digest, source_sha256=sha, edited_sha256=bg.artifact(self.path, copy.name),
+                         degrees_of_freedom=0, fully_constrained=True)
+            if fault == "sha":
+                proof["edited_sha256"] = "7" * 64
+            if fault == "dof":
+                proof["degrees_of_freedom"] = 1
+            (self.path / "csharp.json").write_text(json.dumps(proof))
+
+        with patch("subprocess.run", side_effect=journal) as call:
+            bg.worker(self.root, self.key, digest, self.pin)
+            call.assert_called_once()
+        if fault != "source":
+            self.assertEqual(original.read_bytes(), b"original")
+        result = bg.status(self.key, True)
+        if fault:
+            self.assertEqual(result["state"], "failed")
+            self.assertFalse((self.path / "model.prt").exists())
+        else:
+            self.assertEqual(result["artifact_sha256"], result["edited_sha256"])
+            self.assertEqual(result["source_sha256"], sha)
+            self.assertTrue(result["fully_constrained"])
+            self.assertEqual(result["degrees_of_freedom"], 0)
+            self.assertEqual(result["artifact_integrity"], "matched")
+            self.assertEqual((self.path / "model.prt").read_bytes(), b"modified")
+
+    def test_managed_copy(self):
+        self.managed_edit()
+
+    def test_managed_source_replaced(self):
+        self.managed_edit("source")
+
+    def test_managed_wrong_sha(self):
+        self.managed_edit("sha")
+
+    def test_managed_sketch_lost_constraint(self):
+        self.managed_edit("dof")
+
+    def test_managed_no_change(self):
+        self.managed_edit("unchanged")
 
     def test_managed_failure_operation_only(self):
         bg.write(self.path, "failed", stage="runner", channel="csharp", diagnostic="runner_failed")
@@ -190,11 +266,12 @@ class Channels(TestCase):
 
     def test_reject_before_launch(self):
         submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
+        bearing = dict(length=120, width=60, foot=12, span=64, web=32, boss=54, bore=32, bolt=10)
         with patch("subprocess.Popen") as spawn:
             with self.assertRaisesRegex(ValueError, "unsupported_embedded_python"):
-                submit(shape="native_sketch", params=dict(length=20, width=12, height=5))
+                submit(shape="native_bearing", params=bearing)
             with self.assertRaises(ValueError):
-                submit(shape="native_sketch", params=dict(length=20, width=12, height=5), engine="csharp")
+                submit(shape="native_bearing", params=bearing, engine="csharp")
             self.exe.with_name("python37.dll").touch()
             for engine in ("auto", "csharp"):
                 with self.assertRaises(ValueError):

@@ -8,20 +8,42 @@ import subprocess
 
 import background_shapes as shapes
 import nx_process
-from runtime774 import CSHARP_SHAPES as SHAPES
+from runtime774 import CSHARP_SHAPES as SHAPES, MANAGED_NATIVE as NATIVE
+import edit703
 
 
-NATIVE = ("native_hub", "native_shaft")
-
-
-def native_proof(request, proof):
-    if request.get("shape") not in NATIVE:
+def native_proof(request, proof, digest=None):
+    kind = request.get("shape")
+    extra = {}
+    if kind == "native_edit":
+        params = request["params"]
+        kind, values = edit703.validate(shapes.recipe, params)
+        if (kind not in NATIVE or proof.get("source_sha256") != params["source_sha256"]
+                or not digest or digest == params["source_sha256"] or proof.get("edited_sha256") != digest):
+            raise ValueError("edited copy digest mismatch")
+        extra.update(source_sha256=params["source_sha256"], edited_sha256=digest)
+    elif kind in NATIVE:
+        values = request["params"]
+    else:
         return {}
     if proof.get("edit_verified") is not True:
         raise ValueError("missing native edit check")
-    import native702
-    rows = native702.checked_expressions(request["shape"], request["params"], proof.get("expressions"))
-    return dict(expressions=rows, edit_verified=True)
+    rows = edit703.check_values(shapes, kind, values, proof.get("expressions"))
+    if kind == "native_sketch":
+        dof = proof.get("degrees_of_freedom")
+        if proof.get("fully_constrained") is not True or type(dof) is not int or dof != 0:
+            raise ValueError("missing fully constrained sketch proof")
+        extra.update(fully_constrained=True, degrees_of_freedom=0)
+    if kind in ("native_pattern", "native_nodes"):
+        holes = proof.get("holes_verified")
+        if type(holes) is not int or holes != 6:
+            raise ValueError("missing plate hole checks")
+        extra.update(holes_verified=6)
+        if kind == "native_nodes":
+            if proof.get("mirror_verified") is not True or proof.get("pattern_verified") is not True:
+                raise ValueError("missing native mirror or pattern")
+            extra.update(mirror_verified=True, pattern_verified=True)
+    return dict(expressions=rows, edit_verified=True, **extra)
 
 
 def _compound(data, plan):
@@ -77,7 +99,14 @@ def _dimensions(data, shape):
         "flange": ("od", "id", "h", "pcd", "hole_d", "count"),
         "plate": ("l", "w", "h"),
     }
+    if shape == "native_edit":
+        kind, final = edit703.validate(shapes.recipe, p)
+        if kind not in NATIVE:
+            raise ValueError("unsupported C# edit kind")
+        return _dimensions({"params": final}, kind)
     if shape in NATIVE:
+        plate = ("length", "width", "height", "pitch", "margin", "d")
+        fields.update(native_sketch=plate[:3], native_pattern=plate, native_nodes=plate)
         import native702
         fields.update(native_shaft=native702.SHAFT_NAMES, native_hub=native702.NAMES)
     if shape == "extrude":
@@ -137,17 +166,30 @@ def run(exe, path, env, expected_digest):
     if shapes.digest(data) != expected_digest:
         raise ValueError("changed C# request")
     shape, dims, filename, expected_volume = _prepare(data)
-    journal = Path(__file__).resolve().with_name("Native774.cs" if shape in NATIVE else "Box774.cs")
+    editing = shape == "native_edit"
+    kind = data["params"]["kind"] if editing else shape
+    name = {"native_sketch": "Sketch774.cs", "native_pattern": "Pattern774.cs",
+            "native_nodes": "Pattern774.cs"}.get(kind, "Native774.cs" if kind in NATIVE else "Box774.cs")
+    journal = Path(__file__).resolve().with_name(name)
     if journal.is_symlink() or not journal.is_file() or journal.stat().st_nlink != 1:
         raise ValueError("missing or redirected C# journal")
     proof, artifact, receipt = (path / name for name in ("csharp.json", filename, "saved.json"))
     if any(os.path.lexists(item) for item in (proof, artifact, receipt)):
         raise ValueError("expected a fresh solid job")
     child = dict(env, NXAK_SHAPE=shape, NXAK_BOX_DIR=str(path), NXAK_BOX_MM=",".join(dims))
+    if editing:
+        from background import artifact as file_digest
+        params = data["params"]
+        if file_digest(path, "editing.prt") != params["source_sha256"]:
+            raise ValueError("changed editing copy")
+        child.update(NXAK_EDIT_KIND=kind, NXAK_EDIT_SHA=params["source_sha256"],
+                     NXAK_BASE_MM=",".join(_dimensions({"params": params["base"]}, kind)))
     nx_process.run_checked([str(exe), str(journal)], cwd=path, env=child,
                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                            stderr=subprocess.DEVNULL, timeout=600, check=True)
     report = shapes.read_json(proof)
+    if editing:
+        artifact = path / "editing.prt"
     if (report.get("digest") != expected_digest or report.get("reopened") is not True
             or shapes.digest(shapes.read_json(request)) != expected_digest
             or artifact.is_symlink() or not artifact.is_file()
@@ -156,7 +198,7 @@ def run(exe, path, env, expected_digest):
     volume = report["volume_mm3"]
     shapes.verify_volume(volume, expected_volume)
     saved = dict(request=data, volume_mm3=volume, reopened=True, channel="csharp")
-    saved.update(native_proof(data, report))
+    saved.update(native_proof(data, report, file_digest(path, artifact.name) if editing else None))
     with receipt.open("x", encoding="utf8") as stream:
         json.dump(saved, stream, allow_nan=False)
     return saved

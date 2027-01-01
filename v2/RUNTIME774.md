@@ -8,7 +8,7 @@
 只做 UG 环境检查，不打开 UG、不提交模型、不改系统设置。
 调用 nxak2_adapt 的 dev_discover_nx，参数 {"shape":"flange"}。分别列出每个安装的 build 和 requested_runtime 中的 external_python、embedded_python、python_module_state、managed_state、channel、supported_shapes、reason 和 next_action。
 如果已选定安装，可以用 nxak2_api 的 dev_environment 核对该安装的 box_runtime。
-请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第四轮。不要发送本机路径和许可信息。
+请区分静态候选和实机验证。多个安装无法区分、版本冲突或文件异常时停止并说明原因。没有 requested_runtime 时先核对是否加载 07.74 第五轮。不要发送本机路径和许可信息。
 ```
 
 无 MCP 时，从解压根目录运行以下命令。将示例路径改成本机目标安装根目录。
@@ -48,7 +48,7 @@ C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另�
 
 ## C# 复杂零件与原生特征
 
-本轮 C# 共 15 种候选配方。除上面的 11 种外，还有以下四种。所有组合步骤按顺序操作一个结果实体。用户不能传入脚本或选择已有零件。
+本轮 C# 共 19 种候选配方。除上面的 11 种外，还有以下八种。所有组合步骤按顺序操作一个结果实体。已有零件只按已验证的任务号和摘要选择，不能传入脚本或文件路径。
 
 | shape | 用法与边界 |
 |---|---|
@@ -56,8 +56,31 @@ C# 保存后重开，检查单实体、包围盒和体积。对孔及轴段另�
 | parametric | [变量示例](examples/parametric-parts.json) 在宿主机计算变量、派生值与约束，再生成组合零件。修改变量后另建一件。 |
 | native_hub | 轮毂参数 `{"od":60,"plate":8,"hub":30,"rise":15,"bore":12}`，总高关联底板厚度与凸台高度。 |
 | native_shaft | 阶梯轴参数 `{"d1":50,"d2":35,"d3":22,"l1":10,"l2":20,"l3":15,"bore":8,"recess":16,"depth":5}`，保留分段长度、孔和沉孔尺寸。 |
+| native_sketch | 原生 XY 矩形草图和关联拉伸，参数 `{"length":30,"width":22,"height":8}`。结果须有 fully_constrained=true、degrees_of_freedom=0。 |
+| native_pattern | 用表达式定位两排三列孔，参数 `{"length":120,"width":64,"height":10,"pitch":40,"margin":12,"d":8}`。核对 holes_verified=6。 |
+| native_nodes | 使用上一行的六个参数。特征树保留阵列和镜像，检查 pattern_verified、mirror_verified 均为 true 及 holes_verified=6。 |
+| native_edit | 只修改隔离副本，限同一任务目录内的上述五类原生特征件。保留原件和历史任务。 |
 
 compound 和 parametric 需要独立计算的 expected_mm3，限 2 至 32 个步骤、最多 32 个孔。展开后的 C# 数字参数串最多 24000 字符。多实体分离、无效切削、孔的贯穿状态不符或边选择不唯一时停止。原生轮毂与阶梯轴的 C# 通道在保存重开后临时改变一项长度，检查实体重建，撤销并复核。仅当结果含 edit_verified=true 和 expressions 时，才能报告该项改参验证成功。不得据此推断支持任意已有零件编辑。
+
+## 修改已验证零件的副本
+
+先用同一后台连接器读取源任务的结果。只接受 completed 且 artifact_integrity=matched 的任务。以下示例把草图宽度从 22 mm 调到 18 mm。尖括号内两项必须替换为实际返回值。
+
+```json
+{
+  "shape": "native_edit",
+  "params": {
+    "source_task_id": "<源任务 task_id>",
+    "source_sha256": "<源任务 artifact_sha256>",
+    "kind": "native_sketch",
+    "base": {"length": 30, "width": 22, "height": 8},
+    "changes": {"width": 18}
+  }
+}
+```
+
+base 必须与源件实际输入一致。若源件也是编辑副本，合并上次的 base 和 changes 取得当前尺寸。只能修改输入的数值尺寸，不能改派生公式。离线预检不核对源文件。正式提交时重新检查任务、摘要和模型。结果为新任务，示例预期 4320 mm³。使用 C# 时核对 edit_verified=true，source_sha256 与源摘要相同，edited_sha256 与新 artifact_sha256 一致且不同于源摘要。若校验失败，保留记录并停止。其他应用创建的任意 PRT、装配件和 C# 轴承座编辑不在本轮范围内。
 
 ## Agent 自动检查顺序
 

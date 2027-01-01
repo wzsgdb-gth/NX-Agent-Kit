@@ -19,7 +19,8 @@ _BASIC = ("box", "sphere", "cylinder", "cone")
 _COMPOSITE = _BASIC + ("tube", "flange", "shaft", "plate")
 _PROFILES = _COMPOSITE + ("extrude", "array_plate", "revolve")
 _PY36 = _PROFILES + ("arc_extrude",)
-CSHARP_SHAPES = _PROFILES + ("compound", "parametric", "native_hub", "native_shaft")
+MANAGED_NATIVE = ("native_hub", "native_shaft", "native_sketch", "native_pattern", "native_nodes")
+CSHARP_SHAPES = _PROFILES + ("compound", "parametric") + MANAGED_NATIVE + ("native_edit",)
 _ERRORS = (OSError, RuntimeError, ValueError)
 
 
@@ -55,14 +56,18 @@ def _managed(root, directory, runner_build):
                     not build or build.split(".")[0] != runner_build.split(".")[0]
                     for build in versions)):
                 return dict(managed_state="build_mismatch")
+            limits = {}
+            if "native_edit" in CSHARP_SHAPES:
+                limits["native_edit"] = dict(kinds=list(MANAGED_NATIVE), copy_only=True)
+            for shape in ("compound", "parametric"):
+                if shape in CSHARP_SHAPES:
+                    limits[shape] = dict(solids=["box", "cylinder", "cone", "sphere"],
+                                         modes=["unite", "subtract", "intersect"],
+                                         first_profiles=["extrude", "revolve"],
+                                         cuts=["hole", "grid", "circle"],
+                                         finishes=["chamfer", "fillet"])
             return dict(managed_state="present", managed_layout=folder.relative_to(root).as_posix(),
-                        csharp_candidate=True, csharp_shapes=list(CSHARP_SHAPES),
-                        csharp_limits={shape: dict(solids=["box", "cylinder", "cone", "sphere"],
-                                                   modes=["unite", "subtract", "intersect"],
-                                                   first_profiles=["extrude", "revolve"],
-                                                   cuts=["hole", "grid", "circle"],
-                                                   finishes=["chamfer", "fillet"])
-                                       for shape in ("compound", "parametric") if shape in CSHARP_SHAPES})
+                        csharp_candidate=True, csharp_shapes=list(CSHARP_SHAPES), csharp_limits=limits)
         except FileNotFoundError:
             continue
         except _ERRORS:

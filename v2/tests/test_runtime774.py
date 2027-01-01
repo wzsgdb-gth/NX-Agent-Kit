@@ -69,7 +69,7 @@ class RuntimeRouting(TestCase):
             self.assertTrue(report["legacy_python"])
             self.assertIn("sphere", report["supported_shapes"])
             self.assertNotIn("sphere", report["csharp_shapes"])
-        self.assertIsNone(runtime.select(self.root, "native_edit")["channel"])
+        self.assertEqual(runtime.select(self.root, "native_edit")["channel"], "csharp")
 
     def test_no_reference_mixing_or_execution_on_unsupported_python(self):
         (self.bin / "python27.dll").touch()
@@ -83,7 +83,7 @@ class RuntimeRouting(TestCase):
         self.assertEqual(report["channel"], "csharp")
         self.assertEqual(report["supported_shapes"], list(runtime.CSHARP_SHAPES))
         self.assertFalse(report["execution_authorized"])
-        self.assertIsNone(runtime.select(self.root, "native_edit")["channel"])
+        self.assertEqual(runtime.select(self.root, "native_edit")["channel"], "csharp")
 
     def test_unknown_is_not_host_python(self):
         for name in ("python3.dll", "python37_d.dll", "python312.zip", "python37.dll.bak"):
@@ -151,13 +151,13 @@ class RuntimeRouting(TestCase):
         self.assertEqual(decision["channel"], "python")
         self.managed(self.bin)
         self.assertEqual(runtime.select(self.root, "flange")["channel"], "csharp")
-        for shape in ("compound", "parametric", "native_hub", "native_shaft"):
+        for shape in ("compound", "parametric", *runtime.MANAGED_NATIVE, "native_edit"):
             chosen = runtime.select(self.root, shape)
             self.assertEqual(chosen["channel"], "csharp")
             self.assertFalse(chosen["python_candidate"])
         self.assertEqual(chosen["csharp_limits"]["compound"]["solids"], ["box", "cylinder", "cone", "sphere"])
         self.assertEqual(chosen["csharp_limits"]["parametric"]["cuts"], ["hole", "grid", "circle"])
-        self.assertIsNone(runtime.select(self.root, "native_edit")["channel"])
+        self.assertEqual(runtime.select(self.root, "native_edit")["channel"], "csharp")
 
     @staticmethod
     def header(code):
@@ -262,7 +262,7 @@ class RuntimeRouting(TestCase):
                 self.assertEqual(result["channel"], "csharp")
                 self.assertEqual(result["reason"], "managed_without_python")
                 self.assertEqual(result["supported_shapes"], list(runtime.CSHARP_SHAPES))
-                result = runtime.select(self.root, "native_edit")
+                result = runtime.select(self.root, "native_bearing")
                 self.assertIsNone(result["channel"])
                 self.assertEqual(result["reason"], case)
         (self.bin / "NXOpen.pyd").touch()
