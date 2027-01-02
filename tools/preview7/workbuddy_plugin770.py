@@ -22,7 +22,7 @@ CANDIDATE_VERSION = "0.7.76"
 # from argv, environment, the supplied archive or a sibling checksum file.
 # Historical rehearsal only (1e0c5cd, engine e5b4bb5, 28 shapes / 3 guide tools):
 # c132e6878b85a652f4ee21d0b055de54a61073555b1b0774cd70b91252e0d979
-CANDIDATE_ENGINE = None
+CANDIDATE_ENGINE = "d31dfcb0eb391802e84d4d5d5a9568e8c4fbe5bf04e0734e243d165a4a794fd7"
 CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"]
 GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface", "nxak_operation_info")
 SKILL_SECTION = "## 0.7.76 候选插件"
