@@ -9,6 +9,7 @@ import feature_plan
 import operations771
 import chains771
 import holes771
+import drawing_verify775
 import conflicts771
 import repair771
 import step_retry771
@@ -139,13 +140,15 @@ def compile_plan(document):
         raise ValueError("limit to 40 display stages")
     _check_layout(steps, target["size_mm"])
     conflicts771.check_conflicts(steps)
-    hole_count = holes771.check_holes(document.get("hole_groups", []), dims, steps)
+    groups = document.get("hole_groups", [])
+    hole_count = holes771.check_holes(groups, dims, steps)
     check_refs = set(_refs(document.get("chains", []))) | set(_refs(document.get("hole_groups", [])))
     return steps, dict(title=d["title"], image_sha256=image,
                        digest=hashlib.sha256(canonical(document).encode("ascii")).hexdigest(),
                        operations=len(steps), stages=stages, assumptions=d["assumptions"],
                        size_mm=target["size_mm"], linked=sorted(refs & set(dims)),
                        chain_count=chain_count, hole_count=hole_count,
+                       unchecked_cuts=holes771.unchecked_cuts(groups, steps),
                        check_only=sorted((check_refs & set(dims))-refs),
                        unused=sorted(set(dims)-refs-check_refs), volume_checked="volume_mm3" in target)
 
@@ -179,28 +182,36 @@ def _bore_faces(nx, session):
 
 
 def read_holes(nx, session, document, steps):
-    """Confirm remaining inner cylindrical surfaces, not a thread or depth certificate."""
+    """Check the actual inner wall intervals of declared cylindrical cuts."""
     groups = document.get("hole_groups", [])
     if not groups:
         return []
-    faces = list(_bore_faces(nx, session))
+    faces = [dict(axis=axis, start=lo, end=hi, center=[u,v], diameter=2*r)
+             for axis,lo,hi,u,v,r in _bore_faces(nx, session)]
+    result = drawing_verify775.verify_wall_spans(document, steps, faces)
+    partial = holes771.unchecked_cuts(groups, steps)
+    for issue in result["issues"]:
+        if partial and issue["code"] in ("missing_hole_dimensions", "unexpected_walls"):
+            continue
+        index = issue.get("index")
+        if index:
+            raise ValueError("step %d (%s): %s" % (index, steps[index-1][0], issue["code"]))
+        raise ValueError("hole verification failed: " + issue["code"])
     measured = list(steps)
     rows = []
     for group in groups:
         for index in group["indices"]:
             op = steps[index-1]
-            _, _, _, axis, start, end, u, v, r = op
-            matches = []
-            for other, low, high, a, b, radius in faces:
-                if (axis == other and min(high, end)-max(low, start) > 1e-7
-                        and math.hypot(a-u, b-v) <= .001 and abs(2*(r-radius)) <= .001):
-                    matches.append((a, b, radius))
-            if not matches:
-                raise ValueError("step %d (%s): internal cylindrical surface missing" % (index, op[0]))
-            a, b, radius = min(matches, key=lambda row: math.hypot(row[0]-u, row[1]-v)+abs(row[2]-r))
-            measured[index-1] = tuple(op[:6]) + (a, b, radius)
-            rows.append(dict(index=index, axis=axis, center=[a,b], diameter=2*radius,
-                             surfaces=len(matches)))
+            walls = [faces[m["row"]] for m in result["matches"] if m["index"] == index]
+            if not walls:
+                raise ValueError("step %d (%s): missing wall" % (index, op[0]))
+            for wall in walls:
+                a, b = wall["center"]
+                if (math.hypot(a-op[6], b-op[7]) > .001 or abs(wall["diameter"]-2*op[8]) > .001):
+                    raise ValueError("step %d (%s): changed cylinder" % (index, op[0]))
+            measured[index-1] = tuple(op[:6]) + (a, b, wall["diameter"]/2)
+            rows.append(dict(index=index, axis=op[3], center=[a,b], diameter=wall["diameter"],
+                             surfaces=len(walls), spans=sorted([w["start"],w["end"]] for w in walls)))
     holes771.check_holes(groups, drawing771.validate_drawing(document["drawing"]), measured)
     return rows
 

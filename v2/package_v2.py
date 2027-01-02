@@ -469,6 +469,7 @@ V2_FILES = [
     "section_matrix776.py",
     "tests/test_section_matrix776.py",
     "blind_reference776.py",
+    "blind_evidence776.py",
     "tests/test_blind_reference776.py",
     "section_compare776.py",
     "tests/test_section_compare776.py",

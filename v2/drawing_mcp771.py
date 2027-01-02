@@ -43,6 +43,7 @@ class Session:
         self.pending = None
         self.prepared = None
         self.binding = live.identity()
+        self.reviews = {}
 
     def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None, image_base64=""):
         with self.lock:
@@ -154,6 +155,11 @@ class Session:
                 raise ValueError("review and prepare in this session first")
             path = channel.state_path(live.PROFILE)
             raw = self.pending[-1]
+            if task_id in self.reviews:
+                raise ValueError("already submitted; query status only")
+            if len(self.reviews) >= 64:
+                del self.reviews[next(iter(self.reviews))]
+            self.reviews[task_id] = (raw, pid)
             self.pending = None
             tracking = dict(digest=digest, task_id=task_id, pid=pid, retry_allowed=False)
             try:
@@ -169,14 +175,32 @@ class Session:
                 pass
             return dict(tracking, state="uncertain", retry=False)
 
-    def status(self, task_id):
+    def status(self, task_id, document_json="", expected_pid=None):
         import drawing_receipt776
         import re
         if not isinstance(task_id, str) or not re.fullmatch("[0-9a-f]{32}", task_id):
             raise ValueError("invalid task id")
         try:
-            return drawing_receipt776.read(live.receipt_path(task_id), task_id, self.binding)
-        except (OSError, ValueError, RuntimeError):
+            with self.lock:
+                reviewed = self.reviews.get(task_id)
+            data = drawing_receipt776.read(live.receipt_path(task_id), task_id, self.binding)
+            if data["state"] == "unknown":
+                return data
+            if document_json or expected_pid is not None:
+                if type(expected_pid) is not int or expected_pid < 1:
+                    raise ValueError("expected PID required with reviewed plan")
+                supplied = (plan771.canonical(plan771.parse(document_json)), expected_pid)
+                if reviewed and supplied != reviewed:
+                    raise ValueError("session review mismatch")
+                reviewed = supplied
+            matched = False
+            if reviewed:
+                raw, pid = reviewed
+                if not drawing_receipt776.verify_review(data, plan771.parse(raw), pid):
+                    raise ValueError("review mismatch")
+                matched = True
+            return dict(data, review_matched=matched)
+        except (OSError, ValueError, RuntimeError, TypeError, KeyError, OverflowError):
             return dict(state="unknown", task_id=task_id, retry_allowed=False)
 
 
@@ -221,9 +245,10 @@ def serve(image_path):
         return agent.submit(digest, task_id, pid)
 
     @mcp.tool()
-    def nxak_drawing_status(task_id: str) -> dict[str, object]:
-        """Read the matching live receipt. Inspect repairs and step_index. Only completed counts as success."""
-        return agent.status(task_id)
+    def nxak_drawing_status(task_id: str, document_json: str = "", expected_pid: StrictInt | None = None) -> dict[str, object]:
+        """Read only. After restart supply original reviewed document_json and expected_pid together.
+        Require completed and review_matched=true for verified completion. Never resubmit on uncertainty."""
+        return agent.status(task_id, document_json, expected_pid)
 
     import compound_front776
     compound_front776.register(mcp)

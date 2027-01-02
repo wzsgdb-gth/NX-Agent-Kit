@@ -23,6 +23,8 @@ class DrawingPlan(unittest.TestCase):
         steps, summary = live.load_engine().compile_plan(self.doc)
         self.assertEqual(len(steps), 9)
         self.assertEqual(summary["operations"], 9)
+        self.assertEqual(summary["hole_count"], 0)
+        self.assertEqual(summary["unchecked_cuts"], list(range(3, 10)))
         self.assertTrue(summary["volume_checked"])
         self.assertEqual(summary["unused"], [])
         self.assertEqual(summary["digest"], plan771.compile_plan(self.doc)[1]["digest"])
@@ -139,6 +141,11 @@ class DrawingPlan(unittest.TestCase):
                 receipt = bridge.Session().status(task)
                 self.assertEqual(receipt["state"], "cancelled")
                 self.assertEqual(receipt["digest"], key)
+                self.assertFalse(receipt["review_matched"])
+                self.assertTrue(client.status(task)["review_matched"])
+                self.assertTrue(bridge.Session().status(task, self.raw, os.getpid())["review_matched"])
+                self.assertEqual(client.status(task, self.raw, os.getpid()+1)["state"], "unknown")
+                self.assertEqual(bridge.Session().status(task, self.raw)["state"], "unknown")
                 with self.assertRaises(ValueError):
                     client.submit(key, task, os.getpid())
 
@@ -223,6 +230,68 @@ class DrawingBackground(unittest.TestCase):
         self.assertEqual(len(args["params"]["steps"]), 9)
         self.assertAlmostEqual(recipe(args)[2], 83842.8247390044)
         csharp774.validate(args)
+
+    def test_partial_hole_checks_report_expanded_indices(self):
+        import drawing_background775
+        _, summary = plan771.compile_plan(self.doc)
+        self.assertEqual((summary["hole_count"], summary["unchecked_cuts"]), (7, []))
+        group = self.doc["hole_groups"][1]
+        for key in ("indices", "centers"):
+            group[key].pop(2)
+        steps, summary = plan771.compile_plan(self.doc)
+        self.assertEqual((summary["hole_count"], summary["unchecked_cuts"]), (6, [6]))
+        summary["unchecked_cuts"].clear()
+        result = drawing_background775.candidate(self.doc, steps, summary)
+        self.assertFalse(result["ready"])
+        self.assertEqual(result["unchecked_cuts"], [6])
+        self.assertNotIn("submit_arguments", result)
+
+    def test_open_notch_is_an_unchecked_cut_not_a_declared_bore(self):
+        self.doc.pop("hole_groups")
+        self.doc["target"].pop("volume_mm3")
+        self.doc["steps"][2:] = [dict(stage="Notch", mode="cut", shape="cyl", axis="Z",
+                                     start=-1, end=11, center=[48, 0], radius=4)]
+        result = bridge.Session().review(json.dumps(self.doc))
+        self.assertEqual((result["hole_count"], result["unchecked_cuts"]), (0, [3]))
+        self.assertFalse(result["background"]["ready"])
+        self.assertEqual(result["background"]["unchecked_cuts"], [3])
+
+    def read_walls(self, faces):
+        steps, _ = plan771.compile_plan(self.doc)
+        with patch.object(plan771, "_bore_faces", return_value=faces):
+            return plan771.read_holes(None, None, self.doc, steps)
+
+    def test_live_mount_wall_spans_and_extra_cut(self):
+        bolts = [("Z", 0, 10, x, y, 4) for x, y in self.doc["hole_groups"][1]["centers"]]
+        valid = [("Z", 0, 24, 0, 0, 12)] + bolts
+        rows = self.read_walls(valid)
+        self.assertIsInstance(rows, list)
+        self.assertEqual(len(rows), 7)
+        self.assertEqual(rows[0]["spans"], [[0, 24]])
+        for name, faces in (
+            ("short bore", [("Z", 0, 23, 0, 0, 12)] + bolts),
+            ("extra bore", valid + [("Z", 0, 10, 0, 36, 2)]),
+        ):
+            with self.subTest(case=name), self.assertRaises(ValueError):
+                self.read_walls(faces)
+
+    def test_live_fork_requires_both_ear_walls(self):
+        self.doc = plan771.parse((HERE/"examples/checked-fork771.json").read_text("utf8"))
+        feet = [("Z", 0, 10, x, y, 4) for x, y in self.doc["hole_groups"][1]["centers"]]
+        ears = [("X", -32, -22, 0, 45, 7), ("X", 22, 32, 0, 45, 7)]
+        rows = self.read_walls(ears + feet)
+        self.assertEqual(len(rows), 5)
+        self.assertEqual(rows[0]["spans"], [[-32, -22], [22, 32]])
+        for ear in ears:
+            with self.subTest(remaining=ear), self.assertRaises(ValueError):
+                self.read_walls([ear] + feet)
+
+    def test_live_no_declared_group_skips_readback(self):
+        self.doc.pop("hole_groups")
+        steps, _ = plan771.compile_plan(self.doc)
+        with patch.object(plan771, "_bore_faces") as read:
+            self.assertEqual(plan771.read_holes(None, None, self.doc, steps), [])
+            read.assert_not_called()
 
     def test_no_hole_checks(self):
         self.doc.pop("hole_groups")

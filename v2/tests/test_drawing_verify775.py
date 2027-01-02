@@ -5,7 +5,7 @@ import math
 from pathlib import Path
 import unittest
 
-from drawing_verify775 import verify
+from drawing_verify775 import verify, verify_wall_spans
 import plan771
 
 
@@ -28,6 +28,39 @@ class VerifyDrawing(unittest.TestCase):
 
     def result(self):
         return verify(self.doc, self.steps, self.data)
+
+    def test_wall_only_comparison_has_no_body_or_volume_dependency(self):
+        from unittest.mock import patch
+        self.doc["target"].pop("volume_mm3")
+        rows = list(reversed(self.data["holes"]))
+        rows[0]["center"] = tuple(rows[0]["center"])
+        before = copy.deepcopy(rows)
+        with patch("builtins.__import__", side_effect=AssertionError("unexpected import")):
+            result = verify_wall_spans(self.doc, self.steps, rows)
+        self.assertEqual(set(result), {"verified", "issues", "expected_walls", "matches"})
+        self.assertTrue(result["verified"], result)
+        self.assertEqual(result["expected_walls"], 7)
+        self.assertEqual(len(result["matches"]), 7)
+        self.assertEqual(before, rows)
+
+    def test_wall_only_rejects_partial_extra_unchecked_and_invalid_evidence(self):
+        rows = self.data["holes"]
+        for sample, issue in (([dict(rows[0], end=.01)] + rows[1:], "wall_mismatch"),
+                              (rows + [wall("Z", [22, 0], 1, 0, 1)], "unexpected_walls"),
+                              (rows[1:], "wall_mismatch"),
+                              ([], "missing_wall_or_wrong_axis"),
+                              ([dict(rows[0], start=True)], "invalid_hole_evidence"),
+                              (rows*74, "invalid_hole_evidence")):
+            with self.subTest(issue=issue):
+                result = verify_wall_spans(self.doc, self.steps, sample)
+                self.assertFalse(result["verified"])
+                self.assertIn(issue, [item["code"] for item in result["issues"]])
+                full = verify(self.doc, self.steps, dict(self.data, holes=sample))
+                self.assertEqual({k:full[k] for k in result}, result)
+        self.doc.pop("hole_groups")
+        result = verify_wall_spans(self.doc, self.steps, [])
+        self.assertFalse(result["verified"])
+        self.assertEqual(result["issues"], [dict(code="missing_hole_dimensions", indices=list(range(3,10)))])
 
     def test_mount_shuffled(self):
         snapshot = copy.deepcopy((self.data, self.doc, self.steps))
@@ -91,7 +124,11 @@ class VerifyDrawing(unittest.TestCase):
         result = self.result()
         self.assertTrue(result["ok"], result)
         self.assertEqual(6,result["expected_walls"])
+        walls = verify_wall_spans(self.doc, self.steps, self.data["holes"])
+        self.assertTrue(walls["verified"])
+        self.assertEqual(walls["expected_walls"], 6)
         self.data["holes"].pop(0)
+        self.assertFalse(verify_wall_spans(self.doc, self.steps, self.data["holes"])["verified"])
         self.assertFalse(self.result()["ok"])
         self.data["holes"][0]["end"] = 32
         self.assertFalse(self.result()["ok"])
@@ -102,6 +139,9 @@ class VerifyDrawing(unittest.TestCase):
         self.assertTrue(self.result()["ok"])
         self.data["holes"][0]["center"] = [35.992,0]
         self.assertIn("web_too_thin", [i["code"] for i in self.result()["issues"]])
+        walls = verify_wall_spans(self.doc, self.steps, self.data["holes"])
+        self.assertFalse(walls["verified"])
+        self.assertIn("web_too_thin", [i["code"] for i in walls["issues"]])
 
     def test_attachment_is_bound_per_review(self):
         import base64
@@ -204,8 +244,10 @@ class VerifyDrawing(unittest.TestCase):
     def test_rotated_ear(self):
         from drawing_verify775 import _bounds, _overlap
         op = ("ear","add","poly","Y",-5,5,[(0,-6),(20,-6),(20,6,26,0),(0,6)])
-        box = _bounds(op)
-        self.assertEqual(box, [(0,26),(-5,5),(-6,6)])
-        self.assertTrue(_overlap(op,1,20,0,4,box))
+        from unittest.mock import patch
+        with patch("builtins.__import__", side_effect=AssertionError("unexpected import")):
+            box = _bounds(op)
+            self.assertEqual(box, [(0,26),(-5,5),(-6,6)])
+            self.assertTrue(_overlap(op,1,20,0,4,box))
         with self.assertRaises(ValueError):
             _overlap(op,1,23,2,3,box)

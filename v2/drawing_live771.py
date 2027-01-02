@@ -14,7 +14,7 @@ import time
 
 
 HERE = Path(__file__).resolve().parent
-ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "chains771", "holes771", "conflicts771", "repair771", "step_retry771", "plan771")
+ENGINE = ("solid_ops", "feature_plan", "drawing771", "operations771", "chains771", "holes771", "conflicts771", "repair771", "step_retry771", "outline776", "drawing_background775", "drawing_verify775", "plan771")
 SOURCES = ("drawing_live771", "channel") + ENGINE
 PROFILE = "drawing771"
 REQUEST = "nxak_draw_once:"
@@ -155,6 +155,10 @@ def display(nx, part):
 
 
 def dialog(summary, task):
+    missing = summary["unchecked_cuts"]
+    warning = ("Unmeasured cylindrical cuts (steps): " +
+               ", ".join(map(str, missing[:12])) + (" ..." if len(missing) > 12 else "")
+               if missing else "No ungrouped cylindrical cuts.")
     size = " x ".join(format(value, ".8g") for value in summary["size_mm"])
     return "\n".join([
         "Build ONE new unsaved metric part from the Agent's plan?",
@@ -163,6 +167,8 @@ def dialog(summary, task):
         "Size (mm) " + size + "    Operations " + str(summary["operations"]),
         "Stages " + str(len(summary["stages"])),
         "Equivalent retries after verified undo: once per step, up to 3 total.",
+        warning,
+        "Checks declared centers, diameters and axial wall spans. Threads and open cuts not certified.",
         "Drawing " + summary["title"],
         "Volume check " + ("yes" if summary.get("volume_checked") else "no")
         + "    Unused dimensions " + str(len(summary.get("unused", []))),
@@ -209,6 +215,7 @@ def execute(nx, session, ask):
                   image_sha256=summary.get("image_sha256", ""),
                   volume_checked=summary.get("volume_checked", False),
                   chain_count=summary.get("chain_count", 0), hole_count=summary.get("hole_count", 0),
+                  unchecked_cuts=summary["unchecked_cuts"],
                   stage_count=len(summary["stages"]))
     report("awaiting_nx_confirmation")
     until = time.monotonic() + 300
@@ -261,10 +268,14 @@ def execute(nx, session, ask):
             raise RuntimeError("invalid measured volume")
         display(nx, part)
         readings = result.get("hole_readings", [])
-        if len(readings) != record["hole_count"]:
+        declared = [index for group in document.get("hole_groups", [])
+                    for index in group["indices"]]
+        if (len(readings) != record["hole_count"]
+                or [row["index"] for row in readings] != declared):
             raise ValueError("incomplete hole readback")
         completed = dict(record, state="completed", completed_operations=result["operations"],
-                         measured_holes=len(readings), solid_count=1, volume_mm3=volume,
+                         measured_holes=len(readings), hole_readings=readings,
+                         solid_count=1, volume_mm3=volume,
                          bounds_mm=result["bounds_mm"], feature_count=sum(1 for _ in part.Features))
         publish(completed)
         return completed

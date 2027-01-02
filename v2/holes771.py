@@ -67,6 +67,17 @@ def _check_group(group, steps, resolve, used):
         used.add(index)
 
 
+def unchecked_cuts(groups, steps):
+    """One-based expanded cylindrical cuts not covered by validated groups.
+
+    A cylindrical cutter can also form an open notch. Never infer a hole or
+    generate verification data from the cutting operation itself.
+    """
+    grouped = {i for group in groups for i in group["indices"]}
+    return [i for i, step in enumerate(steps, 1)
+            if step[1:3] == ("cut", "cyl") and i not in grouped]
+
+
 def check_holes(groups, dims, steps):
     """Return number of distinct checked cylindrical cuts, using one-based indices."""
     if type(groups) is not list or len(groups) > 200:

@@ -64,6 +64,17 @@ class CheckedDrawing(unittest.TestCase):
         self.doc["hole_groups"] = self.doc["hole_groups"][:1]
         steps, _ = plan771.compile_plan(self.doc)
         with patch.object(plan771, "_bore_faces", return_value=[("Z",0,6,0,0,12),("Z",9,24,0,0,12)]):
-            result = plan771.read_holes(None,None,self.doc,steps)
-            self.assertEqual(result[0]["surfaces"],2)
-            self.assertEqual(result[0]["diameter"],24)
+            # No material refills this bore in the drawing. A gap must fail.
+            with self.assertRaisesRegex(ValueError, "step 3"):
+                plan771.read_holes(None,None,self.doc,steps)
+
+    def test_both_ear_walls_measured(self):
+        doc = self.load("fork")
+        steps, _ = plan771.compile_plan(doc)
+        faces = [("X",22,32,0,45,7),("X",-32,-22,0,45,7)]
+        faces += [("Z",0,10,x,y,4) for x in (-45,45) for y in (-25,25)]
+        with patch.object(plan771, "_bore_faces", return_value=faces):
+            readings = plan771.read_holes(None,None,doc,steps)
+        row, = [r for r in readings if r["axis"]=="X"]
+        self.assertEqual(row["surfaces"], 2)
+        self.assertEqual(row["spans"], [[-32,-22],[22,32]])

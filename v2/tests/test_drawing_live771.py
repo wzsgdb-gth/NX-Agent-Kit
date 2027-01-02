@@ -19,9 +19,10 @@ class DrawingLive(unittest.TestCase):
         self.task = "ca"*16
         self.status = bridge.receipt_path(self.task)
         self.replace(bridge.time, "sleep", Mock())
-        self.summary = dict(title="Example", stages=["Base", "Drill"], operations=3,
+        self.summary = dict(unchecked_cuts=[2,3], title="Example", stages=["Base", "Drill"], operations=3,
                             digest="d"*64, assumptions=["Approximate"], size_mm=[40,20,5])
         self.engine = Mock()
+        self.engine.parse.return_value = {}
         self.engine.compile_plan.return_value = ([], self.summary)
         self.replace(bridge, "load_engine", Mock(return_value=self.engine))
         self.replace(bridge, "identity", Mock(return_value="screened"))
@@ -122,6 +123,9 @@ class DrawingLive(unittest.TestCase):
         self.assertEqual(result["digest"], self.summary["digest"])
         self.assertEqual(result["stages"], 2)
         self.assertEqual(result["completed_operations"], 3)
+        self.assertIn("Unmeasured cylindrical cuts (steps): 2, 3", self.ask.call_args[0][1])
+        self.assertEqual(result["unchecked_cuts"], [2, 3])
+        self.assertEqual(result["hole_readings"], [])
         self.assertFalse(result["retry_allowed"])
         self.assertFalse(result["saved"])
         self.assertEqual(result["solid_count"], 1)

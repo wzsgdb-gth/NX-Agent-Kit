@@ -7,7 +7,10 @@ image interpretation, a thread, surface finish or the entire boundary topology.
 import math
 
 import conflicts771
+import holes771
 import operations771
+from drawing_background775 import _round_end
+from outline776 import describe
 
 _AXES = "XYZ"
 _EPS = 1e-9
@@ -25,7 +28,6 @@ def _cap(op):
     """Use the same exact semicircle decomposition in all four orientations."""
     if op[2] != "poly" or not any(len(p) == 4 for p in op[6]):
         return None
-    from drawing_background775 import _round_end
     try:
         (stem, _), (disk, _) = _round_end(op)
     except ValueError:
@@ -37,7 +39,6 @@ def _bounds(op):
     cap = _cap(op)
     if not cap:
         if op[2] == "poly" and any(len(v) == 4 for v in op[6]):
-            from outline776 import describe
             try:
                 a, b, c, d = describe(op[6])["bounds"]
             except ValueError:
@@ -69,7 +70,6 @@ def _overlap(op, axis, u, v, r, box):
             if dist+radius < r or dist > r+radius:
                 return False
         if op[2] == "poly":
-            from outline776 import describe
             describe(op[6], [[u,v,r]])
             return True
     raise ValueError("intersecting or unsupported wall")
@@ -178,18 +178,35 @@ def verify(doc, steps, evidence):
         issues.append(dict(code="volume_unverified"))
     elif not math.isclose(measured, volume, rel_tol=1e-5):
         issues.append(dict(code="volume_mismatch", delta_mm3=measured-volume))
-    rows = evidence.get("holes")
+    walls = _verify_wall_spans(doc, steps, evidence.get("holes"), boxes)
+    issues.extend(walls["issues"])
+    report.update(matches=walls["matches"], expected_walls=walls["expected_walls"])
+    report["ok"] = report["verified"] = not issues
+    return report
+
+
+def verify_wall_spans(doc, steps, rows):
+    """Check all measured wall segments against a validated, expanded drawing.
+
+    Input rows are independent readings, never predictions or per-cut summaries.
+    This verdict covers walls only, not the body's volume, origin or topology.
+    """
+    return _verify_wall_spans(doc, steps, rows, [_bounds(step) for step in steps])
+
+
+def _verify_wall_spans(doc, steps, rows, boxes):
+    issues = []
+    report = dict(verified=False, issues=issues, expected_walls=0, matches=[])
     if type(rows) is not list or len(rows) > 512 or not all(_valid_wall(r) for r in rows):
         issues.append(dict(code="invalid_hole_evidence"))
         return report
-    resolve = operations771._resolver({k:v["mm"] for k,v in drawing["dimensions"].items()})
+    resolve = operations771._resolver({k:v["mm"] for k,v in doc["drawing"]["dimensions"].items()})
     expected = []
-    covered = set()
-    for group in doc.get("hole_groups", []):
+    groups = doc.get("hole_groups", [])
+    for group in groups:
         d = resolve(group["diameter"])
         tol = resolve(group["tolerance_mm"])
         for index, center in zip(group["indices"], group["centers"]):
-            covered.add(index)
             try:
                 spans = _walls(steps, boxes, index-1)
             except ValueError:
@@ -198,8 +215,7 @@ def verify(doc, steps, evidence):
                 issues.append(dict(code="wall_depth_unverified", index=index))
             for a,b in spans:
                 expected.append((index, group["axis"], tuple(map(resolve, center)), d, a, b, tol))
-    missing = [i for i, step in enumerate(steps, 1)
-               if step[1:3] == ("cut", "cyl") and i not in covered]
+    missing = holes771.unchecked_cuts(groups, steps)
     if missing:
         issues.append(dict(code="missing_hole_dimensions", indices=missing))
     report["expected_walls"] = len(expected)
@@ -207,7 +223,7 @@ def verify(doc, steps, evidence):
         issues.append(dict(code="wall_budget_exceeded"))
         return report
     report["matches"] = _match(expected, rows, issues)
-    for group in doc.get("hole_groups", []):
+    for group in groups:
         min_web = resolve(group.get("min_web_mm", 0))
         indices = set(group["indices"])
         group_rows = [m for m in report["matches"] if m["index"] in indices]
@@ -217,9 +233,10 @@ def verify(doc, steps, evidence):
                 q = rows[prior["row"]]
                 if min(r["end"],q["end"]) <= max(r["start"],q["start"])+_EPS:
                     continue
-                web = math.dist(r["center"], q["center"])-(r["diameter"]+q["diameter"])/2
+                distance = math.hypot(r["center"][0]-q["center"][0], r["center"][1]-q["center"][1])
+                web = distance - (r["diameter"]+q["diameter"])/2
                 if web+_EPS < min_web:
                     issues.append(dict(code="web_too_thin", indices=[member["index"], prior["index"]],
                                        web_mm=web, required_mm=min_web))
-    report["ok"] = report["verified"] = not issues
+    report["verified"] = not issues
     return report

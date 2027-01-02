@@ -33,10 +33,25 @@ _BUILDS = {
                   "2ee942e1ed87fd96228b14c7c3387a529fb6aa5cc1db3328d363774ccec9fcaa",
                   "11cfd5e98cd0fb14ef54a7707ffb23f35a7ebb8fdef6b2fb1f0aad33105d1b37"),
 }
-_JOURNAL = b"""import NXOpen
-session = NXOpen.Session.GetSession()
-if session.Parts.Work is None and session.Parts.Display is None:
-    print("NXAK776-EMPTY-SESSION", flush=True)
+_RECEIPT = "nxak776.stages"
+_STAGES = ("journal_entered", "nxopen_imported", "session_acquired", "empty_session")
+_JOURNAL = br"""import os
+try:
+    trace = open(os.environ["NXAK776_RECEIPT"], "xb", buffering=0)
+except (KeyError, OSError):
+    print("NXAK776-TRACE-UNAVAILABLE", flush=True)
+    raise
+with trace:
+    trace.write(b"journal_entered\n")
+    import NXOpen
+    trace.write(b"nxopen_imported\n")
+    session = NXOpen.Session.GetSession()
+    trace.write(b"session_acquired\n")
+    if session.Parts.Work is None and session.Parts.Display is None:
+        trace.write(b"empty_session\n")
+        print("NXAK776-EMPTY-SESSION", flush=True)
+    else:
+        trace.write(b"nonempty_session\n")
 """
 _MEMORY = 2 * 1024**3
 _CPU_MS = 30000
@@ -62,7 +77,8 @@ def _environment(root, work, system):
     env = dict.fromkeys(("TMP", "TEMP", "TMPDIR", "HOME", "USERPROFILE",
                          "LOCALAPPDATA", "APPDATA", "UGII_TMP_DIR"), output)
     env.update(SYSTEMROOT=system, WINDIR=system, UGII_BASE_DIR=str(root),
-               UGII_ROOT_DIR=str(root / "UGII"), PATH=str(root / "NXBIN"))
+               UGII_ROOT_DIR=str(root / "UGII"), PATH=str(root / "NXBIN"),
+               NXAK776_RECEIPT=str(work / "output" / _RECEIPT))
     return env
 
 
@@ -116,7 +132,14 @@ def _runner(box, job, sid, root, work, state):
         state["stage"] = "resume"
         iso._require(box._resume(info.thread) == 1)
         state.update(runner_resumed=True, stage="runner_wait")
-        state["exit_code"] = proc.wait(timeout=_TIMEOUT)
+        try:
+            state["exit_code"] = proc.wait(timeout=_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            # Never read a live worker's output. A partial trace is diagnostic only.
+            proc.kill()
+            proc.wait(timeout=2)
+            state["journal_stage"] = _progress(work)
+            raise
 
 
 _SIGNALS = {
@@ -155,8 +178,29 @@ def _diagnostics(work):
     return count, signals
 
 
-def _classify(log, status):
-    if status == 0 and b"NXAK776-EMPTY-SESSION" in log.splitlines():
+def _progress(work):
+    """Only an exact, bounded prefix of the fixed protocol is meaningful."""
+    path = iso._local(work / "output") / _RECEIPT
+    if not os.path.lexists(path):
+        return "unobserved"
+    info = iso._local(path).stat()
+    iso._require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_size <= 128)
+    with path.open("rb") as stream:
+        raw = stream.read(129)
+    prefix = b""
+    for stage in _STAGES:
+        if stage == "empty_session" and raw == prefix + b"nonempty_session\n":
+            return "nonempty_session"
+        prefix += stage.encode("ascii") + b"\n"
+        if raw == prefix:
+            return stage
+    return "invalid_trace"
+
+
+def _classify(log, status, stage):
+    lines = log.splitlines()
+    if (status == 0 and stage == "empty_session" and lines.count(b"NXAK776-EMPTY-SESSION") == 1
+            and b"NXAK776-TRACE-UNAVAILABLE" not in lines):
         return "read_only_session_observed"
     if status in (0xc0000022, 0xc0000135, 0xc0000142):
         return {0xc0000022: "access_denied", 0xc0000135: "dependency_unavailable",
@@ -188,17 +232,22 @@ def _exercise(box, job, root, base, stack, state):
         (work / "output" / "Packages" / guard.name / "AC" / "Temp").mkdir(parents=True)
         with (work / "probe.py").open("xb") as stream:
             stream.write(_JOURNAL)
+        iso._require(not os.path.lexists(work / "output" / _RECEIPT))
+        state["ascii_staging"] = str(work).isascii()
         _runner(box, job, sid, root, work, state)
         state["stage"] = "postflight"
         iso._verify_stage(stage, sentinel, listeners, observed)
         iso._require((work / "probe.py").read_bytes() == _JOURNAL)
+        state["journal_stage"] = _progress(work)
         with iso._local(work / "runner.log").open("rb") as stream:
             log = stream.read(1024 * 1024 + 1)
         iso._require(len(log) <= 1024 * 1024)
         count, signals = _diagnostics(work)
         state.update(scratch_logs=count, console_bytes=len(log),
+                     trace_open_failed=b"NXAK776-TRACE-UNAVAILABLE" in log.splitlines(),
+                     console_receipts=log.splitlines().count(b"NXAK776-EMPTY-SESSION"),
                      diagnostic_keywords=sorted(signals | _signals(log)))
-        return _classify(log, state["exit_code"])
+        return _classify(log, state["exit_code"], state["journal_stage"])
     finally:
         guard.close()
 
@@ -206,7 +255,8 @@ def _exercise(box, job, root, base, stack, state):
 def probe(build):
     state = dict(scope="fixed_read_only_nx_probe", status="rejected", execution_authorized=False,
                  retry_allowed=False, runner_resumed=False, runner_constraints_verified=False,
-                 profile_controls_passed=False, license_settings_forwarded=False)
+                 profile_controls_passed=False, license_settings_forwarded=False,
+                 journal_stage="unobserved")
     if type(build) is not str or build not in _BUILDS:
         return dict(state, reason="unsupported_build")
     state.update(build=build, runner_sha256=_BUILDS[build][1],

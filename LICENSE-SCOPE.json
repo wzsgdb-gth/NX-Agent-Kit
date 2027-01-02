@@ -338,6 +338,7 @@
     "v2/binding_trial.py",
     "v2/blend_ops776.py",
     "v2/blind776.py",
+    "v2/blind_evidence776.py",
     "v2/blind_reference776.py",
     "v2/bootstrap.py",
     "v2/box_journal.py",

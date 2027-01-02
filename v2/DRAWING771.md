@@ -71,7 +71,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 ## 纠错与后台成品反查（Dev2）
 
 1. 在 nxak_drawing_review 中传入 document_json 并设 suggest_repair=true。单个非阵列、非镜像圆柱切削的数值孔心或半径与独立标注冲突时可返回 repair。此时 reviewed=false，旧审阅失效。逐项核对 changes 与原图，重新审阅 candidate_document，确认 digest 等于 candidate_digest。不要篡改标注、忽略错误或把修复建议直接当作执行授权。
-2. 在同一个后台服务确认 completed、artifact_integrity=matched 后，经授权用 nx_background_inspect 传 task_id、drawing_json（最终审阅的完整原文字符串）和 plan_digest（该次审阅的 digest），不混用旧选边参数。会再次占用 UG 许可，在隔离进程重开副本。可用 examples/checked-fork771.json 检查两耳的横孔和四个底孔。
+2. 在同一个后台服务确认 completed、artifact_integrity=matched 后，经授权用 nx_background_inspect 传 task_id、drawing_json（最终审阅的完整原文字符串）和 plan_digest（该次审阅的 digest），不混用旧选边参数。会再次占用 UG 许可，在隔离进程重开副本。可用 examples/checked-fork771.json 检查两耳的横孔和四个底孔。1872 和 2612 后台重开、2612 前台均实测得到 Ø14 横孔的两段 X 向孔壁 [−32, −22] 和 [22, 32] mm，另有四段 Ø8 底孔。这里只核验已声明的尺寸与孔壁，未绑定原始图像，不计入陌生图纸盲测。
 3. 查看 drawing_check.verified、issues、matches 和 measurements。仅核对绑定任务的实体数、绝对外廓、体积、轴向孔中心、直径、孔壁区间及声明的净距。外廓和孔壁轴向偏差限 0.01 mm，体积相对误差 1e-5，孔心和直径按组内公差。分离的两段内壁分开检查。失败后保留任务号，依据偏差复核原图，不自动重交。原图像素、隐藏结构、非圆槽局部尺寸、螺纹及完整制造公差未验证。drawing_verified 始终为 false。不能用本报告代替加工检验。
 
 ## 配置和演示
@@ -82,7 +82,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 2. 识别比例、方向、剖切、轴线、孔位和单位，核对尺寸链。建议统一用 X 横、Y 纵、Z 高。列明估算。关键尺寸矛盾或看不清时先向用户澄清。避免用像素比推定精密尺寸。先定毛坯，再加料、切削、阵列或镜像。不要调固定零件入口。
 3. 自行生成下述 JSON，调用 nxak_drawing_review(document_json) 传字符串。逐项检查返回的展开操作、假设、未使用尺寸、外廓及体积。离线审阅会检查各步的材料范围，拦截明显悬空的加料、落空的切削和无新增材料时的重复切削。错误编号从 1 开始，按阵列及镜像展开后计数。检查保留圆弧范围及既有孔洞的不确定性，仍需 UG 验证实际相交情况。有效期 15 分钟，新审阅取代旧审阅。
 4. 仅当 background_only=false 且明确选择前台时才做第 4、5 步。先说明预计结果、简化和计划摘要。请用户在空闲 UG 用 Alt+F8 播放同一目录的 drawing_live771.py，180 秒内在同一 MCP 会话用 nxak_drawing_prepare(digest, expected_pid) 核对目标进程。仅在 prepared 且 PID 和摘要一致时记录 task_id，再调用一次 nxak_drawing_submit(digest, task_id, pid)。未取得目标 PID 时停止。先确认无其他等待中的同名桥。UG 可能短暂忙碌。由用户在 UG 对照计划编号和尺寸，决定是否确认。只新建未保存的毫米测试件。勿切换零件。
-5. 用 nxak_drawing_status(task_id) 查询同一任务。只把 task_id、pid 和 digest 均相同且 completed 的回执记为完成。unknown 或传输中断时保留原任务号，仅继续查询。offline 且 submitted=false 表示没有发送。uncertain 禁止重发。失败后检查 step_index 及撤销状态；rollback_uncertain 必须人工检查。修改计划需要重新审阅和授权。保留零件请另存为新文件。
+5. 用 nxak_drawing_status(task_id) 查询同一任务。服务保留最近 64 次提交的计划。重启或计划过期后，同时传入原审阅 document_json 和 expected_pid 重新核对。只把 task_id、pid 和 digest 均相同、review_matched=true 且 completed 的回执记为已核对完成。仅提供任务号跨会话读取时 review_matched=false，只能展示回执自报状态。该检查不能证明文件来源或图纸理解正确。unknown 或传输中断时保留原任务号，仅继续查询。offline 且 submitted=false 表示没有发送。uncertain 禁止重发。失败后检查 step_index 及撤销状态；rollback_uncertain 必须人工检查。修改计划需要重新审阅和授权。保留零件请另存为新文件。
 
 ## 执行失败时
 
@@ -139,3 +139,13 @@ $python = '.\.venv\Scripts\python.exe'
 ~~~
 
 客户端在同一新会话重做审阅并核对摘要。最多等待五分钟接入监听，接到授权请求后按任务号轮询。示例中的 $digest 需要填入刚才人工或 Agent 已审阅的完整摘要。重放已有计划不会重新理解图片。
+
+## 07.76 孔位与孔壁实测
+
+先看审阅结果的 `unchecked_cuts`。数字从 1 开始，指阵列展开后的圆柱切削步骤。未声明的切削可能是开放槽或半圆缺口，不能自动推定为孔。后台要求补齐声明。前台会在确认框中列出遗漏，回执保留完整序号。
+
+前台 `hole_count` 是声明的孔位数，`measured_holes` 是通过回读的数量。若两项都为零，表示没有执行逐孔验收。查看 `hole_readings` 中的步骤、轴向、中心、直径以及 `spans`。每段为沿指定坐标轴的实际起止位置，单位为毫米。双耳上的同一钻孔可有两段孔壁，中间没有材料的间隙不计入孔深。
+
+两条通道都检查已声明的内圆柱面。孔壁起止与长度各允许 0.01 mm 偏差。前台额外核对实际轴心、直径与建模指令的差值，最大为 0.001 mm。缺壁、短壁、中心或径差超限会导致验证失败。切削声明完整时，多余内壁也会导致失败。声明不全、线程中断或回执缺失时，不得声称逐孔核验全部通过。内圆柱面证据不能证明螺纹、表面质量或完整圆周。
+
+示例 `examples/checked-mount771.json` 声明了中心孔与六个安装孔，`examples/checked-fork771.json` 含双耳横孔。旧的 `examples/drawing771.json` 仅用于演示前台分步建模，保留为漏标对照。旧回执请用原版本核对，勿自动重提。

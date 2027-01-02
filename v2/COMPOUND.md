@@ -88,7 +88,7 @@ expect(60*60*h-n*pi*2.5**2*h)
 
 ## 关联草图
 
-首步 constrained_profile 输入 points（从首点起按顺序给出 4 至 64 个 XY 正交拐点，自动闭合）和 height。可追加 regenerate，包含同拓扑、同首点、同方向的新 points 与 height。expected_mm3 始终按修改后的终态计算。重开核对 degrees_of_freedom=0、驱动尺寸数与关联拉伸。单独的 section_prism 或 constrained_profile 也可以构成单步计划。
+首步 constrained_profile 输入 points（从首点起按顺序给出 3 至 64 个 XY 顶点，单个直线轮廓允许斜边，自动闭合，勿重复首点）和 height。可追加 regenerate，包含同拓扑、同首点的新 points 与 height。每条边的 X、Y 分量符号及各顶点转向必须保持。斜边通过水平和竖直分量驱动。非零分量至少为 0.01 mm，边长至少为 0.1 mm，不接受相交、共线退化或过近的非相邻边。expected_mm3 始终按修改后的终态计算。重开核对 degrees_of_freedom=0、驱动尺寸数与关联拉伸。独立直线轮廓拉伸还要逐条匹配顶底边、竖边和各平面的边界，端点偏差不超过 0.002 mm。后续切削改变外形时不按初始棱柱验收最终实体。单独的 section_prism 或 constrained_profile 也可以构成单步计划。
 
 工程图通道可把单轮廓线弧板及平行圆孔展开为 section_prism 与 profile_hole。要求所有圆孔有独立孔组、从端面进入且不相交。几何边距为正只说明孔未穿破外轮廓，不能保证壁厚符合工艺要求。反查仍须独立核对图纸，图像和三视图未核实时不得报告已核实。
 

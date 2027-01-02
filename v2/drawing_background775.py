@@ -3,6 +3,7 @@
 import math
 
 import drawing771
+import holes771
 
 
 def _bounds(p):
@@ -291,9 +292,8 @@ def candidate(doc, steps, summary):
     report = dict(ready=False, submitted=False, execution_verified=False,
                   drawing_verified=False, plan_digest=summary["digest"])
     dims = doc["drawing"]["dimensions"]
-    grouped = {i for group in doc.get("hole_groups", []) for i in group["indices"]}
-    missing = [i for i, step in enumerate(steps, 1)
-               if step[1:3] == ("cut", "cyl") and i not in grouped]
+    # Recompute the gate from document and steps, not an advisory summary.
+    missing = holes771.unchecked_cuts(doc.get("hole_groups", []), steps)
     if missing:
         return dict(report, reason="provide hole_groups for all cylindrical cuts", unchecked_cuts=missing)
     if summary["assumptions"] or summary["unused"] or any(

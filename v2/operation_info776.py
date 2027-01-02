@@ -49,8 +49,8 @@ _STEPS = {
     "section_prism": (dict(axis="Z", lo=0, hi=10, vertices=_RECT), "",
                       "X/Y/Z uses YZ/XZ/XY. After first XY pair, [u,v,arc_u,arc_v] ends an arc."),
     "constrained_profile": (dict(points=_RECT, height=10), "regenerate",
-                            "4..64 even XY corners, alternating horizontal and vertical. Do not repeat start."
-                            " Optional regenerate={points,height} must keep the anchor and edge directions."),
+                            "3..64 ordered XY vertices, one simple straight-sided loop. Slopes allowed. Do not repeat start."
+                            " Optional regenerate={points,height} must keep the anchor, each XY component sign and turn orientation."),
     "section_loft": (dict(axis="Z", sections=[dict(at=0, center=[0, 0], radius=3),
                                               dict(at=6, center=[0, 1], radius=2)]), "",
                      "X/Y/Z. 2..16 increasing stations, all {at,center,radius} or all {at,vertices}."),

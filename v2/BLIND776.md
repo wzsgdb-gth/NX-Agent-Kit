@@ -93,6 +93,39 @@ $witness = '<见证者独立提供的见证文件摘要>'
 
 工具在读答案前重查封存、答卷和见证。退出码 2 表示记录拒绝，0 仅表示命令处理成功。报告的 `groups` 按各组最终合格件数与整数百分比判定，`blind` 汇总 50 题。首次成功率按第一次通过数除以样本数，纠错后成功率按最后一次通过数除以样本数。`recovered` 表示纠错新增通过件数。尺寸准确率按全部应测尺寸加权。每题逐次列出已命中尺寸数、应测尺寸数、失败原因和耗时，保留首次耗时与含纠错总耗时。
 
-## 4. 可信边界
+## 4. 独立见证流水与正式评分
 
-摘要可检出与外部锚点不一致的修改，不能证明操作者没有提前看过题、见证者身份真实、设计族分类正确、原始回执真实或此前没有漏记失败。工具不验证数字签名，不读取原图、UG 或 PRT，也不会盲信本地记录代表实机完成。只有独立保管、独立见证、时戳及真实证据都已核实，外部验收方才能认定成绩。缺少任何一项均不可作为正式验收。报告始终标记 `provenance_verified_by_tool=false` 和 `release_authorized=false`。
+正式验收需要额外使用 `blind_reference776.py`。上面的基础核算命令只复算登记表，不能替代此项。独立见证者应在真实调用发生时记录事实，禁止由建模者的答卷反推或补造证据。所有原始证据留在独立保管者的本地私有目录。该目录与批次目录必须分离，不能互相嵌套。
+
+**出题前**，独立保管者先准备 `references.json`，字段见 `blind_reference776.py --help`。公开题单已封存、尚无任何作答时运行下列命令。将返回的 `reference` 和 `seal` 在外部保存并加时戳。
+
+~~~powershell
+$private = 'D:\Witness\batch01'
+& .\v2\.venv\Scripts\python.exe -I -S -B .\v2\blind_reference776.py seal $dir $private --seal $seal
+~~~
+
+**锁卷前**，见证者按真实发生的先后次序形成私有 `audit.json`。顶层仅含 `protocol`（固定 `nxak.observation776/1`）、`seal`、`reference`、`events`。将文件原始字节的 SHA-256 独立保存并加时戳，作为评分参数 `--audit`。不可从评分目录自行推定摘要。
+
+- `events` 覆盖全部 52 题的每次尝试，可交错记录不同题。每项必含全局序号 `sequence`、题号 `case`、题内序号 `attempt`、`drawing_sha256`、`mode`、`task_id`、`engine`、`build`、`state`、`elapsed_ms`、`receipt_sha256`。两种序号均从整数 1 连续递增。
+- 未完成项另含 `reason`。完成项另含 `artifact_sha256`、`reopen_sha256` 和 `inspection_sha256`。流水不含测量数值，后者由独立检查文件提供。任何失败和纠错均单独保留。
+- 每项保存独立采集的结果对象 `receipt-<task_id>.json`，至少核对 `task_id` 和 `state`。完成项还核对 `artifact_sha256` 和 `artifact_integrity`（须为 `matched`）。缺少真实回执时本批证据不全。
+- 原生回执原样保存。后台若原样返回 `unknown` 或 `interrupted`，只允许在流水和答卷中记作 `uncertain`，原因填 `unknown_state`，禁止重提。此类原生回执如含 `retry_allowed`，须为布尔值 false。其他状态须与答卷一致，不得把排队或运行中的任务记作终态。
+- 原生回执若另含 `case`、`drawing_sha256`、`build`、`engine`，须与本次记录一致。完成项如含 `reopened`，只接受布尔值 true。如含 `volume_mm3` 或 `reopened_mm3`，每个值都须为正数且与独立重开体积一致。仅为消除数值舍入差异，两数之差不得超过 0.000001 mm³ 和两数较大值的十亿分之一中的较大者。此容差不能扩大答案的合格区间。
+- 私有证据目录只放本批文件，顶层最多 1,024 项。`receipt-`、`model-`、`reopen-`、`inspection-` 是保留前缀，封存参考资料前不得出现。评分时逐项核对，文件名大小写须与约定一致。发现无对应尝试的回执、未完成任务的额外成品或其他未登记证据时暂停评分，原样保全并交见证者复核，禁止删除失败记录。
+- 全部 52 题含两项回归的成品摘要均不得复用任何题的原始件、参考 STEP、图像或图纸摘要。文件摘要不同仍需独立检查几何、编辑历史和原件保护情况。
+- 每个完成项还需保留 `model-<task_id>.prt`、`reopen-<task_id>.json` 和 `inspection-<task_id>.json`，对应上述三个摘要。PRT 限 512 MiB，仅读取字节计算摘要，不载入 NX。所有文件直接放在私有目录中，任务号使用完整的 32 位小写十六进制值。
+- 重开和检查文件共同字段为 `case`、`drawing_sha256`、`task_id`、`build` 和 `artifact_sha256`。重开文件另含 `reopened`（须为 true）和实测 `volume_mm3`。检查文件另含 `reopen_sha256`、`dimensions`、`checks`。两者字段必须完全匹配，不额外添加其他键。原始 NX 记录另行保管。凡实测缺项，按此前评分规则扣分，不得补填推算值。
+
+**锁卷后**，在私有目录生成 `reference_witness.json`，精确字段为 `seal`、`reference`、`lock`、`audit_sha256`、`custody_sha256`（实际保管记录摘要）和 `references_verified`（须为 true）。公开 `witness.json` 中的 `custody_sha256` 必须改用这份私有见证文件自身的字节摘要。两份见证的 `audit_sha256` 均须与锁卷前的独立摘要一致。保管者核对后按上节要求交接答案，评分者使用分别保存的外部摘要。
+
+~~~powershell
+$reference = '<封存参考资料时得到的摘要>'
+$audit = '<锁卷前外部保存的流水摘要>'
+& .\v2\.venv\Scripts\python.exe -I -S -B .\v2\blind_reference776.py score $dir $private --seal $seal --reference $reference --lock $lock --witness $witness --audit $audit
+~~~
+
+任何已登记证据的缺失、篡改、错序、次数或测量内容不一致都会在读取答案前拒绝。输出 `attempts_cross_checked` 为核对的尝试总数，包括回归与所有失败，不计为成功件数。
+
+## 5. 可信边界
+
+独立工具核对证据字节和记录一致性。它不能证明采集者身份、时戳真实性、未曝光或几何实测的真实性，也不能发现从未登记在任一方记录中的尝试。独立见证者仍须现场确认正式 MCP 调用、原件保护、NX 重开及几何检查。工具不验证数字签名，不读取原图或答案以外的几何参考模型，不执行任何外部文件。报告始终标记 `provenance_verified_by_tool=false` 和 `release_authorized=false`。缺少独立封存与真实验收，不得据此发布。

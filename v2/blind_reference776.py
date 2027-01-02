@@ -11,24 +11,34 @@ signed empty finding if none), unresolved (0), dimensions and checks (maps
 from every grading key to a digest of its signed definition, tolerances,
 operator and pass criteria). Edit cases additionally bind original_sha256.
 For multipart inputs, drawing_sha256 is the inventory digest of the original
-input manifest. Verify its components manually. Keep actual files offline.
+input manifest. Verify its components manually. Keep actual files offline. See BLIND776.md for the private evidence layout.
 
 Externally pin the returned reference hash AND the blind776 seal before
-disclosing inputs. Do not transfer private files to the modeler. After
+disclosing inputs. Do not transfer private files to the modeler. Before
+locking the public ledger, independently pin the witness's PRIVATE/audit.json
+and retain every task receipt, model, reopening and inspection. After
 blind776 lock, the witness prepares PRIVATE/reference_witness.json with
 seal, reference, lock, custody_sha256 (actual custody log), audit_sha256
 (same as witness.json), and references_verified=true. Set the public
 witness.json custody_sha256 to the SHA-256 of these exact private witness
 bytes. Pin the public witness digest externally. After taking custody of DIR,
-use "score DIR PRIVATE --seal ... --reference ... --lock ... --witness ...".
+use "score DIR PRIVATE --seal ... --reference ... --lock ... --witness ... --audit ...".
 The answers file is read only after all commitments and observations validate.
-This checks records, not physical files, authorship, ACLs or actual NX use.
+This checks evidence bytes and record consistency, not geometry, authorship,
+independent chronology, ACLs or actual NX use.
 """
 import argparse
 import json
 import os
 
+if __name__ == "__main__":
+    # Support isolated -I -S invocation without consulting the current directory.
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
 import blind776 as b
+import blind_evidence776 as evidence
 
 
 def _references(folder, spec, seal, reference):
@@ -70,7 +80,7 @@ def _references(folder, spec, seal, reference):
     return doc, b._freeze(folder, "reference_sealed", record, reference)
 
 
-def _witness(folder, private, seal, reference, lock, pin):
+def _witness(folder, private, seal, reference, lock, pin, audit):
     obs, _ = b._read(folder, "witness", b._pin(pin))
     b._keys(obs, ("lock", "basis", "all_attempts_observed", "custody_sha256", "audit_sha256"))
     b._check(obs["lock"] == lock and obs["basis"] == "independent_real_ug_mcp"
@@ -80,12 +90,12 @@ def _witness(folder, private, seal, reference, lock, pin):
                       "references_verified"))
     b._check(receipt["references_verified"] is True and receipt["seal"] == seal
              and receipt["reference"] == reference and receipt["lock"] == lock
-             and receipt["audit_sha256"] == obs["audit_sha256"], "witness_mismatch")
+             and receipt["audit_sha256"] == obs["audit_sha256"] == b._pin(audit), "witness_mismatch")
     b._check(len({b._pin(receipt["custody_sha256"]), b._pin(receipt["audit_sha256"]),
                   obs["custody_sha256"], reference, seal, lock, pin}) == 7, "reused_evidence")
 
 
-def run(action, directory, private, *, seal, reference=None, lock=None, witness=None):
+def run(action, directory, private, *, seal, reference=None, lock=None, witness=None, audit=None):
     """Never trust a pin inferred from a local record. No answer reads at seal time."""
     folder, custody = b._folder(directory), b._folder(private)
     b._check(not os.path.samefile(folder, custody)
@@ -94,15 +104,24 @@ def run(action, directory, private, *, seal, reference=None, lock=None, witness=
     b._check(action in ("seal", "score"))
     spec, anchor = b._manifest(folder, b._pin(seal))
     if action == "seal":
-        b._check(reference is None and lock is None and witness is None)
+        b._check(reference is None and lock is None and witness is None and audit is None)
         for root, names in ((folder, ("attempts", "locked", "answers", "witness")),
-                            (custody, ("reference_witness",))):
+                            (custody, ("reference_witness", "audit"))):
             b._check(not any(os.path.lexists(root / (n + ".json")) for n in names),
                      "pretest_commitment_required")
+        evidence.inventory(custody, {})
         return {"reference": _references(custody, spec, anchor, None)[1]}
     refs, ref = _references(custody, spec, anchor, b._pin(reference))
     cases, locked = b._ledger(folder, spec, anchor, b._pin(lock))
-    _witness(folder, custody, anchor, ref, locked, witness)
+    _witness(folder, custody, anchor, ref, locked, witness, audit)
+    # Compare across *all* inputs, including both historical regression cases.
+    inputs = {item[field] for item in refs["cases"].values()
+              for field in ("original_sha256", "step_sha256", "image_sha256", "drawing_sha256")
+              if field in item}
+    for record in cases.values():
+        for row in record["attempts"]:
+            b._check(row.get("artifact_sha256") not in inputs, "reused_input_artifact")
+    count = evidence.verify(custody, anchor, ref, cases, audit)
     key, _ = b._read(folder, "answers", spec["answers_sha256"])
     b._keys(key, ("salt", "cases"))
     b._check(b._pin(key["salt"]) != refs["salt"], "independent_salt_required")
@@ -112,7 +131,7 @@ def run(action, directory, private, *, seal, reference=None, lock=None, witness=
         answer = key["cases"][case]
         b._check(answer["dimensions"].keys() == item["dimensions"].keys()
                  and set(answer["checks"]) == item["checks"].keys(), "rubric_mismatch")
-    return dict(result, reference=ref)
+    return dict(result, reference=ref, audit=audit, attempts_cross_checked=count)
 
 
 def main():
@@ -124,7 +143,7 @@ def main():
     parser.add_argument("action", choices=("seal", "score"))
     parser.add_argument("directory")
     parser.add_argument("private")
-    for key in ("seal", "reference", "lock", "witness"):
+    for key in ("seal", "reference", "lock", "witness", "audit"):
         parser.add_argument("--" + key, required=key == "seal")
     try:
         b._check(os.name == "nt")
