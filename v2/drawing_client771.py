@@ -76,6 +76,8 @@ async def run(plan, image=None, submit=None, pid=None):
                 print(json.dumps(data), flush=True)
                 last = data
             if data.get("state") == "completed":
+                if data.get("review_matched") is not True:
+                    raise RuntimeError("unverified completion, check original review, do not retry")
                 return
             if data.get("state") not in ("awaiting_nx_confirmation", "running"):
                 raise RuntimeError("check NX receipt, do not retry")

@@ -66,7 +66,8 @@ def recheck(nx, session, path, output, shapes, job, digest):
             if step["op"] in compound69.BASE_OPS:
                 proof = module.verify(nx, session, step["params"], check_volume=len(job["steps"]) == 1)
                 if step["op"] == "constrained_profile":
-                    sketch = dict(dof=proof["degrees_of_freedom"], dimensions=len(proof["dimensions"]))
+                    sketch = dict(dof=proof["degrees_of_freedom"], dimensions=len(proof["dimensions"]),
+                                  prism_checked=proof["prism_checked"])
             else:
                 proof = module.verify(nx, session, step["params"])
             if proof.get("verified") is not True:

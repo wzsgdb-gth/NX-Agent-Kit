@@ -256,7 +256,7 @@ def _sheet_proof(path, request, sha, receipt):
     return dict(surface=report, reopened=True, channel="python")
 
 
-def _reopened(path, plan, data, sha, volume):
+def _reopened(path, plan, data, sha, volume, *, allow_legacy_sketch=False):
     proof = shapes.read_json(path / "reopened.json")
     indices = [i for i, step in enumerate(plan["steps"], 1)
                if step["op"] in compound69.NATIVE_OPS]
@@ -273,6 +273,10 @@ def _reopened(path, plan, data, sha, volume):
         if (not isinstance(check, dict) or type(check.get("dof")) is not int or check["dof"] != 0
                 or type(check.get("dimensions")) is not int or check["dimensions"] < 3):
             raise ValueError("invalid sketch proof")
+        if "prism_checked" in check or not allow_legacy_sketch:
+            if check.get("prism_checked") is not (len(plan["steps"]) == 1):
+                raise ValueError("invalid prism verification")
+            result["prism_checked"] = check["prism_checked"]
         result.update(degrees_of_freedom=0, driving_dimensions=check["dimensions"],
                       regenerated="regenerate" in params)
     if plan["steps"][-1]["op"] == "detailed_thread":
@@ -379,11 +383,16 @@ def status(key, details=False):
         elif record.get("channel") == "python":
             result["channel"] = "python"
             if _extended(job):
-                checks = _reopened(path, job, request, digest, expected)
+                # Only historical reads may omit the flag in both records. Never
+                # infer that a saved part passed a check introduced after its build.
+                checks = _reopened(path, job, request, digest, expected,
+                                   allow_legacy_sketch="prism_checked" not in record)
                 if (not compound69._same(checks["reopened_mm3"], record["volume_mm3"])
                         or any(not _same_json(record.get(name), value) for name,value in checks.items())):
                     raise ValueError("reopen evidence changed")
                 result.update(checks)
+                if job["steps"][0]["op"] == "constrained_profile" and "prism_checked" not in checks:
+                    result.update(prism_checked=False, prism_evidence="legacy_unverified")
         if shape in ("face_offset", "heal_hole"):
             if record.get("channel") != "python" or "artifact_sha256" not in record:
                 raise ValueError("missing copy verification")

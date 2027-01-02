@@ -109,6 +109,72 @@ class Sections(unittest.TestCase):
             with self.assertRaises(ValueError):
                 background.status("a"*32,True)
 
+    def test_sketch_prism_reopen_evidence(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace as NS
+        from unittest.mock import Mock
+        import background_journal
+        import compound69
+
+        base = dict(op="constrained_profile", points=[[0,0],[5,0],[5,4],[0,4]], height=2)
+        hole = dict(op="hole", x=2, y=2, d=1, top=2, depth=2, through=True)
+        for rows, expected, volume in (([base], True, 40), ([base, hole], False, 40-.5*math.pi)):
+            request = dict(shape="compound", params=dict(steps=rows, expected_mm3=volume))
+            plan, _, _ = shapes.recipe(request)
+            with self.subTest(steps=len(rows)), tempfile.TemporaryDirectory() as root, \
+                    patch.object(background, "folder", return_value=Path(root)):
+                path = Path(root)
+                model = path/"model.prt"
+                model.write_bytes(b"synthetic")
+                sha = background.artifact(path, "model.prt")
+                (path/"saved.json").write_text(json.dumps(dict(request=request, volume_mm3=volume)))
+                session = Mock()
+                session.Parts.Work = None
+                part = NS(Tag=1, FullPath=str(model), ComponentAssembly=NS(RootComponent=None))
+                session.Parts.OpenDisplay.return_value = part, Mock(NumberUnloadedParts=0)
+                def verify(nx, session, params, check_volume):
+                    return dict(verified=True, degrees_of_freedom=0, dimensions={"x":5, "y":4, "h":2},
+                                prism_checked=check_volume)
+                with patch.dict(background_journal.os.environ, NXAK_REQUEST_DIGEST=shapes.digest(request)), \
+                        patch.object(compound69, "_active", return_value=[Mock()]), \
+                        patch.object(compound69, "measure_body", return_value=dict(volume_mm3=volume)), \
+                        patch.object(compound69, "_native", return_value=NS(verify=verify)):
+                    background_journal.recheck(Mock(), session, path, model, Mock(), plan, sha)
+                proof_file = path/"reopened.json"
+                proof = json.loads(proof_file.read_bytes())
+                self.assertIs(proof["sketch"]["prism_checked"], expected)
+                result = background._reopened(path, plan, request, sha, volume)
+                self.assertIs(result["prism_checked"], expected)
+                values = dict(shape="compound", dimensions_mm=request["params"], volume_mm3=volume,
+                              artifact_sha256=sha, channel="python", **result)
+                background.write(path, "completed", **values)
+                def read():
+                    return background.status("a"*32, True)
+                self.assertIs(read()["prism_checked"], expected)
+                for bad in (not expected, int(expected), None):
+                    proof["sketch"]["prism_checked"] = bad
+                    proof_file.write_text(json.dumps(proof))
+                    with self.assertRaises(ValueError):
+                        read()
+                del proof["sketch"]["prism_checked"]
+                proof_file.write_text(json.dumps(proof))
+                with self.assertRaises(ValueError):
+                    background._reopened(path, plan, request, sha, volume)
+                with self.assertRaises(ValueError):
+                    read()
+                del values["prism_checked"]
+                background.write(path, "completed", **values)
+                legacy = read()
+                self.assertTrue(legacy["reopened"])
+                self.assertIs(legacy["prism_checked"], False)
+                self.assertEqual(legacy["prism_evidence"], "legacy_unverified")
+                proof["sketch"]["prism_checked"] = expected
+                proof_file.write_text(json.dumps(proof))
+                with self.assertRaises(ValueError):
+                    read()
+
     def test_helical_readback(self):
         spec = dict(op="detailed_thread", origin=[0,0,0], axis=[0,0,1],
                     internal=False, length=12, major=24, minor=22.16, pitch=1.5)
