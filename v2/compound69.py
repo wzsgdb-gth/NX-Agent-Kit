@@ -68,13 +68,35 @@ def _finish(ops, name, p):
     return dict(op=name, size=size, edges=edges)
 
 
+NATIVE_OPS = ("profile_hole", "symbolic_thread", "native_shell", "face_draft")
+PYTHON_OPS = NATIVE_OPS + ("section_prism",)
+
+
+def _native(op):
+    if op == "profile_hole":
+        import profile_ops776
+        return profile_ops776
+    if op == "symbolic_thread":
+        import thread_ops776
+        return thread_ops776
+    if op == "native_shell":
+        import shell_ops776
+        return shell_ops776
+    if op == "face_draft":
+        import draft_ops776
+        return draft_ops776
+    raise ValueError("unknown feature")
+
+
 def compile_plan(ops, profile_recipe, params):
     _fields(params, "expected_mm3 steps")
     steps, expected = params["steps"], params["expected_mm3"]
+    limit = 128 if isinstance(steps, list) and any(
+        isinstance(s, dict) and s.get("op") in PYTHON_OPS for s in steps) else 32
     if (type(expected) not in (int, float) or not 0 < expected <= 1e17
-            or not isinstance(steps, list) or not 1 <= len(steps) <= 32
+            or not isinstance(steps, list) or not 1 <= len(steps) <= limit
             or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") != "freeform"))):
-        raise ValueError("give a positive design volume and 2..32 steps")
+        raise ValueError("expected a positive design volume and valid step count")
     plan, count = [], 0
     for index, step in enumerate(steps):
         if not isinstance(step, dict):
@@ -95,6 +117,18 @@ def compile_plan(ops, profile_recipe, params):
                 raise ValueError("expected boolean mode")
             _, _, volume = profile_recipe(op,p)
             plan.append(dict(op=op,params=p,mode=mode,volume=volume))
+        elif index and op in NATIVE_OPS:
+            if op == "native_shell" and any(row["op"] == op for row in plan):
+                raise ValueError("one shell per part")
+            _native(op).validate(p)
+            plan.append(dict(op=op, params=p))
+        elif op == "section_prism":
+            import section776
+            mode = p.pop("mode", None) if index else None
+            if index and mode not in ops.MODES:
+                raise ValueError("expected boolean mode")
+            _fields(p, "axis lo hi vertices")
+            plan.append(dict(op=op, params=p, mode=mode, volume=section776.volume(p)))
         elif op == "prism":
             mode = p.pop("mode",None) if index else None
             if index and mode not in ops.MODES:
@@ -135,6 +169,9 @@ def compile_plan(ops, profile_recipe, params):
             plan.append(_finish(ops, op, p))
         else:
             raise ValueError("unsupported compound step or order")
+    if limit == 128 and (len(plan) > limit or any(
+            row["op"] in ("prism", "arc_extrude", "freeform") for row in plan)):
+        raise ValueError("mixed channels or too many expanded steps")
     return dict(op="compound", steps=plan), [], float(expected)
 
 
@@ -182,6 +219,17 @@ def _combine(ops, nx, part, uf, current, step, pair):
 
 def _verify_change(step, previous, reading, tool):
     before, after = previous["volume_mm3"], reading["volume_mm3"]
+    if step["op"] == "symbolic_thread":
+        if not _same(before, after):
+            raise RuntimeError("symbolic thread changed geometry")
+        return
+    if step["op"] == "face_draft":
+        # A neutral plane through the stock can preserve net volume.
+        return
+    if step["op"] in ("profile_hole", "native_shell"):
+        if not after < before:
+            raise RuntimeError("native operation did not remove material")
+        return
     if math.isclose(before, after, rel_tol=1e-10):
         raise RuntimeError("no measurable change")
     if step["op"] == "hole":
@@ -219,11 +267,17 @@ def execute(ops, journal, nx, session, job, expected):
             if op in ("extrude", "revolve"):
                 journal.check_part(nx, session, step["job"])
                 journal.solid(nx, part, step["job"])
+            elif op in NATIVE_OPS:
+                _native(op).apply(nx, session, step["params"])
             elif op in ("fillet", "chamfer"):
                 edges = _edge_objects(nx, uf, current, step["edges"])
                 ops.finish_edges(nx, part, edges, "blend" if op == "fillet" else op, step["size"])
             else:
-                ops.create(nx, part, "cylinder" if op == "hole" else op, step["params"])
+                if op == "section_prism":
+                    import section776
+                    section776.create(nx, part, step["params"])
+                else:
+                    ops.create(nx, part, "cylinder" if op == "hole" else op, step["params"])
                 if index:
                     pair = _active(nx, session, target, 2)
                     tool = _combine(ops, nx, part, uf, current, step, pair)

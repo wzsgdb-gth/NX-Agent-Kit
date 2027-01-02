@@ -17,6 +17,39 @@ def geometry():
     return module
 
 
+def recheck(nx, session, path, output, shapes, job, digest):
+    import hashlib
+    import compound69
+    if (session.Parts.Work is not None or output.is_symlink()
+            or not output.is_file() or output.stat().st_nlink != 1):
+        raise ValueError("expected isolated result")
+    sha = hashlib.sha256()
+    with output.open("rb") as stream:
+        for block in iter(lambda: stream.read(1048576), b""):
+            sha.update(block)
+    if sha.hexdigest() != digest:
+        raise ValueError("artifact changed")
+    part, status = session.Parts.OpenDisplay(str(output))
+    try:
+        if (status.NumberUnloadedParts or part.FullPath.lower() != str(output).lower()
+                or part.ComponentAssembly.RootComponent):
+            raise ValueError("unexpected result")
+    finally:
+        status.Dispose()
+    body, = compound69._active(nx, session, part.Tag, 1)
+    measurement = shapes.ops.measure(nx.UF.UFSession.GetUFSession(), body)
+    verified = []
+    for i, step in enumerate(job["steps"], 1):
+        if step["op"] in compound69.NATIVE_OPS:
+            proof = compound69._native(step["op"]).verify(nx, session, step["params"])
+            if proof.get("verified") is not True:
+                raise ValueError("missing native evidence")
+            verified.append(i)
+    with (path / "reopened.json").open("x", encoding="utf8") as stream:
+        json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
+                       verified=verified, volume_mm3=measurement["volume_mm3"]), stream, allow_nan=False)
+
+
 def build(nx, session, key):
     if not re.fullmatch("[a-f0-9]{32}", key):
         raise ValueError("invalid job")
@@ -30,6 +63,10 @@ def build(nx, session, key):
         raise ValueError("request changed")
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
+    if os.environ.get("NXAK_REVERIFY776"):
+        if not expected or not job or job["op"] != "compound":
+            raise ValueError("expected pinned compound request")
+        return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
         output.is_symlink()
         or output.exists()
@@ -58,7 +95,7 @@ def build(nx, session, key):
         except Exception as exc:
             if job["op"] == "compound":
                 step = getattr(exc, "step_index", None)
-                failure = {"step": step if type(step) is int and 1 <= step <= 64 else None,
+                failure = {"step": step if type(step) is int and 1 <= step <= 128 else None,
                            "error": type(exc.__cause__ or exc).__name__}
                 with (path / "geometry_failure.json").open("x", encoding="utf8") as stream:
                     json.dump(failure, stream)
@@ -83,7 +120,12 @@ def main():
     import NXOpen.Features
     import NXOpen.UF
 
-    build(NXOpen, NXOpen.Session.GetSession(), os.environ["NXAK_BLOCK_JOB"])
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        build(NXOpen, NXOpen.Session.GetSession(), os.environ["NXAK_BLOCK_JOB"])
+    finally:
+        sys.path.pop(0)
 
 
 if __name__ == "__main__":

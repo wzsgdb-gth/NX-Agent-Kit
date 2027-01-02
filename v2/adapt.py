@@ -267,8 +267,7 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     servers = {}
     for role in roles:
         args = [script, role]
-        if role != "guide":
-            args.extend(["--root", str(path)])
+        args.extend(["--root", str(path)])
         if role == "api":
             db = Path.home() / ".nxak-v2" / ("docs-" + identifier(path) + ".sqlite")
             args.extend(["--db", str(db)])

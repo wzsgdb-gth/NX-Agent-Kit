@@ -131,6 +131,7 @@ def create(role, root, db):
         StrictMenu
         if role
         in (
+            "guide",
             "compat",
             "files",
             "sketch",
@@ -202,9 +203,9 @@ def create(role, root, db):
     elif role == "guide":
         from guide import dev_api_errors, dev_api_examples
 
-        from journal_mcp776 import nxak_journal_review
+        from journal_mcp776 import bind_review
 
-        server.add_tool(nxak_journal_review)
+        server.add_tool(bind_review(root))
         server.add_tool(dev_api_examples)
         server.add_tool(dev_api_errors)
     elif role == "copy":

@@ -74,6 +74,16 @@ def expand(params):
             return values[name]
         if type(value) is not list:
             return _number(value)
+        if value and type(value[0]) is str and value[0] in ("sin_deg", "cos_deg", "tan_deg", "sqrt"):
+            if len(value) != 2:
+                raise ValueError("expected one operand")
+            scalar = resolve(value[1], depth+1)
+            if value[0] == "sqrt":
+                return math.sqrt(scalar)
+            if abs(scalar) > 36000 or (value[0] == "tan_deg" and abs(scalar % 180 - 90) < 1e-8):
+                raise ValueError("invalid angle")
+            fn = {"sin_deg": math.sin, "cos_deg": math.cos, "tan_deg": math.tan}[value[0]]
+            return _number(fn(math.radians(scalar)))
         if value and type(value[0]) is str and value[0] in _OPERATORS:
             op = value[0]
             if not 3 <= len(value) <= (33 if op in ("add", "mul") else 3):
@@ -107,11 +117,17 @@ def expand(params):
         for key, value in step.items():
             if type(key) is not str or not _NAME.fullmatch(key):
                 raise ValueError("invalid operation field")
-            if key in ("op", "mode"):
+            if key in ("faces", "walls") and step["op"] in ("face_draft", "native_shell"):
+                allowed = {"point", "normal"} if key == "faces" else {"origin", "axis"}
+                if (type(value) is not list or not 1 <= len(value) <= 32
+                        or any(type(row) is not dict or set(row) != allowed for row in value)):
+                    raise ValueError("invalid surface selectors")
+                out[key] = [{k: resolve(v, vector=True) for k,v in row.items()} for row in value]
+            elif key in ("op", "mode", "form", "hand") or (key == "axis" and step["op"] == "section_prism"):
                 if type(value) is not str or not _NAME.fullmatch(value):
                     raise ValueError("expected a literal operation or mode")
                 out[key] = value
-            elif key in ("through", "reverse"):
+            elif key in ("through", "reverse", "internal"):
                 if type(value) is not bool:
                     raise ValueError("expected a boolean flag")
                 out[key] = value

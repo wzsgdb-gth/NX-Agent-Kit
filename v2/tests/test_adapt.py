@@ -271,7 +271,7 @@ class Local(TestCase):
     def test_guide_opt_in(self):
         self.assertNotIn("nxak2_guide", adapt.config(self.root)["mcpServers"])
         config = adapt.config(self.root, guide=True)["mcpServers"]
-        self.assertEqual(config["nxak2_guide"]["args"][1:], ["guide"])
+        self.assertEqual(config["nxak2_guide"]["args"][1:], ["guide", "--root", str(self.root)])
         self.assertNotIn("nxak2_background", config)
 
     def test_partial_motion(self):

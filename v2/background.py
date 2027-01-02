@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 import background_shapes as shapes
+import compound69
 import nx_process
 import runtime774
 
@@ -135,6 +136,24 @@ def artifact(path, filename):
     return digest
 
 
+def _extended(plan):
+    return bool(plan and plan.get("op") == "compound" and
+                any(row["op"] in compound69.PYTHON_OPS for row in plan["steps"]))
+
+
+def _reopened(path, plan, data, sha, volume):
+    proof = shapes.read_json(path / "reopened.json")
+    indices = [i for i, step in enumerate(plan["steps"], 1)
+               if step["op"] in compound69.NATIVE_OPS]
+    if (proof.get("sha256") != sha or proof.get("request_digest") != shapes.digest(data)
+            or proof.get("verified") != indices or any(type(i) is not int for i in proof["verified"])):
+        raise ValueError("missing or mismatched native verification")
+    shapes.verify_volume(proof["volume_mm3"], volume)
+    if not compound69._same(proof["volume_mm3"], volume):
+        raise ValueError("reopened volume mismatch")
+    return dict(reopened=True, verified_native_steps=indices, reopened_mm3=proof["volume_mm3"])
+
+
 def status(key, details=False):
     path = folder(key)
     source = path / "status.json"
@@ -170,7 +189,7 @@ def status(key, details=False):
         try:
             detail = shapes.read_json(path / "geometry_failure.json")
             step = detail.get("step") if isinstance(detail, dict) else None
-            if type(step) is int and 1 <= step <= 64:
+            if type(step) is int and 1 <= step <= 128:
                 result.update(failed_operation=step, retry_allowed=False)
         except (OSError, ValueError, TypeError, RecursionError):
             pass  # An optional diagnostic cannot change the recorded state.
@@ -210,6 +229,8 @@ def status(key, details=False):
                           expected_mm3=expected)
         elif record.get("channel") == "python":
             result["channel"] = "python"
+            if _extended(job):
+                result.update(_reopened(path, job, request, digest, expected))
         if job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
@@ -282,6 +303,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
         env = nx_process.environment(exe.parent.parent, path)
         if _home is not None:
             env["NXAK_JOB_HOME"] = str(_home)
+        env.pop("NXAK_REVERIFY776", None)
         env.update(NXAK_BLOCK_JOB=key, NXAK_REQUEST_DIGEST=expected_digest or "")
         stage = "runner"
         if expected_runner is not None and runner_binding(exe) != expected_runner:
@@ -337,6 +359,16 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
             _check_csharp(receipt, volume)
             csharp774.native_proof(data, receipt, digest)
             details["volume_mm3"] = receipt["volume_mm3"]
+        if _extended(plan):
+            if channel != "python" or not expected_digest or not expected_runner:
+                raise ValueError("unbound verification")
+            env["NXAK_REVERIFY776"] = digest
+            nx_process.run_checked([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                   timeout=290, check=True)
+            if artifact(path, "model.prt") != digest or runner_binding(exe) != expected_runner:
+                raise ValueError("artifact or runner changed")
+            details.update(_reopened(path, plan, data, digest, volume))
         details["channel"] = channel
         if drawing is not None:
             details["drawing_binding"] = drawing
@@ -406,7 +438,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         drawing_json: str = "",
         plan_digest: str = "",
     ) -> dict[str, object]:
-        """For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds profile_hole, symbolic_thread, native_shell, face_draft and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -429,6 +461,10 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         digest = shapes.digest(request)
         if shape in ("compound","parametric"):
             plan = shapes.recipe(request)[0]
+            if _extended(plan):
+                if engine not in ("auto", "python"):
+                    raise ValueError("native profile operations require the Python channel")
+                engine = "python"
             if any(row["op"] in ("prism","freeform","arc_extrude") for row in plan["steps"]):
                 if engine == "python":
                     raise ValueError("compound prism, arc_extrude and freeform require the C# channel")

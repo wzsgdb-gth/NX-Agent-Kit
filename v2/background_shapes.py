@@ -274,10 +274,10 @@ def recipe(data):
         return _load("native702").compile_plan(p)
     if k in ("compound", "parametric"):
         digest(data)
+        # Leave room for the request, native proof, drawing binding and digest
+        # in the 32 KiB status file, including up to 128 verified step indices.
+        digest({"request": data, "receipt_margin": " " * 1536})
         if k == "parametric":
-            # Keep space for the raw template in saved.json and status.json.
-            # Persist and hash the source request, expand only at recipe time.
-            digest({"request": data, "receipt_margin": " " * 512})
             p = _load("parametric70").expand(p)
         return _load("compound69").compile_plan(ops, profile_recipe, p)
     if k == "keyed_pulley":

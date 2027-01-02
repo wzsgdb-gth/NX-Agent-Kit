@@ -49,7 +49,10 @@ def native_proof(request, proof, digest=None):
 
 def _compound(data, plan):
     # Numeric wire format shared with Box774.cs. Names and formulas never reach NX.
+    import compound69
     steps = plan["steps"]
+    if any(step["op"] in compound69.PYTHON_OPS for step in steps):
+        raise ValueError("native profile operations require Python")
     fields = [str(len(steps))]
     for step in steps:
         op = step["op"]

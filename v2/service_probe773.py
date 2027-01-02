@@ -60,7 +60,7 @@ def _commands(config):
             if role not in ROOTED | EXTENSIONS or args[:2] != [str(HERE / "serve.py"), role]:
                 raise ValueError("unexpected service")
             rest = args[2:]
-            if role in ROOTED:
+            if role in ROOTED or (role == "guide" and rest[:1] == ["--root"]):
                 if len(rest) < 2 or rest[0] != "--root" or not adapt._local_path(rest[1]):
                     raise ValueError("missing local installation")
                 roots.add(rest[1])

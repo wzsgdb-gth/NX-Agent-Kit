@@ -105,6 +105,8 @@ def _expected(report, directory, compact=False, *, standard=False, without=(), p
         for role in enabled:
             args = (["-I", "-B", str(here / "drawing_mcp771.py")] if role == "drawing"
                     else [str(here / "serve.py"), role])
+            if role == "guide":
+                args.extend(["--root", str(root)])
             servers["nxak2_" + role] = dict(command=sys.executable, args=args)
         for pack in binding["packs"]:
             for role in PACKS[pack]:
