@@ -80,7 +80,8 @@ class DrawingPlan(unittest.TestCase):
         with patch.object(bridge.channel,"state_path",return_value=Path(__file__)), \
                 patch.object(bridge.channel,"pin",return_value="pin"), \
                 patch.object(bridge.channel,"query",return_value=meta) as query:
-            self.assertEqual(session.prepare(key, 102)["state"], "wrong_nx_process")
+            self.assertEqual(session.prepare(key, 102),
+                             dict(state="wrong_nx_process", submitted=False, expected_pid=102, pid=101))
             with self.assertRaises(ValueError):
                 session.submit(key, task, 101)
             session.prepare(key, 101)

@@ -134,8 +134,10 @@ class Session:
             if time.monotonic() >= expires:
                 return dict(state="expired", submitted=False)
             pid = meta.get("pid")
-            if type(pid) is not int or pid != expected_pid:
-                return dict(state="wrong_nx_process", submitted=False)
+            if type(pid) is not int or pid < 1:
+                return dict(state="not_ready", submitted=False)
+            if pid != expected_pid:
+                return dict(state="wrong_nx_process", submitted=False, pid=pid, expected_pid=expected_pid)
             task = meta["task_id"]
             live.receipt_path(task)  # Validate task format before binding.
             self.prepared = (digest, task, pid, pin, expires)
@@ -144,7 +146,9 @@ class Session:
     def submit(self, digest, task_id=None, pid=None):
         with self.lock:
             grant, self.prepared = self.prepared, None
-            if (not self.pending or not grant or type(pid) is not int
+            if not self.pending:
+                raise ValueError("review required in this session")
+            if (not grant or type(pid) is not int
                     or grant[:3] != (digest, task_id, pid) or time.monotonic() >= grant[-1]
                     or self.pending[0] != digest or live.identity() != self.binding):
                 raise ValueError("review and prepare in this session first")
