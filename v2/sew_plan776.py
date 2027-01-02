@@ -106,7 +106,7 @@ def _walk(graph):
     return flips
 
 
-def _orient(sheets, tolerance):
+def _orient(sheets, tolerance, pairs=None):
     groups, edges = [], {}
     graph = {i: [] for i in range(len(sheets))}
     for i, p in enumerate(sheets):
@@ -117,13 +117,18 @@ def _orient(sheets, tolerance):
             raise ValueError("collapsed sheet corners")
         for j, curve in enumerate(_boundaries(p)):
             start, end = vertices[j], vertices[(j+1)%4]
-            edges.setdefault(tuple(sorted((start, end))), []).append((i, start, curve))
+            edges.setdefault(tuple(sorted((start, end))), []).append((i, start, curve, j))
     fans = [{} for _ in groups]
     for endpoints, pair in edges.items():
         if len(pair) != 2:
             raise ValueError("expected one mate per full edge")
-        (a, u, first), (b, v, second) = pair
+        (a, u, first, ia), (b, v, second, ib) = pair
         _match(first, second, u == v, tolerance)
+        if pairs is not None:
+            # _boundaries traverses sides 2 and 3 against increasing UV.
+            names = ("v0", "u1", "v1", "u0")
+            reverse = (u != v) ^ (ia >= 2) ^ (ib >= 2)
+            pairs.append((a, names[ia], b, names[ib], reverse))
         graph[a].append((b, u == v))
         graph[b].append((a, u == v))
         for key in endpoints:
@@ -167,14 +172,14 @@ def validate(spec):
     return dict(sheets=sheets, tolerance_mm=tolerance, expected_mm3=expected)
 
 
-def _shell(items, tolerance):
+def _shell(items, tolerance, pairs=None):
     if type(items) is not list or not 4 <= len(items) <= 32:
         raise ValueError("expected 4..32 sheets")
     tolerance = surface._value(tolerance, .0001, .01)
     parsed = [surface.validate(p) for p in items]
     if sum(len(row) for p in parsed for row in p["poles"]) > 1728:
         raise ValueError("expected at most 1728 poles in total")
-    sheets = _orient(parsed, tolerance)
+    sheets = _orient(parsed, tolerance, pairs)
     # Recheck the actual reversed knot vectors as floating-point data.
     # Never return a normalization that would fail or drift on revalidation.
     if sheets != parsed and _orient(sheets, tolerance) != sheets:
@@ -284,3 +289,51 @@ def estimate_volume(sheets, tolerance_mm):
     if fsum(differences) > 1.e-8*volume or fsum(map(abs, terms)) > 1.e6*volume:
         raise ValueError("volume integration did not converge or is ill-conditioned")
     return volume
+
+
+_SEAM_BUDGET = 8192
+
+
+def seam_report(sheets, tolerance_mm):
+    """Sample every paired edge in original one-based sheet coordinates.
+
+    Include both endpoints of every nonempty common knot span. The maximum
+    includes jumps across internal knots, identified by source a_knot/b_knot.
+    A sharp edge is not a sewing failure. This is neither a proof of global
+    smoothness nor a measurement of the persisted NX solid.
+    """
+    pairs = []
+    _shell(sheets, tolerance_mm, pairs)
+    source = [surface.validate(s) for s in sheets]
+    # Count the union conservatively before continuity.check merges roundoff.
+    spans = 0
+    for a, ea, b, eb, reverse in pairs:
+        ka, kb = geom._knots(source[a], ea), geom._knots(source[b], eb)
+        spans += len(set(ka) | {1-x if reverse else x for x in kb})-1
+    n = min(64, _SEAM_BUDGET//spans-1)
+    if n < 2:
+        raise ValueError("seam sampling work limit exceeded")
+    result = dict(scope="planned_seam_samples", sampled_only=True, complete=True,
+                  edges=len(pairs), samples=0, samples_per_span=n, unresolved=0,
+                  unresolved_seams=[], max_angle_deg=None, max_gap_mm=None,
+                  worst_seam=None, worst_gap_seam=None)
+    for a, ea, b, eb, reverse in pairs:
+        check = geom.check(source[a], ea, source[b], eb, reverse=reverse,
+                           samples_per_span=n, gap_mm=tolerance_mm)
+        key = dict(sheet_a=a+1, edge_a=ea, sheet_b=b+1, edge_b=eb, reverse=reverse)
+        result["samples"] += check["samples"]
+        if check["singular_samples"]:
+            result["complete"] = False
+            result["unresolved"] += 1
+            if len(result["unresolved_seams"]) < 4:
+                first = check["singular_samples"][0]
+                result["unresolved_seams"].append(dict(key, t=first["t"], side=first["side"],
+                                                       count=len(check["singular_samples"])))
+        for metric, field, location in (("normal_deg", "max_angle_deg", "worst_seam"),
+                                        ("gap_mm", "max_gap_mm", "worst_gap_seam")):
+            reading = check["worst"].get(metric)
+            if reading and (result[field] is None or reading["value"] > result[field]):
+                result[field] = reading["value"]
+                result[location] = dict(key, t=reading["t"], side=reading["side"],
+                                        source=reading["source"])
+    return result

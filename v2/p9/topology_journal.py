@@ -221,6 +221,94 @@ def _plane_outward(modeling, face_tag, body_tag, axis):
     return None
 
 
+def _sewn_normals(m, edge_ids, face_tags, faces, edges):
+    """Sample the persisted two-sided normals. No claim of global G1 or G2."""
+    report = dict(scope="sampled_edge_normals", complete=False, edges=len(edge_ids),
+                  samples=0, max_angle_deg=None, max_residual_mm=None)
+    if not 1 <= len(edge_ids) <= 64 or len(face_tags) != len(faces):
+        return report
+    owners = [[] for _ in edge_ids]
+    for tag, face in zip(face_tags, faces):
+        for index in face["edges"]:
+            owners[index].append(tag)
+    peak, residual = -1., 0.
+    sampled = []
+    def gap_mm(a, b):
+        return math.sqrt(sum((x-y)**2 for x,y in zip(a,b)))
+    def vector(v):
+        if len(v) != 3 or not all(math.isfinite(x) for x in v):
+            raise ValueError("invalid seam vector")
+        return list(v)
+    try:
+        for edge, idx in edge_ids.items():
+            if len(owners[idx]) != 2 or len(set(owners[idx])) != 2:
+                return report
+            # UF curve evaluation is not available for all trimmed edges.
+            # Identify a full rectangular face side by measuring its midpoint
+            # against the real edge, then check every sample on that edge.
+            owner = owners[idx][0]
+            u0,u1,v0,v1 = m.AskFaceUvMinmax(owner)
+            def side_point(side, t):
+                u,v = u0+t*(u1-u0), v0+t*(v1-v0)
+                uv = ([u,v0], [u,v1], [u0,v], [u1,v])[side]
+                return vector(m.AskFaceProps(owner, uv)[0])
+            matches = [s for s in range(4) if 0 <= m.AskMinimumDist(
+                edge, 0, 0, [0.,0.,0.], 1, side_point(s, .5))[0] <= .0001]
+            if len(matches) != 1:
+                return report
+            ends = [vector(v) for v in edges[idx]["ends"]]
+            if len(ends) != 2 or gap_mm(*ends) <= .0002:
+                return report
+            start, finish = (side_point(matches[0], t) for t in (0., 1.))
+            end_error = min(max(gap_mm(start,x),gap_mm(finish,y))
+                            for x,y in (ends,ends[::-1]))
+            if end_error > .0001:
+                return report
+            residual = max(residual,end_error)
+            seen = [start,finish]
+            angles = []
+            for i in range(1, 16):
+                point = side_point(matches[0], i/16.)
+                dist,actual,_ = m.AskMinimumDist(edge, 0, 0, [0.,0.,0.], 1, point)
+                actual = vector(actual)
+                if (not 0 <= dist <= .0001 or gap_mm(actual,point) > .0001
+                        or any(gap_mm(actual,old) <= 1.e-8 for old in seen)):
+                    return report
+                seen.append(actual)
+                residual = max(residual, dist, gap_mm(actual,point))
+                point = actual
+                normals = []
+                for tag in owners[idx]:
+                    uv, closest = m.AskFaceParm(tag, point)
+                    props = m.AskFaceProps(tag, list(uv))
+                    for measured in (vector(closest), vector(props[0])):
+                        if m.AskPointContainment(measured,tag) not in (1,3):
+                            return report
+                        gap = gap_mm(measured, point)
+                        if gap > .0001:
+                            return report
+                        residual = max(residual, gap)
+                    normal = vector(props[5])
+                    if abs(sum(x*x for x in normal)-1) > 1.e-7:
+                        return report
+                    normals.append(normal)
+                a,b = normals
+                cross = [a[j-2]*b[j-1]-a[j-1]*b[j-2] for j in range(3)]
+                angle = math.degrees(math.atan2(math.sqrt(sum(x*x for x in cross)),
+                                                 sum(x*y for x,y in zip(a,b))))
+                if angle > peak:
+                    peak = angle
+                    peak_edge, fraction = idx, i/16.
+                angles.append(angle)
+                report["samples"] += 1
+            sampled.append(dict(edge=idx,angles_deg=angles))
+    except Exception:
+        return report
+    report.update(complete=True, max_angle_deg=peak, max_residual_mm=residual,
+                  peak_edge=peak_edge, peak_face_fraction=fraction, by_edge=sampled)
+    return report
+
+
 def survey(nx, part, uf, body, volume):
     """Anonymous topology in model coordinates, including trim bounds and adjacency."""
     def bounds(obj):
@@ -241,7 +329,9 @@ def survey(nx, part, uf, body, volume):
                                 "arc" if edge.SolidEdgeType == nx.Edge.EdgeType.Circular else "other"),
                           length=edge.GetLength(), bounds=bounds(edge),
                           ends=[[p.X,p.Y,p.Z] for p in edge.GetVertices()]))
+    face_tags = []
     for face in body.GetFaces():
+        face_tags.append(face.Tag)
         if len(faces) >= 1000:
             raise ValueError("too many faces")
         kind, point, axis, _, radius, angle, sign = uf.Modeling.AskFaceData(face.Tag)
@@ -264,8 +354,11 @@ def survey(nx, part, uf, body, volume):
                            [lo+(hi-lo)*i/4.,low+(high-low)*j/4.])[0])
                            for i in range(5) for j in range(5)]
         faces.append(row)
-    return dict(body_count=1, consistency_faults=0, bounds_mm=bounds(body), units="mm",
-                features=features, volume_mm3=volume, faces=faces, edges=edges)
+    result = dict(body_count=1, consistency_faults=0, bounds_mm=bounds(body), units="mm",
+                  features=features, volume_mm3=volume, faces=faces, edges=edges)
+    if features and features[-1] == "SEW":
+        result["seam_normals"] = _sewn_normals(uf.Modeling, ids, face_tags, faces, edges)
+    return result
 
 
 def main():

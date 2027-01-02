@@ -149,6 +149,7 @@ def _sew(spec):
     return dict(mode="sew", scope="plan_volume_estimate", estimated_mm3=volume,
                 split_spans=split, source_estimated_mm3=source_volume, source_sheet_count=len(original),
                 sheet_count=len(sheets), submit_arguments=args,
+                seam_report=sew_plan776.seam_report(sheets, tol),
                 sampled_only=True, model_modified=False, submitted=False, execution_verified=False,
                 limitations=["design_estimate_only", "no_self_intersection_check",
                              "no_NX_sewing_or_measurement", "not_whole_part_verification"])
@@ -162,6 +163,8 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     Optional sew.split_spans=true extracts exact rational Bezier spans.
     Rejects T-junctions, over 32 output sheets, volume drift and oversized jobs.
     Returns surface_sew arguments with a quadrature estimate for expected_mm3.
+    Inspect seam_report for gaps and normal angles. Complete sampling does not
+    certify G1 or determine which edges should be sharp.
     No self-intersection, measured volume or whole-part verification.
     For an open revolved sheet, use {"revolve":{"origin":[0,0,0],"axis":[0,0,1],
     "radial":[1,0,0],"angle_deg":120,"poles":[[10,0],[12,5],[8,10]]}}.

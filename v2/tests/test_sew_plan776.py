@@ -217,3 +217,60 @@ class SewPreflight(TestCase):
                                knots_u=knots, knots_v=knots))
         with self.assertRaisesRegex(ValueError, "work limit"):
             sew.estimate_volume(sheets, .001)
+
+    def test_sharp_seams_original_sheet_numbers_and_reversal(self):
+        s = box()["sheets"]
+        for row in s[1]["poles"]:
+            row.reverse()
+        s[1]["poles"][0][0][2] += .0002
+        old = deepcopy(s)
+        report = sew.seam_report(s, .001)
+        self.assertEqual(s, old)
+        self.assertTrue(report["sampled_only"] and report["complete"])
+        self.assertEqual(report["edges"], 12)
+        self.assertEqual(report["samples"], 12*(report["samples_per_span"]+1))
+        self.assertAlmostEqual(report["max_angle_deg"], 90, places=2)
+        self.assertAlmostEqual(report["max_gap_mm"], .0002)
+        worst = report["worst_gap_seam"]
+        self.assertEqual(worst["sheet_a"], 2)
+        self.assertEqual(worst["edge_a"], "v0")
+        self.assertEqual(worst["sheet_b"], 3)
+        self.assertEqual(worst["edge_b"], "v1")
+        self.assertTrue(worst["reverse"])
+        self.assertEqual((worst["t"], worst["side"]), (0, "right"))
+        with self.assertRaises(ValueError):
+            sew.seam_report(s, .0001)
+
+    def test_seam_interior_knots_double_sided(self):
+        s = box()["sheets"]
+        s[1] = dict(poles=[[[x, y, 5] for x in (20, 6, 0)] for y in (0, 12)],
+                    degree_u=1, knots_u=[0,0,.7,1,1])
+        report = sew.seam_report(s, .001)
+        self.assertEqual(report["samples"], 14*(report["samples_per_span"]+1))
+        self.assertAlmostEqual(report["max_gap_mm"], 0.)
+        self.assertEqual(report["unresolved"], 0)
+        self.assertAlmostEqual(report["max_angle_deg"], 90.)
+
+    def test_seam_singular_away_from_preflight_samples(self):
+        s = box()["sheets"]
+        # The transverse derivative vanishes on v0 at u=.25 and .75.
+        s[1] = dict(poles=[[[0, 0, 5], [10, 0, 5], [20, 0, 5]],
+                           [[0, 6, 5], [10, -10, 5], [20, 6, 5]],
+                           [[0, 12, 5], [10, 12, 5], [20, 12, 5]]])
+        report = sew.seam_report(s, .001)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["unresolved"], 1)
+        unresolved, = report["unresolved_seams"]
+        self.assertEqual((unresolved["sheet_a"], unresolved["edge_a"]), (2, "v0"))
+        self.assertEqual((unresolved["t"], unresolved["count"]), (.25, 2))
+
+    def test_seam_bounded_sampling_and_open_shell(self):
+        from unittest.mock import patch
+        with patch.object(sew, "_SEAM_BUDGET", 120):
+            report = sew.seam_report(box()["sheets"], .001)
+            self.assertEqual(report["samples"], 120)
+        with patch.object(sew, "_SEAM_BUDGET", 35):
+            with self.assertRaisesRegex(ValueError, "work limit"):
+                sew.seam_report(box()["sheets"], .001)
+        with self.assertRaisesRegex(ValueError, "mate"):
+            sew.seam_report(box()["sheets"][:-1], .001)

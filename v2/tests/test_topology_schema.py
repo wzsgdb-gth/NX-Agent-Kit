@@ -151,3 +151,112 @@ class PlaneOrientationTests(unittest.TestCase):
             self.assertIsNone(self.sample_survey(n, lambda p,t: 1 if t == 2 or p[2] < 5 else 2)["outward_normal"])
         self.assertIsNone(self.sample_survey([0,0,1], lambda p,t: 1, uv=(0,0,0,1))["outward_normal"])
         self.assertFalse(self.probes)
+
+
+class SewnSurfaceUF:
+    """Two synthetic surfaces with a common X edge and different UV frames."""
+    def __init__(self, fault=None):
+        self.fault = fault
+        self.queries = []
+
+    def AskFaceUvMinmax(self, tag):
+        return (2., 18., 4., 7.)
+
+    def AskFaceProps(self, tag, uv):
+        import math
+        x, y = (uv[0]-2., uv[1]-4.) if tag == 10 else (40.-uv[1], uv[0])
+        if self.fault == "collapsed":
+            x = 8.
+        angle = math.radians(30. if tag == 10 else 150.-(x-9.)**2)
+        normal = [0., math.sin(angle), math.cos(angle)]
+        point = [x, y*normal[2], -y*normal[1]]
+        if tag == 20 and x == 9.:
+            if self.fault == "props":
+                point[2] += .00011
+            if self.fault == "zero":
+                normal = [0., 0., 0.]
+            if self.fault == "nan":
+                normal[1] = float("nan")
+        return point, None, None, None, None, normal, None
+
+    def AskMinimumDist(self, edge, other, first, guess, second, point):
+        import math
+        if (edge, other, first, second) != (91, 0, 0, 1):
+            raise ValueError("expected edge-to-point query")
+        x, y, z = point
+        dist = math.hypot(y, z)
+        if self.fault == "ambiguous":
+            dist = 0.
+        if self.fault == "missing" or (self.fault == "edge" and x == 9.):
+            dist = .00011
+        return dist, [x, 0., 0.], point
+
+    def AskPointContainment(self, point, tag):
+        return 2 if tag == 20 and point[0] == 9. and self.fault == "trim" else 3
+
+    def AskFaceParm(self, tag, point):
+        x = point[0]
+        self.queries.append((tag, x))
+        closest = list(point)
+        if tag == 20 and x == 9.:
+            if self.fault == "unavailable":
+                raise RuntimeError("no UV solution")
+            closest[2] += .00011 if self.fault == "projection" else .00004
+        return ([x+2., 4.] if tag == 10 else [0., 40.-x]), closest
+
+
+class SewnNormalsTests(unittest.TestCase):
+    def measure(self, model, tags=(10, 20), count=1):
+        from p9.topology_journal import _sewn_normals
+        return _sewn_normals(model, {91+i: i for i in range(count)}, tags,
+                             [dict(edges=list(range(count))) for tag in tags],
+                             [dict(ends=[[15 if model.fault=="short" else 16,0,0],[0,0,0]])]*count)
+
+    def assert_incomplete(self, report):
+        self.assertIs(report["complete"], False)
+        self.assertNotIn("peak_edge", report)
+        self.assertNotIn("by_edge", report)
+        self.assertIsNone(report["max_angle_deg"])
+        self.assertIsNone(report["max_residual_mm"])
+
+    def test_fifteen_interior_samples_on_both_surfaces(self):
+        model = SewnSurfaceUF()
+        result = self.measure(model)
+        self.assertTrue(result["complete"])
+        self.assertEqual(result["scope"], "sampled_edge_normals")
+        self.assertEqual((result["edges"], result["samples"]), (1, 15))
+        self.assertEqual(model.queries, [(tag, x) for x in range(1, 16) for tag in (10, 20)])
+        # 30 vs 150 degrees. Taking abs(dot) would incorrectly report 60.
+        self.assertAlmostEqual(result["max_angle_deg"], 120.)
+        self.assertEqual(max(result["by_edge"][0]["angles_deg"]), result["max_angle_deg"])
+        self.assertEqual(result["peak_edge"], 0)
+        self.assertEqual(result["peak_face_fraction"], 9/16)
+        self.assertAlmostEqual(result["max_residual_mm"], .00004)
+
+    def test_unavailable_or_invalid_late_sample_discards_partial_maximum(self):
+        for fault in ("edge", "projection", "props", "unavailable", "zero", "nan", "trim"):
+            with self.subTest(fault=fault):
+                report = self.measure(SewnSurfaceUF(fault))
+                self.assert_incomplete(report)
+                self.assertEqual(report["samples"], 8)
+
+    def test_requires_distinct_points_on_one_identified_side(self):
+        for fault in ("missing", "ambiguous", "collapsed", "short"):
+            with self.subTest(fault=fault):
+                self.assert_incomplete(self.measure(SewnSurfaceUF(fault)))
+
+    def test_only_manifold_edges_with_two_distinct_owners(self):
+        for tags in ((), (10,), (10, 10), (10, 20, 30)):
+            with self.subTest(tags=tags):
+                model = SewnSurfaceUF()
+                self.assert_incomplete(self.measure(model, tags))
+                self.assertFalse(model.queries)
+
+    def test_no_edges_and_oversized_sets_do_not_sample(self):
+        for count in (0, 65):
+            with self.subTest(count=count):
+                model = SewnSurfaceUF()
+                result = self.measure(model, count=count)
+                self.assert_incomplete(result)
+                self.assertEqual(result["edges"], count)
+                self.assertFalse(model.queries)

@@ -67,7 +67,7 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 图纸绑定的后台实体可用 nx_background_inspect(task_id, section_matrix) 在同一副本上比对 2 至 8 组原图剖面，合计最多 64 行。先独立提取标注作为预期值，禁止把模型测量值回填为图纸答案。按 evidence_id 定位偏差，估算或不确定项需复核。通过仅代表采样区间匹配。结构化放样程序及剖面字段见 COMPOUND.md。
 
-组合操作参数不明确时，先在 guide 中调用 nxak_operation_info 查询操作名和字段。示例不能替代图纸尺寸。surface_sew 需要整边闭合片组。先用 guide 的 nxak_check_surface 传 params.sew 计算设计体积，必要时显式 split_spans=true 精确拆片。图纸任务用 surface_sew、drawing、image_sha256、section_matrix 审阅，保留过渡假设和原始剖面，详见 DRAWING771.md。检查重开后的实体数量、缝合设置和未缝合数量。需要修改草图时，constrained_profile 的 regenerate 可传 points 和 height，保持锚点与方向。详见 COMPOUND.md。
+组合操作参数不明确时，先在 guide 中调用 nxak_operation_info 查询操作名和字段。示例不能替代图纸尺寸。surface_sew 需要整边闭合片组。先用 guide 的 nxak_check_surface 传 params.sew 计算设计体积，必要时显式 split_spans=true 精确拆片。图纸任务用 surface_sew、drawing、image_sha256、section_matrix 审阅，保留过渡假设和原始剖面，详见 DRAWING771.md。检查重开后的实体数量、缝合设置和未缝合数量。对需光顺的接缝，比对提交前的 seam_report 和重开后 survey=true 的 measurements.seam_normals，未决不能算通过，保留设计尖边。需要修改草图时，constrained_profile 的 regenerate 可传 points 和 height，保持锚点与方向。详见 COMPOUND.md。
 
 组合图纸仅走后台。先读 DRAWING771.md 的组合件章节，用原图标注引用每步参数，预先固定独立 section_matrix。完成后用同号、原 drawing_json 和 plan_digest 调用 nx_background_inspect。只报告实际核对的体积及抽样剖面，不推断整图合格，不给旧任务补签。
 

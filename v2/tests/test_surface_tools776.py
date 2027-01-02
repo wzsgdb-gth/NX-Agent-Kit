@@ -109,6 +109,10 @@ class SurfaceMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["scope"], "plan_volume_estimate")
         self.assertIn("not_whole_part_verification", result["limitations"])
         self.assertEqual(result["sheet_count"], 6)
+        report = result["seam_report"]
+        self.assertTrue(report["sampled_only"] and report["complete"])
+        self.assertEqual(report["edges"], 12)
+        self.assertGreater(report["max_angle_deg"], 80)
         self.assertAlmostEqual(result["estimated_mm3"], expected)
         args = result["submit_arguments"]
         self.assertEqual(args["shape"], "surface_sew")
