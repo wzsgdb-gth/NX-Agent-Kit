@@ -19,7 +19,6 @@ def geometry():
 
 def recheck(nx, session, path, output, shapes, job, digest):
     import hashlib
-    import compound69
     if (session.Parts.Work is not None or output.is_symlink()
             or not output.is_file() or output.stat().st_nlink != 1):
         raise ValueError("expected isolated result")
@@ -36,6 +35,20 @@ def recheck(nx, session, path, output, shapes, job, digest):
             raise ValueError("unexpected result")
     finally:
         status.Dispose()
+    if job is None:
+        if (part.Tag != session.Parts.Work.Tag or part.Tag != session.Parts.Display.Tag
+                or part.PartUnits != nx.BasePart.Units.Millimeters):
+            raise ValueError("expected active metric block")
+        body, = list(part.Bodies)
+        if not body.IsSolidBody:
+            raise ValueError("expected solid block")
+        evidence = shapes.ops.measure(nx.UF.UFSession.GetUFSession(), body)
+        evidence.pop("id", None)
+        with (path / "reopened.json").open("x", encoding="utf8") as stream:
+            json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
+                           block=evidence), stream, allow_nan=False)
+        return
+    import compound69
     if job["op"] in ("surface_patch", "surface_thicken", "surface_trim"):
         module = {"surface_patch":"surface776", "surface_thicken":"thicken776", "surface_trim":"trim776"}[job["op"]]
         report = shapes._load(module).verify(nx, session, job["params"])
@@ -81,7 +94,7 @@ def build(nx, session, key):
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
     if os.environ.get("NXAK_REVERIFY776"):
-        if not expected or not job or job["op"] not in ("compound", "surface_patch", "surface_thicken", "surface_trim"):
+        if not expected or (job and job["op"] not in ("compound", "surface_patch", "surface_thicken", "surface_trim")):
             raise ValueError("expected pinned compound request")
         return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
@@ -126,7 +139,13 @@ def build(nx, session, key):
             raise RuntimeError("different sheet work part")
         receipt["surface"] = shapes._load("surface776").apply(nx, session, job["params"])
     elif job is None:
+        if (part.Tag != session.Parts.Work.Tag or part.Tag != session.Parts.Display.Tag
+                or part.PartUnits != nx.BasePart.Units.Millimeters):
+            raise ValueError("expected active metric block")
         shapes.ops.create(nx, part, "box", dict(data, origin=[0.0, 0.0, 0.0]))
+        if expected:
+            body, = list(part.Bodies)
+            receipt["volume_mm3"] = shapes.ops.measure(nx.UF.UFSession.GetUFSession(), body)["volume_mm3"]
     else:
         if session.Parts.Work.Tag != part.Tag:
             raise RuntimeError("different work part")

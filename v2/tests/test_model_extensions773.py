@@ -29,6 +29,34 @@ class ExtensionTests(unittest.IsolatedAsyncioTestCase):
     async def new(self):
         return (await self.call("draft_create"))["sketch_id"]
 
+    async def test_preflight_routes_expanded_operations_without_detecting_nx(self):
+        polygon = [[0, 0], [10, 0], [10, 10], [0, 10]]
+        prism = dict(op="prism", origin=[0, 0, 0], u=[1, 0, 0], normal=[0, 0, 1],
+                     vertices=polygon, distance=9)
+        top = dict(prism, mode="unite", origin=[0, 0, 9], distance=1)
+        section = dict(op="section_prism", axis="Z", lo=0, hi=10, vertices=polygon)
+        params = dict(steps=[prism, top], expected_mm3=1000)
+        with patch("runtime774.detect", side_effect=AssertionError("preflight must stay offline")):
+            for shape, spec in [("compound", params), ("parametric", dict(
+                    params, variables={"h": 9}, steps=[dict(prism, distance="$h"), top]))]:
+                result = await self.call("check_model", shape=shape, params=spec)
+                self.assertEqual(result["required_engine"], "csharp")
+                self.assertEqual(result["engine_operations"], ["prism"])
+                self.assertTrue(result["csharp_recipe_supported"])
+                self.assertFalse(result["execution_verified"])
+            with patch("csharp774.validate", side_effect=ValueError("missing Journal")):
+                blocked = await self.call("check_model", shape="compound", params=params)
+                self.assertFalse(blocked["csharp_recipe_supported"])
+                self.assertEqual(blocked["required_engine"], "csharp")
+            for shape, spec in [("compound", dict(params, steps=[section])),
+                                ("surface_patch", dict(poles=[[[0, 0, z], [3, 0, z]] for z in [0, 5]]))]:
+                result = await self.call("check_model", shape=shape, params=spec)
+                self.assertEqual(result["required_engine"], "python")
+                self.assertEqual(result["minimum_python"], "3.7")
+                self.assertTrue(result["engine_reason"].startswith("python_only_"))
+                self.assertFalse(result["csharp_recipe_supported"] or result["submitted"])
+                self.assertEqual(result["scope"], "recipe_only")
+
     async def test_allowlist_and_unplug(self):
         self.assertEqual(set(menus.MENUS), set(serve.EXTENSION_ROLES))
         self.assertFalse(set(serve.ROLES) & set(menus.MENUS))
@@ -66,6 +94,7 @@ class ExtensionTests(unittest.IsolatedAsyncioTestCase):
         data = await self.call("check_model", shape="box", params=dims)
         self.assertEqual(data["submit_arguments"], {"shape": "box", **dims})
         self.assertEqual(data["expected_mm3"], 1200)
+        self.assertEqual(data["required_engine"], "auto")
         self.assertTrue(data["csharp_recipe_supported"])
         self.assertFalse(data["execution_verified"])
         hub = dict(od=60, plate=8, hub=30, rise=15, bore=12)

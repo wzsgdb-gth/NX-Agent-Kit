@@ -227,8 +227,16 @@ def main():
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         try:
             import section_probe776
-            spec = json.loads(os.environ["NXAK_SECTION776"])
-            report = section_probe776.extract(NXOpen, session, spec)
+            raw = os.environ["NXAK_SECTION776"]
+            if len(raw) > 8192:
+                raise ValueError("section frames too large")
+            spec = json.loads(raw)
+            if isinstance(spec, list):
+                if not 2 <= len(spec) <= 8 or sum(len(section_probe776.validate(s)["offsets"]) for s in spec) > 64:
+                    raise ValueError("section matrix exceeds sampling budget")
+                report = [section_probe776.extract(NXOpen, session, s) for s in spec]
+            else:
+                report = section_probe776.extract(NXOpen, session, spec)
             with (folder / "inspection.json").open("x", encoding="utf8") as out:
                 json.dump(report, out, allow_nan=False)
             return

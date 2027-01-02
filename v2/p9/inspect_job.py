@@ -41,6 +41,8 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             env.pop("NXAK_SECTION776", None)
             if section is not None:
                 env["NXAK_SECTION776"] = json.dumps(section, allow_nan=False, separators=(",",":"))
+                if len(env["NXAK_SECTION776"]) > 8192:
+                    raise ValueError("section frames too large")
                 env["NXAK_INSPECT_DRAWING"] = "section776"
             if drawing:
                 env["NXAK_INSPECT_DRAWING"] = drawing if drawing in ("angled","survey") else "1"
@@ -61,7 +63,7 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             raise ValueError("Missing inspection result")
         with output.open("rb") as stream:
             raw = stream.read(4194305)
-        if section is not None and (len(raw) > 65536 or bg.artifact(folder, copy.name) != digest):
+        if section is not None and (len(raw) > (262144 if isinstance(section, list) else 65536) or bg.artifact(folder, copy.name) != digest):
             raise ValueError("invalid section evidence or changed inspection copy")
         if len(raw) > 4194304:
             raise ValueError("Inspection result too large")
@@ -74,6 +76,28 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             folder.rmdir()
         except OSError:
             pass
+
+
+def section_matrix_job(root, task_id, expectations):
+    import background as bg
+    import section_matrix776 as matrix
+    import section_probe776 as probe
+    matrix.validate_expectations(expectations)
+    frames = [probe.validate(item["spec"]) for item in expectations]
+    result = bg.status(task_id, True)
+    if (result.get("artifact_integrity") != "matched" or result["state"] != "completed"
+            or result["shape"] in ("surface_patch", "surface_thicken", "surface_trim")
+            or (result.get("drawing_binding") or {}).get("image_sha256") != expectations[0]["image_sha256"]):
+        raise ValueError("expected a verified solid bound to the original drawing")
+    sha = result["artifact_sha256"]
+    source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
+    reports = _read_snapshot(root, source, sha, section=frames)
+    if (type(reports) is not list or len(reports) != len(frames) or bg.status(task_id, True) != result):
+        raise ValueError("incomplete section matrix or source changed")
+    receipts = [dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",
+                     drawing_binding=result["drawing_binding"], scope="sampled_material_intervals",
+                     section=report) for report in reports]
+    return matrix.summarize(receipts, expectations)
 
 
 def section_job(root, task_id, section, expected=None):

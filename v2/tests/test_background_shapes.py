@@ -343,6 +343,68 @@ class Worker(TestCase):
         with self.assertRaisesRegex(ValueError, "receipt changed"):
             bg.status(self.key, True)
 
+    def test_measured_block_rejects_downgrade_and_changed_evidence(self):
+        box = dict(l=20., w=12., h=5.)
+        volume = 1200.0000000000002
+        bounds = [0., 0., 0., 20., 12., 5.]
+        self.path.write_text(json.dumps(box))
+        (self.folder / "block.prt").write_bytes(b"fixture")
+        sha = bg.artifact(self.folder, "block.prt")
+        saved = self.folder / "saved.json"
+        reopened = self.folder / "reopened.json"
+        receipt = dict(request=box, volume_mm3=volume)
+        row = dict(bounds_mm=bounds, area_mm2=800., volume_mm3=volume, face_count=6, edge_count=12)
+        proof = dict(block=row, sha256=sha, request_digest=s.digest(box))
+        saved.write_text(json.dumps(receipt))
+        reopened.write_text(json.dumps(proof))
+        status = dict(shape="box", dimensions_mm=box, artifact_sha256=sha, channel="python",
+                      reopened=True, reopened_mm3=volume, volume_mm3=volume, expected_mm3=1200.,
+                      bounds_mm=bounds)
+        bg.write(self.folder, "completed", **status)
+        result = bg.status(self.key, True)
+        self.assertIs(result["reopened"], True)
+        self.assertAlmostEqual(result["reopened_mm3"], 1200.)
+        for key in ("channel", "artifact_sha256", "bounds_mm", "expected_mm3",
+                    "volume_mm3", "reopened", "reopened_mm3"):
+            changed = dict(status)
+            del changed[key]
+            bg.write(self.folder, "completed", **changed)
+            with self.subTest(removed=key), self.assertRaises(ValueError):
+                bg.status(self.key, True)
+        for update in (dict(channel="csharp"), dict(channel="other"), dict(reopened=1),
+                       dict(bounds_mm=[False] + bounds[1:]), dict(volume_mm3=1199)):
+            bg.write(self.folder, "completed", **dict(status, **update))
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                bg.status(self.key, True)
+        bg.write(self.folder, "completed", **status)
+        for change in (dict(sha256="0"*64), dict(request_digest="0"*64), dict(block=None),
+                       dict(block=dict(row, face_count=6.0)), dict(block=dict(row, edge_count=11)),
+                       dict(block=dict(row, area_mm2=900)), dict(block=dict(row, volume_mm3=1199)),
+                       dict(block=dict(row, bounds_mm=[0, 0, 0, 12, 20, 5]))):
+            reopened.write_text(json.dumps(dict(proof, **change)))
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                bg.status(self.key, True)
+        reopened.write_text(json.dumps(proof))
+        self.path.write_text(json.dumps(dict(box, h=9)))
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+        self.path.write_text(json.dumps(box))
+        saved.write_text(json.dumps(dict(request=box)))
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+        saved.write_text(json.dumps(receipt))
+        reopened.unlink()
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+        # Even after deleting both status fields and the reopen file, the
+        # measured receipt must prevent a fallback to pre-07.76 behavior.
+        bg.write(self.folder, "completed", shape="box", dimensions_mm=box, artifact_sha256=sha)
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+        saved.write_text(json.dumps(dict(receipt, channel="csharp", reopened=True)))
+        with self.assertRaises(ValueError):
+            bg.status(self.key, True)
+
     def test_legacy_artifact_is_not_retroactively_verified(self):
         bg.write(self.folder, "completed", dimensions_mm={"l": 10, "w": 20, "h": 30})
         (self.folder / "block.prt").write_bytes(b"fixture")

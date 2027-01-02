@@ -70,6 +70,32 @@ class InspectJob(TestCase):
                 inspect.section_job(self.root,self.key,spec)
         self.assertEqual(self.original.read_bytes(),b"original")
 
+    def test_section_matrix_one_snapshot_and_no_partial_success(self):
+        frames = [dict(origin=[0,y,0],axis=[1,0,0],up=[0,0,1],offsets=[2]) for y in (1,5)]
+        expected = [dict(image_sha256="1"*64,spec=s,tolerance_mm=.01,
+                         rows=[dict(offset=2,intervals=[[0,40]],evidence_id="A-A."+str(i),estimated=False)])
+                    for i,s in enumerate(frames)]
+        row = dict(offset=2, intervals=[[0,40]], uncertain=False, reason="", error_mm=0.)
+        self.data = [dict(method="uf_trace_bidirectional",units="mm",spec=s,rows=[row],
+                          uncertain=False,max_error_mm=0.,tolerance_mm=.0001) for s in frames]
+        with patch.object(inspect.subprocess,"run",side_effect=self.run_copy) as run:
+            with self.assertRaisesRegex(ValueError, "original drawing"):
+                inspect.section_matrix_job(self.root,self.key,expected)
+            run.assert_not_called()
+            bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
+                     artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest="2"*64))
+            summary = inspect.section_matrix_job(self.root,self.key,expected)
+            run.assert_called_once()
+            self.assertEqual(json.loads(run.call_args.kwargs["env"]["NXAK_SECTION776"]),frames)
+            self.assertTrue(summary["verified"])
+            self.assertFalse(summary["whole_drawing_verified"])
+            self.data.reverse()
+            with self.assertRaises(ValueError):
+                inspect.section_matrix_job(self.root,self.key,expected)
+            self.data.pop()
+            with self.assertRaises(ValueError):
+                inspect.section_matrix_job(self.root,self.key,expected)
+
     def test_reopened_expressions_must_match(self):
         from types import SimpleNamespace
         for kind in ("native_hub", "native_shaft"):

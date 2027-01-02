@@ -32,6 +32,28 @@ MENUS = {
 }
 
 
+def _recipe_route(shape, plan, managed):
+    """Describe the validated recipe only, never infer an installed runtime."""
+    import runtime774
+    if shape in ("compound", "parametric"):
+        import compound69
+        ops = [row["op"] for row in plan["steps"]]
+        for engine, exclusive in (("python", compound69.PYTHON_OPS),
+                                  ("csharp", runtime774.CSHARP_ONLY_STEPS)):
+            needs = list(dict.fromkeys(op for op in ops if op in exclusive))
+            if needs:
+                return dict(required_engine=engine, engine_reason=engine + "_only_steps",
+                            engine_operations=needs, minimum_python="3.7" if engine == "python" else None)
+    if shape not in runtime774.CSHARP_SHAPES:
+        return dict(required_engine="python", engine_reason="python_only_shape",
+                    engine_operations=[shape], minimum_python="3.7")
+    if not managed:
+        return dict(required_engine="python", engine_reason="csharp_recipe_unavailable",
+                    engine_operations=[shape], minimum_python=None)
+    return dict(required_engine="auto", engine_reason="choose_by_local_runtime",
+                engine_operations=[], minimum_python=None)
+
+
 def nxak_check_model(
     shape: Literal[
         "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley",
@@ -46,7 +68,10 @@ def nxak_check_model(
     For box supply length,width,height in params (mm). For other shapes use
     nx_background_submit params. Only use submit_arguments with the dedicated
     V2 background connector after review. Does not verify runner, source file,
-    license or NX execution.
+    license or NX execution. required_engine=auto permits runtime selection.
+    Check dev_discover_nx(shape) for the required engine before submitting.
+    When C# is required but csharp_recipe_supported is false, stop.
+    minimum_python applies to the embedded NX interpreter when specified.
     """
     if shape == "box":
         if set(params) != {"length", "width", "height"}:
@@ -56,7 +81,7 @@ def nxak_check_model(
     else:
         request = submit = {"shape": shape, "params": params}
     digest(request)
-    _, _, expected = recipe(request)
+    plan, _, expected = recipe(request)
     # Check the exact numeric protocol too. This is independent of local NX
     # discovery and cannot confer execution permission or start a worker.
     import csharp774
@@ -67,6 +92,7 @@ def nxak_check_model(
         except ValueError:
             managed = False
     return {
+        **_recipe_route(shape, plan, managed),
         "csharp_recipe_supported": managed,
         "execution_verified": False,
         "expected_mm3": expected,

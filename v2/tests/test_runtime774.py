@@ -220,6 +220,11 @@ class RuntimeRouting(TestCase):
         self.assertEqual(report["channel"], "csharp")
         self.assertNotIn("compound", report["python_shapes"])
         self.assertEqual(report["csharp_limits"]["compound"]["first_profiles"], ["extrude", "revolve"])
+        for shape in ("compound", "parametric"):
+            limits = report["csharp_limits"][shape]
+            self.assertEqual(limits["initial_or_boolean_profiles"], ["prism", "arc_extrude"])
+            self.assertIn("freeform", limits["first_only"])
+            self.assertEqual(limits["csharp_only_steps"], ["prism", "arc_extrude", "freeform"])
 
     def test_architecture_conflict_stops_all_channels(self):
         self.versioned()["python36.dll"] = "3.6.5150.1013"

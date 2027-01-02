@@ -15,6 +15,7 @@ import nx_process
 # Exclude the stable-ABI python3.dll, debug builds and extension modules.
 _DLL = re.compile(r"python([1-9])(0|[1-9][0-9]?)\.dll", re.ASCII | re.I)
 _MANAGED = ("NXOpen.dll", "NXOpen.UF.dll", "NXOpen.Utilities.dll")
+CSHARP_ONLY_STEPS = ("prism", "arc_extrude", "freeform")
 _BASIC = ("box", "sphere", "cylinder", "cone")
 _COMPOSITE = _BASIC + ("tube", "flange", "shaft", "plate")
 _PROFILES = _COMPOSITE + ("extrude", "array_plate", "revolve")
@@ -106,6 +107,9 @@ def _managed(root, directory, runner_build):
                     limits[shape] = dict(solids=["box", "cylinder", "cone", "sphere"],
                                          modes=["unite", "subtract", "intersect"],
                                          first_profiles=["extrude", "revolve"],
+                                         first_only=["extrude", "revolve", "freeform"],
+                                         initial_or_boolean_profiles=["prism", "arc_extrude"],
+                                         csharp_only_steps=list(CSHARP_ONLY_STEPS),
                                          cuts=["hole", "grid", "circle"],
                                          finishes=["chamfer", "fillet"])
             return dict(managed_state="present", managed_layout=folder.relative_to(root).as_posix(),

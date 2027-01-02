@@ -121,3 +121,22 @@ expect(60*60*h-n*pi*2.5**2*h)
 ## 局部曲面提取
 
 独立 shape=surface_trim。params 包含 surface、u 和 v，如 u=[0.1,0.8]、v=[0.25,1]。仅矩形参数域，保留隐藏原片，生成非关联子片，不提供任意裁边。重开检查四条边、端点和映射误差。
+
+## 多剖面复核与缺料定位
+
+仅向 nx_background_inspect 传 task_id 和 section_matrix。数组中每项与上面的 section_expected 格式相同，使用同一张原图、同一单位。选 2 至 8 个不同截面，合计不超过 64 行。沿孔轴和横穿孔中心各取一组，避开与边界重合的采样线。先从图纸记录材料区间和依据，再提交检测。
+
+服务在一次独立重开中检查同一份副本，返回各截面的偏差与可能原因。mismatch 时按 evidence_id 回看原图。uncertain 时补充尺寸或调整采样位置。verified 只覆盖采样线。镜像或平移等提示不能作为自动改图或重新提交的授权。
+
+## 用受限程序表达放样
+
+把下面的文本作为 nxak_plan_program 的 source。两端半径分别为 3 mm、2 mm，高度为 6 mm，第二截面沿 Y 偏移 1 mm。理论体积为 38π mm³。
+
+```python
+a={"at":0,"center":[0,0],"radius":3}
+b={"at":6,"center":[0,1],"radius":2}
+emit("section_loft",axis="Z",sections=[a,b])
+expect(38*pi)
+```
+
+只静态展开受限语法，不能执行任意 Python。审阅通过后向 nx_background_submit 原样传入 submit_arguments，保留 program_digest。若返回 reused，查询该任务。状态不明时禁止再次提交。

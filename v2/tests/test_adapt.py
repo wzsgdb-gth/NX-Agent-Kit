@@ -227,8 +227,15 @@ class Local(TestCase):
         path.mkdir(parents=True)
         data = {"l": 10, "w": 20, "h": 30}
         (path / "request.json").write_text(json.dumps(data))
-        self.session.Parts.Work = None
-        block = self.session.Parts.NewDisplay.return_value
+        self.session.Parts.Work = self.session.Parts.Display = None
+        block = self.part
+
+        def display(filename, units):
+            self.assertEqual(units, self.nx.Part.Units.Millimeters)
+            self.session.Parts.Work = self.session.Parts.Display = block
+            return block
+
+        self.session.Parts.NewDisplay.side_effect = display
         block.Bodies = [NS(IsSolidBody=True)]
         block.Save.return_value.NumberUnsavedParts = 0
 

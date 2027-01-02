@@ -146,6 +146,55 @@ def _extended(plan):
                 any(row["op"] in compound69.PYTHON_OPS for row in plan["steps"]))
 
 
+def _block_channel(path, record, receipt):
+    # A missing channel must not downgrade a measured block to a legacy one.
+    channel = record.get("channel")
+    python_proof = (os.path.lexists(path / "reopened.json") or
+                    any(k in record for k in ("reopened_mm3", "expected_mm3", "bounds_mm", "reopened")))
+    managed = ("channel" in receipt or "reopened" in receipt or os.path.lexists(path / "csharp.json"))
+    measured = python_proof or managed or "volume_mm3" in receipt or "volume_mm3" in record
+    if not measured:
+        if channel not in (None, "python"):
+            raise ValueError("unknown legacy block channel")
+        return None
+    required = "csharp" if managed else "python"
+    if (channel != required or "artifact_sha256" not in record or (managed and python_proof)
+            or not _same_json(record.get("volume_mm3"), receipt.get("volume_mm3"))
+            or type(record.get("volume_mm3")) not in (int, float)):
+        raise ValueError("missing or conflicting block verification")
+    return required
+
+
+def _block_proof(path, data, sha, receipt):
+    import math
+    proof = shapes.read_json(path / "reopened.json")
+    row = proof.get("block")
+    if (set(proof) != {"sha256", "request_digest", "block"} or type(row) is not dict
+            or set(row) != {"bounds_mm", "volume_mm3", "area_mm2", "face_count", "edge_count"}
+            or set(receipt) != {"request", "volume_mm3"}
+            or proof["sha256"] != sha or proof["request_digest"] != shapes.digest(data)
+            or shapes.digest(receipt["request"]) != proof["request_digest"]
+            or shapes.digest(shapes.read_json(path / "request.json")) != proof["request_digest"]):
+        raise ValueError("invalid block binding")
+    length, width, height = (data[k] for k in ("l", "w", "h"))
+    volume = length * width * height
+    area = 2 * (length * width + length * height + width * height)
+    bounds = row["bounds_mm"]
+    if (type(row["face_count"]) is not int or row["face_count"] != 6
+            or type(row["edge_count"]) is not int or row["edge_count"] != 12
+            or type(bounds) is not list or len(bounds) != 6
+            or any(type(a) not in (int, float) or not math.isclose(a, b, rel_tol=0, abs_tol=.0001)
+                   for a, b in zip(bounds, [0, 0, 0, length, width, height]))
+            or type(row["area_mm2"]) not in (int, float)
+            or not compound69._same(row["area_mm2"], area)
+            or any(type(v) not in (int, float) or not compound69._same(v, volume)
+                   for v in (receipt["volume_mm3"], row["volume_mm3"]))
+            or not compound69._same(row["volume_mm3"], receipt["volume_mm3"])):
+        raise ValueError("invalid block evidence")
+    return dict(reopened=True, reopened_mm3=row["volume_mm3"], volume_mm3=receipt["volume_mm3"],
+                expected_mm3=volume, bounds_mm=bounds)
+
+
 def _direct_proof(params, receipt, digest):
     import edit703
     import math
@@ -299,6 +348,14 @@ def status(key, details=False):
             result.update(artifact_integrity="matched", artifact_sha256=digest)
         else:
             result["artifact_integrity"] = "legacy_unverified"
+        if shape == "box":
+            if "artifact_sha256" not in record:
+                receipt = shapes.read_json(path / "saved.json") if os.path.lexists(path / "saved.json") else {}
+            if _block_channel(path, record, receipt) == "python":
+                checks = _block_proof(path, request, digest, receipt)
+                if any(not _same_json(record.get(k), v) for k, v in checks.items()):
+                    raise ValueError("block evidence changed")
+                result.update(checks)
         if "drawing_binding" in record:
             binding = record["drawing_binding"]
             if (type(binding) is not dict or set(binding) != {"image_sha256", "plan_digest"}
@@ -474,7 +531,8 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
         if data.get("shape") in ("face_offset", "heal_hole"):
             details.update(_direct_proof(data["params"], receipt, digest))
         surface = sheet or data.get("shape") == "surface_thicken"
-        if surface or _extended(plan):
+        block = plan is None and channel == "python" and expected_runner is not None
+        if block or surface or _extended(plan):
             if channel != "python" or not expected_digest or not expected_runner:
                 raise ValueError("unbound verification")
             write(path, "running", stage="receipt")
@@ -482,10 +540,14 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
             nx_process.run_checked([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    timeout=290, check=True)
-            if artifact(path, "model.prt") != digest or runner_binding(exe) != expected_runner:
+            if artifact(path, "block.prt" if block else "model.prt") != digest or runner_binding(exe) != expected_runner:
                 raise ValueError("artifact or runner changed")
-            details.update(_sheet_proof(path, data, digest, receipt) if surface else
-                           _reopened(path, plan, data, digest, volume))
+            if block:
+                details.update(_block_proof(path, data, digest, receipt))
+            elif surface:
+                details.update(_sheet_proof(path, data, digest, receipt))
+            else:
+                details.update(_reopened(path, plan, data, digest, volume))
         details["channel"] = channel
         if drawing is not None:
             details["drawing_binding"] = drawing
@@ -695,8 +757,11 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         survey: bool = False,
         section: dict[str, object] | None = None,
         section_expected: dict[str, object] | None = None,
+        section_matrix: list[dict[str, object]] | None = None,
     ) -> dict[str, object]:
         """For a reviewed drawing or angled extrusion, supply original drawing_json and plan_digest without rim selection.
+        Alternatively use task_id and section_matrix only. Supply 2..8 section_expected objects
+        for one bound drawing, up to 64 sample lines total. Diagnoses sampled discrepancies only.
         With task_id only, pass section={origin:[x,y,z],axis:[1,0,0],up:[0,0,1],offsets:[1,2]}.
         Material intervals use origin + offset*up + t*axis (mm, unit directions).
         Optional section_expected is for drawing-bound jobs only: image_sha256, spec,
@@ -710,6 +775,12 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         """
         from p9.inspect_job import inspect_job
 
+        if section_matrix is not None:
+            if (survey or drawing_json or plan_digest or diameter_mm is not None or expected_count is not None
+                    or side != "top" or section is not None or section_expected is not None):
+                raise ValueError("section_matrix takes only task_id and section_matrix")
+            from p9.inspect_job import section_matrix_job
+            return section_matrix_job(root, task_id, section_matrix)
         if section_expected is not None and section is None:
             raise ValueError("section expected values require a measurement frame")
         if section is not None:
