@@ -344,3 +344,43 @@ def compare_guards(spec, rows):
         checks.append(dict(offset_mm=offset, expected=expected, actual=actual,
                            reason=hit["reason"], status=status))
     return dict(counts=counts, rows=checks)
+
+
+def cross_diagnostics(observations, links, rows):
+    """Report local transverse evidence only. Never promote an unresolved edge."""
+    by_depth = {row["offset"]: row for row in rows}
+    if len(rows) != len(by_depth):
+        raise ValueError("duplicate transverse depth")
+    details = []
+    tol = probe._TOL
+    for index, anchor, depth in links:
+        if (type(index) is not int or not 0 <= index < len(observations)
+                or not probe._numeric(anchor) or not probe._numeric(depth) or depth not in by_depth):
+            raise ValueError("invalid transverse link")
+        obs = observations[index]
+        left, right = obs["left"], obs["right"]
+        if (type(left) is not bool or type(right) is not bool or left == right
+                or anchor != (obs["lo"] if left else obs["hi"])):
+            raise ValueError("expected a measured material anchor")
+        empty = obs["hi"] if left else obs["lo"]
+        row = by_depth[depth]
+        spans = row["intervals"]
+        detail = dict(edge=index+1, anchor_mm=anchor, depth_mm=depth,
+                      status="uncertain", reason=row["reason"], boundary_mm=None)
+        if not row["uncertain"]:
+            # The original empty ray must stay empty at every sampled depth,
+            # even if the contradiction lies on a separate material island.
+            if any(a+tol < empty < b-tol for a, b in spans):
+                detail.update(status="conflict", reason="material_on_empty_ray")
+            elif any(abs(anchor-x) <= tol for span in spans for x in span):
+                detail.update(reason="anchor_near_boundary")
+            elif any(abs(empty-x) <= tol for span in spans for x in span):
+                detail.update(reason="empty_ray_near_boundary")
+            else:
+                match = next((s for s in spans if s[0] < anchor < s[1]), None)
+                if match is None:
+                    detail.update(status="conflict", reason="missing_material_anchor")
+                else:
+                    detail.update(status="witnessed", boundary_mm=match[1 if left else 0])
+        details.append(detail)
+    return details

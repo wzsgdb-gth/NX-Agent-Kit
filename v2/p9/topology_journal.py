@@ -398,9 +398,15 @@ def main():
                 raise ValueError("section frames too large")
             spec = json.loads(raw)
             if isinstance(spec, dict) and set(spec) == {"refine_projection"}:
-                report = section_probe776.guarded_refine(
-                    spec["refine_projection"],
-                    lambda frame: section_probe776.extract(NXOpen, session, frame))
+                frames = spec["refine_projection"]
+                def measure(frame):
+                    return section_probe776.extract(NXOpen, session, frame)
+                report = section_probe776.guarded_refine(frames, measure)
+                observations, _ = section_probe776.verify_guarded(frames, report)
+                for frame, obs, group in zip(frames, observations, report):
+                    cross, _ = section_probe776.cross_plan(frame, obs, group["edges"])
+                    if cross is not None:
+                        group["cross"] = measure(cross)
             elif isinstance(spec, list):
                 if not 2 <= len(spec) <= 8 or sum(len(section_probe776.validate(s)["offsets"]) for s in spec) > 64:
                     raise ValueError("section matrix exceeds sampling budget")

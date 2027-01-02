@@ -494,3 +494,31 @@ class RayNormalScale(TestCase):
         for v in (0., float("inf"), -float("inf"), float("nan")):
             with self.subTest(x=v):
                 self.assertRaisesRegex(probe._Ambiguous, "invalid_hit", self.trace, [v, 0., 0.])
+
+
+class TransversePlan(TestCase):
+    def test_signed_frame_anchor_and_shared_depths(self):
+        frame = spec(axis=[0,0,-1], up=[-3,4,0], offsets=[-3,-1,2,5])
+        obs = [dict(left=False,right=True,lo=-2,hi=-1.5,uncertain=True),
+               dict(left=True,right=False,lo=3,hi=4,uncertain=True)]
+        reports = [dict(rows=[dict(offset=x,uncertain=False,intervals=[[-8,-4],[2,3]])])
+                   for x in (-1.5,3)]
+        result, links = probe.cross_plan(frame, obs, reports)
+        self.assertEqual(result,dict(origin=[5,0,0],axis=[-.6,.8,0],up=[0,0,-1],offsets=[-7,-5]))
+        self.assertEqual(links,[(0,-1.5,-7),(0,-1.5,-5),(1,3,-7),(1,3,-5)])
+        with self.assertRaises(ValueError):
+            probe.cross_plan(frame, obs, reports[:1])
+        reports[0]["rows"][0]["uncertain"] = True
+        with self.assertRaises(ValueError):
+            probe.cross_plan(frame, obs, reports)
+
+    def test_no_inference_or_unsafe_depths(self):
+        frame = spec(offsets=[0,1])
+        obs = dict(left=False,right=True,lo=0,hi=1,uncertain=True)
+        for override in (dict(left=None),dict(right=False),dict(uncertain=False)):
+            self.assertEqual(probe.cross_plan(frame,[dict(obs,**override)],[]),(None,[]))
+        for span in ([0,.0005],[200000,200002]):
+            report = dict(rows=[dict(offset=1,uncertain=False,intervals=[span])])
+            self.assertEqual(probe.cross_plan(frame,[obs],[report]),(None,[]))
+        with self.assertRaises(ValueError):
+            probe.cross_plan(frame,[],[])

@@ -145,12 +145,24 @@ def projection_job(root, task_id, projection, drawing_json="", plan_digest=""):
         raise ValueError("mixed or missing projection receipts")
     if edges:
         import section_probe776 as probe
-        observations, guards = probe.verify_guarded(frames, [r["section"] for r in receipts])
+        groups = [r["section"] for r in receipts]
+        if any(type(g) is not dict for g in groups):
+            raise ValueError("invalid projection group")
+        observations, guards = probe.verify_guarded(frames, [
+            {k:v for k,v in g.items() if k != "cross"} for g in groups])
         checks = [dict(projection776.compare_edges(s, obs), frame=s["frame"],
                        transitions=obs, diagnostics=_edge_diagnostics(s["frame"], obs, r["section"]["edges"]),
                        guards=projection776.compare_guards(s, rows))
                   for s, obs, r, rows in zip(specs, observations, receipts, guards)]
-        for check in checks:
+        for check, group in zip(checks, groups):
+            cross, links = probe.cross_plan(check["frame"], check["transitions"], group["edges"])
+            if cross is None:
+                if "cross" in group:
+                    raise ValueError("unexpected cross section")
+            else:
+                probe.verify_report(cross, group.get("cross"))
+                check["cross_sections"] = projection776.cross_diagnostics(
+                    check["transitions"], links, group["cross"]["rows"])
             gc = check["guards"]["counts"]
             if gc["mismatch"]:
                 check["status"] = "mismatch"

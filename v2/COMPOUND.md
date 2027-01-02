@@ -161,6 +161,8 @@ crop 为左上含、右下不含的原图像素边界。origin_px 对应模型�
 
 相邻轮廓之间，在前一对采样的右端点与下一对的左端点之间另查四分之一、中点和四分之三处的材料状态。guard_counts 与边界 counts 分开计数，逐行明细见 guards。任一额外位置不符或无法判断都会阻止通过，并暂停平移建议。仍可能漏掉采样之间的细小特征。
 
+对仍未决且两端材料状态相反的边，系统从有材料一侧最宽的实测区间取四分之一和四分之三深度，交换射线方向和扫描方向。每条边最多追加两次横向测量，排除过薄或超范围的区间。reports[].cross_sections 中的 depth_mm 沿原 axis，boundary_mm 沿原 up，均相对原点。witnessed 表示该层找到材料边界，conflict 表示横向结果与原采样冲突，uncertain 表示无法判定。有限层不能证明整个投影边界，不能据此把未决改成通过。
+
 轮廓细分回执中，每行 diagnostics.probe_count 统计边界采样位置数。exceptions 按边列出出现异常的采样过程，edge 从 1 开始，probes 按测量顺序列出偏移、材料状态和原因。material 为 null 表示未知。unresolved 为 false 表示独立的双侧采样已夹住过渡，原异常点依然未知。bracket_width_mm 是最后保留的区间宽度，不能当作加工公差。
 
 仅向 nx_background_inspect 传 task_id 和 section_matrix。数组中每项与上面的 section_expected 格式相同，使用同一张原图、同一单位。选 2 至 8 个不同截面，合计不超过 64 行。沿孔轴和横穿孔中心各取一组，避开与边界重合的采样线。先从图纸记录材料区间和依据，再提交检测。

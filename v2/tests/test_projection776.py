@@ -315,3 +315,39 @@ class ProjectionRegistration(unittest.TestCase):
         self.assertNotEqual(a["view_axis"], b["view_axis"])
         self.assertGreater(a["measured_minus_drawing_mm"][0], 0)
         self.assertLess(b["measured_minus_drawing_mm"][1], 0)
+
+
+class CrossDiagnostics(unittest.TestCase):
+    def setUp(self):
+        self.obs = [dict(left=False, right=True, lo=-5., hi=-3., uncertain=True),
+                    dict(left=True, right=False, lo=2., hi=4., uncertain=True)]
+        self.rows = [dict(offset=10., intervals=[[-4., -2.], [0., 3.]], uncertain=False, reason=""),
+                     dict(offset=-2., intervals=[], uncertain=True, reason="tangent_or_boundary")]
+
+    def test_order_shared_depth_and_opposite_sides(self):
+        from projection776 import cross_diagnostics
+        saved = deepcopy(self.obs)
+        result = cross_diagnostics(self.obs, [(1,2.,10.), (0,-3.,-2.), (0,-3.,10.)], self.rows)
+        self.assertEqual([r["boundary_mm"] for r in result], [3., None, -4.])
+        self.assertEqual([r["edge"] for r in result], [2,1,1])
+        self.assertEqual([r["status"] for r in result], ["witnessed","uncertain","witnessed"])
+        self.assertEqual(result[1]["reason"], "tangent_or_boundary")
+        self.assertEqual(saved, self.obs)
+
+    def test_anchor_and_empty_side_conflicts(self):
+        from projection776 import cross_diagnostics
+        for spans, status in [([], "conflict"), ([[-6.,-1.]], "conflict"),
+                              ([[-6.,-4.5],[-4.,-2.]], "conflict"),
+                              ([[-3.00001,-1.]], "uncertain"), ([[-5.,-1.]], "uncertain")]:
+            row = dict(self.rows[0], intervals=spans)
+            result = cross_diagnostics(self.obs, [(0,-3.,10.)], [row])[0]
+            self.assertEqual(result["status"], status)
+            self.assertIsNone(result["boundary_mm"])
+
+    def test_missing_or_ambiguous_link(self):
+        from projection776 import cross_diagnostics
+        for link in [(-1,2.,10.), (0,-3.,11.), (0,-5.,10.), (True,2.,10.)]:
+            with self.assertRaises(ValueError):
+                cross_diagnostics(self.obs, [link], self.rows)
+        with self.assertRaises(ValueError):
+            cross_diagnostics(self.obs, [(0,-3.,10.)], self.rows*2)

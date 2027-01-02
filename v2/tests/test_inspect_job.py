@@ -61,7 +61,9 @@ class InspectJob(TestCase):
             rows = [dict(offset=x,intervals=[[0.,4.]] if 0 < x < 10 else [],
                          uncertain=False,reason="",error_mm=0.) for x in frame["offsets"]]
             for r in rows:
-                if anomaly and r["offset"] == 5.5:
+                if anomaly == "cross" and r["offset"] == -.75:
+                    r.update(intervals=[],uncertain=True,reason="unresolved_gap",error_mm=None)
+                if anomaly in ("hole","unknown") and r["offset"] == 5.5:
                     r["intervals"] = []
                     if anomaly == "unknown":
                         r.update(uncertain=True,reason="unresolved_gap",error_mm=None)
@@ -71,6 +73,11 @@ class InspectJob(TestCase):
             actual=json.loads(kw["env"]["NXAK_SECTION776"])["refine_projection"]
             self.assertEqual(actual,frames)
             self.data=guarded_refine(actual,fake)
+            if anomaly == "cross":
+                for frame,g in zip(actual,self.data):
+                    g["cross"]=fake(dict(frame,axis=frame["up"],up=frame["axis"],offsets=[1.,3.]))
+                    for r in g["cross"]["rows"]:
+                        r["intervals"]=[[0.,10.]]
             self.run_copy(cmd,**kw)
         with patch.object(inspect.subprocess,"run",side_effect=measure) as launch:
             with self.assertRaises(ValueError):
@@ -111,8 +118,23 @@ class InspectJob(TestCase):
                 self.assertEqual(changed["status"],status)
                 self.assertFalse(changed["verified"] or changed["hypotheses"])
                 self.assertTrue(all(item["status"]==status for item in changed["reports"]))
+            anomaly = "cross"
+            result = inspect.projection_job(self.root,self.key,targets,raw,digest)
+            self.assertFalse(result["verified"])
+            self.assertEqual(result["counts"]["uncertain"],3)
+            for report in result["reports"]:
+                self.assertEqual([r["boundary_mm"] for r in report["cross_sections"]],[0.,0.])
+            launch.side_effect=self.run_copy
+            missing = self.data[0].pop("cross")
+            with self.assertRaises(ValueError):
+                inspect.projection_job(self.root,self.key,targets,raw,digest)
+            self.data[0]["cross"]=missing
+            missing["spec"]["offsets"][0]=missing["rows"][0]["offset"]=1.25
+            with self.assertRaises(ValueError):
+                inspect.projection_job(self.root,self.key,targets,raw,digest)
+            launch.side_effect=measure
             anomaly = None
-            calls += 2
+            calls += 5
             targets[0]["bands_mm"]=[[1.4,1.6],[11.4,11.6]]
             with self.assertRaisesRegex(ValueError,"projection differs"):
                 inspect.projection_job(self.root,self.key,targets,raw,digest)

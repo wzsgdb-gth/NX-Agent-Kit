@@ -477,3 +477,42 @@ def verify_guarded(frames, groups):
             samples.extend(report["rows"])
         rows.append(samples)
     return edges, rows
+
+
+def cross_plan(frame, observations, edge_reports):
+    """Plan diagnostic transverse lines from an already replayed edge group.
+
+    O+s*up+t*axis becomes O+t*axis+s*up. Preserve signed local depths.
+    A transverse hit can witness material but cannot certify the silhouette.
+    """
+    p = validate(frame)
+    offsets = p["offsets"]
+    if len(observations)*2 != len(offsets):
+        raise ValueError("expected one bracket per projection edge")
+    rows = {r["offset"]: r for report in edge_reports for r in report["rows"]}
+    links = []
+    for i, obs in enumerate(observations):
+        left, right = obs["left"], obs["right"]
+        if (obs["uncertain"] is not True or type(left) is not bool
+                or type(right) is not bool or left == right):
+            continue
+        anchor = obs["lo"] if left else obs["hi"]
+        row = rows.get(anchor)
+        if (not offsets[2*i] <= obs["lo"] < obs["hi"] <= offsets[2*i+1]
+                or not row or row["uncertain"] or not row["intervals"]):
+            raise ValueError("missing reliable material anchor")
+        a, b = max(row["intervals"], key=lambda span: span[1]-span[0])
+        for fraction in (.25, .75):
+            depth = a + fraction*(b-a)
+            if min(depth-a, b-depth) <= 2*_TOL:
+                continue
+            try:
+                solid_ops.scalar(depth)
+            except ValueError:
+                # An observed depth may exceed the allowed new frame offsets.
+                continue
+            links.append((i, anchor, depth))
+    if not links:
+        return None, []
+    return validate(dict(origin=p["origin"], axis=p["up"], up=p["axis"],
+                         offsets=sorted({t for _, _, t in links}))), links
