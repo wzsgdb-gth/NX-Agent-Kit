@@ -58,15 +58,32 @@ def load_engine():
         sys.modules.update(saved)
 
 
+def receipt_path(task_id):
+    if type(task_id) is not str or not re.fullmatch("[0-9a-f]{32}", task_id):
+        raise ValueError("invalid drawing task id")
+    path = STATUS.parent / ("drawing771-" + task_id + ".json")
+    if path.resolve() != path or path.is_symlink():
+        raise ValueError("redirected receipt")
+    return path
+
+
 def publish(record):
-    STATUS.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if STATUS.parent.resolve() != STATUS.parent or STATUS.is_symlink():
+    path = receipt_path(record["task_id"])
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.parent.resolve() != path.parent or path.is_symlink():
         raise ValueError("redirected state")
     fd, name = tempfile.mkstemp(dir=str(STATUS.parent))
     try:
         with os.fdopen(fd, "w", encoding="ascii") as out:
             json.dump(dict(record, updated=time.time()), out, allow_nan=False)
-        os.replace(name, str(STATUS))
+        if record["state"] == "awaiting_nx_confirmation":
+            # Atomically claim a new receipt without replacing an earlier task.
+            if os.name == "nt":
+                os.rename(name, str(path))
+            else:
+                os.link(name, str(path))
+        else:
+            os.replace(name, str(path))
     finally:
         if os.path.exists(name):
             os.unlink(name)
@@ -77,29 +94,49 @@ def wait_for_request(engine, binding, task):
     stop = threading.Event()
     until = time.monotonic() + 180
     accepted = []
+    reviews = {}
 
     def dispatch(method):
         if stop.is_set() or time.monotonic() >= until:
             return {"state": "rejected", "reason": "expired"}
+        if isinstance(method, str) and re.fullmatch(r"identify:[0-9a-f]{64}", method):
+            if len(reviews) >= 512:
+                return dict(state="review_limit")
+            ticket = task if not reviews else secrets.token_hex(16)
+            if ticket in reviews or receipt_path(ticket).exists():
+                return dict(state="rejected", reason="receipt_conflict")
+            remaining = int((until-time.monotonic())*1000)
+            if remaining <= 0:
+                return dict(state="expired")
+            reviews[ticket] = method[9:]
+            return dict(task_id=ticket, pid=os.getpid(), remaining_ms=remaining)
         if not isinstance(method, str) or not method.startswith(REQUEST):
             return {"state": "rejected", "reason": "unknown_method"}
-        raw = method[len(REQUEST):]
+        ticket, sep, raw = method[len(REQUEST):].partition(":")
+        if not sep or ticket not in reviews:
+            return dict(state="rejected", reason="review_required")
         if not raw.isascii() or not 1 <= len(raw) <= 26000:
             return {"state": "rejected", "reason": "invalid_size_or_encoding"}
         try:
             document = engine.parse(raw)
+            if engine.canonical(document) != raw:
+                return dict(state="rejected", reason="noncanonical_plan")
             _, summary = engine.compile_plan(document)
         except (ValueError, TypeError, ArithmeticError, KeyError, RecursionError) as exc:
             return {"state": "rejected", "reason": "invalid_plan", "error": type(exc).__name__}
         if time.monotonic() >= until or identity() != binding:
             return {"state": "rejected", "reason": "expired_or_changed"}
-        accepted.append((raw, summary))
+        if summary["digest"] != reviews[ticket]:
+            return dict(state="rejected", reason="wrong_plan")
+        accepted.append((raw, summary, ticket))
         stop.set()
-        return dict(state="awaiting_nx_confirmation", task_id=task, pid=os.getpid(),
+        return dict(state="awaiting_nx_confirmation", task_id=ticket, pid=os.getpid(),
                     digest=summary["digest"])
 
-    channel.host(channel.state_path(PROFILE), dispatch, seconds=180,
-                 stop=stop, installation_id=binding)
+    endpoint = channel.state_path(PROFILE)
+    if endpoint.resolve() != endpoint or endpoint.is_symlink():
+        raise ValueError("unexpected endpoint")
+    channel.host(endpoint, dispatch, seconds=180, stop=stop, installation_id=binding)
     return accepted[0] if accepted else None
 
 
@@ -122,7 +159,7 @@ def dialog(summary, task):
     return "\n".join([
         "Build ONE new unsaved metric part from the Agent's plan?",
         "No save or export. Do not switch parts. Review dimensions before use.",
-        "Task " + task[:8] + "    Plan " + summary["digest"][:16],
+        "NX PID %d    Task " % os.getpid() + task[:12] + "    Plan " + summary["digest"][:16],
         "Size (mm) " + size + "    Operations " + str(summary["operations"]),
         "Stages " + str(len(summary["stages"])),
         "Equivalent retries after verified undo: once per step, up to 3 total.",
@@ -151,20 +188,23 @@ def step_index(error, count):
 def execute(nx, session, ask):
     binding = identity()
     engine = load_engine()
-    task = secrets.token_hex(16)
-    record = dict(task_id=task, pid=os.getpid(), binding=binding, stages=0, repairs=[])
+    if binding != identity():
+        return dict(state="plan_changed")
+    try:
+        received = wait_for_request(engine, binding, secrets.token_hex(16))
+    except FileExistsError:
+        return dict(state="endpoint_busy")
+    if received is None:
+        return dict(state="expired")
+    raw, summary, task = received
+    record = dict(task_id=task, pid=os.getpid(), binding=binding, stages=0, repairs=[],
+                  retry_allowed=False, saved=False)
 
     def report(state):
         record["state"] = state
         publish(record)
         return record
 
-    if binding != identity():
-        return report("plan_changed")
-    received = wait_for_request(engine, binding, task)
-    if received is None:
-        return report("expired")
-    raw, summary = received
     record.update(digest=summary["digest"], operations=summary["operations"],
                   image_sha256=summary.get("image_sha256", ""),
                   volume_checked=summary.get("volume_checked", False),
@@ -223,9 +263,11 @@ def execute(nx, session, ask):
         readings = result.get("hole_readings", [])
         if len(readings) != record["hole_count"]:
             raise ValueError("incomplete hole readback")
-        record.update(measured_holes=len(readings), solid_count=1, volume_mm3=volume, bounds_mm=result["bounds_mm"],
-                      feature_count=sum(1 for _ in part.Features))
-        return report("completed")
+        completed = dict(record, state="completed", completed_operations=result["operations"],
+                         measured_holes=len(readings), solid_count=1, volume_mm3=volume,
+                         bounds_mm=result["bounds_mm"], feature_count=sum(1 for _ in part.Features))
+        publish(completed)
+        return completed
     except (Exception, KeyboardInterrupt) as exc:
         state = "failed"
         if record["repairs"] and record["repairs"][-1]["outcome"] == "rollback_uncertain":
@@ -253,7 +295,12 @@ def main():
     def ask(title, text):
         return NXOpen.UI.GetUI().NXMessageBox.Show(title, NXOpen.NXMessageBox.DialogType.Question, text)
 
-    execute(NXOpen, NXOpen.Session.GetSession(), ask)
+    result = execute(NXOpen, NXOpen.Session.GetSession(), ask)
+    if result["state"] == "endpoint_busy":
+        NXOpen.UI.GetUI().NXMessageBox.Show(
+            "NXAK Drawing", NXOpen.NXMessageBox.DialogType.Warning,
+            "Another drawing listener or stale endpoint exists. No request accepted here. "
+            "Check the intended NX PID before sending anything.")
 
 
 if __name__ == "__main__":

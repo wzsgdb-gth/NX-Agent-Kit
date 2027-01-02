@@ -41,11 +41,13 @@ class Session:
         self.image = read_image(image) if image else None
         self.lock = threading.Lock()
         self.pending = None
+        self.prepared = None
         self.binding = live.identity()
 
     def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None, image_base64=""):
         with self.lock:
             self.pending = None
+            self.prepared = None
             doc = plan771.parse(raw)
             image = self.image
             if image_base64:
@@ -110,40 +112,73 @@ class Session:
                         expanded_steps=steps, target=doc["target"],
                         chains=doc.get("chains", []), hole_groups=doc.get("hole_groups", []))
 
-    def submit(self, digest):
+    def prepare(self, digest, expected_pid):
         with self.lock:
+            self.prepared = None
+            if type(expected_pid) is not int or expected_pid < 1:
+                raise ValueError("positive PID required")
             if not self.pending or self.pending[0] != digest or time.monotonic() >= self.pending[1]:
                 raise ValueError("review required in this session")
             path = channel.state_path(live.PROFILE)
             if not path.exists():
                 return dict(state="offline", submitted=False)
-            if live.identity() != self.binding:
-                raise ValueError("implementation changed, restart session")
+            if live.identity() != self.binding or path.resolve() != path or path.is_symlink():
+                raise ValueError("implementation or endpoint changed")
             pin = channel.pin(path, self.binding)
-            _, _, raw = self.pending
+            start = time.monotonic()
+            meta = channel.query(path, "identify:"+digest, self.binding, pinned=pin)["result"]
+            remaining = meta.get("remaining_ms")
+            if type(remaining) is not int or not 0 < remaining <= 180000:
+                return dict(state="not_ready", submitted=False)
+            expires = min(start + remaining/1000 - 1, self.pending[1])
+            if time.monotonic() >= expires:
+                return dict(state="expired", submitted=False)
+            pid = meta.get("pid")
+            if type(pid) is not int or pid != expected_pid:
+                return dict(state="wrong_nx_process", submitted=False)
+            task = meta["task_id"]
+            live.receipt_path(task)  # Validate task format before binding.
+            self.prepared = (digest, task, pid, pin, expires)
+            return dict(state="prepared", submitted=False, digest=digest, task_id=task, pid=pid)
+
+    def submit(self, digest, task_id=None, pid=None):
+        with self.lock:
+            grant, self.prepared = self.prepared, None
+            if (not self.pending or not grant or type(pid) is not int
+                    or grant[:3] != (digest, task_id, pid) or time.monotonic() >= grant[-1]
+                    or self.pending[0] != digest or live.identity() != self.binding):
+                raise ValueError("review and prepare in this session first")
+            path = channel.state_path(live.PROFILE)
+            raw = self.pending[-1]
             self.pending = None
+            tracking = dict(digest=digest, task_id=task_id, pid=pid, retry_allowed=False)
             try:
-                result = channel.query(path, live.REQUEST+raw, self.binding, pinned=pin)["result"]
-                if result["state"] == "awaiting_nx_confirmation" and result.get("digest") != digest:
-                    raise ValueError("wrong plan")
-                return result
-            except (OSError, EOFError, ValueError, KeyError, TypeError):
-                return dict(state="uncertain", retry=False)
+                if path.resolve() != path or path.is_symlink():
+                    raise ValueError("unexpected endpoint")
+                result = channel.query(path, live.REQUEST+task_id+":"+raw,
+                                       self.binding, pinned=grant[3])["result"]
+                if (result.get("state") == "awaiting_nx_confirmation"
+                        and type(result.get("pid")) is int
+                        and (result.get("digest"), result.get("task_id"), result["pid"]) == grant[:3]):
+                    return dict(tracking, state="awaiting_nx_confirmation")
+            except (OSError, EOFError, ValueError, KeyError, TypeError, AttributeError):
+                pass
+            return dict(tracking, state="uncertain", retry=False)
 
     def status(self, task_id):
-        p = live.STATUS
-        if not p.exists():
-            return dict(state="offline")
-        if p.resolve() != p or p.is_symlink() or not p.is_file() or p.stat().st_size > 16384:
-            raise ValueError("unexpected status file")
-        data = json.loads(p.read_bytes())
-        if data.pop("binding", None) != self.binding or not task_id or data.get("task_id") != task_id:
-            return dict(state="no_matching_receipt")
-        return data
+        import drawing_receipt776
+        import re
+        if not isinstance(task_id, str) or not re.fullmatch("[0-9a-f]{32}", task_id):
+            raise ValueError("invalid task id")
+        try:
+            return drawing_receipt776.read(live.receipt_path(task_id), task_id, self.binding)
+        except (OSError, ValueError, RuntimeError):
+            return dict(state="unknown", task_id=task_id, retry_allowed=False)
 
 
 def serve(image_path):
     from mcp.server.fastmcp import FastMCP, Image
+    from pydantic import StrictInt
     mcp = FastMCP("nxak-drawing")
     agent = Session(image_path)
 
@@ -171,10 +206,15 @@ def serve(image_path):
         return agent.review(document_json, suggest_repair, batch_repair, outline_crops, image_base64)
 
     @mcp.tool()
-    def nxak_drawing_submit(digest: str) -> dict[str, object]:
+    def nxak_drawing_prepare(digest: str, expected_pid: StrictInt) -> dict[str, object]:
+        """After review, identify the intended waiting NX PID. Retain task_id before submit. No modeling."""
+        return agent.prepare(digest, expected_pid)
+
+    @mcp.tool()
+    def nxak_drawing_submit(digest: str, task_id: str, pid: StrictInt) -> dict[str, object]:
         """Request one reviewed plan on a waiting drawing_live771.py. NX confirmation required.
         Do not retry on uncertain outcome. Preserve task_id and verify final receipt."""
-        return agent.submit(digest)
+        return agent.submit(digest, task_id, pid)
 
     @mcp.tool()
     def nxak_drawing_status(task_id: str) -> dict[str, object]:

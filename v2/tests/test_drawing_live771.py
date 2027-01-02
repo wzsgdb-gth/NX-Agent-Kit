@@ -1,5 +1,6 @@
 import ast
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace as NS
@@ -13,8 +14,10 @@ class DrawingLive(unittest.TestCase):
     def setUp(self):
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        self.status = Path(self.tmp.name).resolve() / "state.json"
-        self.replace(bridge, "STATUS", self.status)
+        self.legacy = Path(self.tmp.name).resolve() / "state.json"
+        self.replace(bridge, "STATUS", self.legacy)
+        self.task = "ca"*16
+        self.status = bridge.receipt_path(self.task)
         self.replace(bridge.time, "sleep", Mock())
         self.summary = dict(title="Example", stages=["Base", "Drill"], operations=3,
                             digest="d"*64, assumptions=["Approximate"], size_mm=[40,20,5])
@@ -23,7 +26,7 @@ class DrawingLive(unittest.TestCase):
         self.replace(bridge, "load_engine", Mock(return_value=self.engine))
         self.replace(bridge, "identity", Mock(return_value="screened"))
         self.wait = self.replace(bridge, "wait_for_request",
-                                 Mock(return_value=("{}", self.summary)))
+                                 Mock(return_value=("{}", self.summary, self.task)))
         self.ask = Mock(return_value=1)
         self.session = Mock()
         self.nx = NS(Part=NS(Units=NS(Millimeters=1)), BasePart=NS(Units=NS(Millimeters=1)),
@@ -69,6 +72,35 @@ class DrawingLive(unittest.TestCase):
         self.ask.assert_not_called()
         self.session.Parts.NewDisplay.assert_not_called()
 
+        self.assertFalse(self.status.exists())
+        self.assertFalse(self.legacy.exists())
+
+    def test_busy_endpoint_leaves_previous_state_alone(self):
+        self.legacy.write_bytes(b"old")
+        self.wait.side_effect = FileExistsError
+        self.assertEqual(self.run_plan()["state"], "endpoint_busy")
+        self.assertEqual(self.legacy.read_bytes(), b"old")
+        self.assertFalse(self.status.exists())
+        self.ask.assert_not_called()
+
+    def test_separate_receipts_and_no_replacement(self):
+        self.ask.return_value = 2
+        self.run_plan()
+        first = self.status.read_bytes()
+        with self.assertRaises(FileExistsError):
+            self.run_plan()
+        other = "cd"*16
+        self.wait.return_value = ("{}", self.summary, other)
+        self.run_plan()
+        self.assertEqual(self.status.read_bytes(), first)
+        self.assertEqual(json.loads(bridge.receipt_path(other).read_bytes())["task_id"], other)
+        self.assertFalse(self.legacy.exists())
+        self.assertEqual(self.ask.call_count, 2)
+        self.assertIn("NX PID %d" % os.getpid(), self.ask.call_args[0][1])
+        for invalid in ("../escape", "ZZ"*16, "ab"*15, None):
+            with self.assertRaises(ValueError):
+                bridge.receipt_path(invalid)
+
     def test_stale_approval(self):
         self.replace(bridge.time, "monotonic", Mock(side_effect=[0, 301]))
         self.assertEqual(self.run_plan()["state"], "expired")
@@ -89,6 +121,9 @@ class DrawingLive(unittest.TestCase):
         self.assertEqual(result["state"], "completed")
         self.assertEqual(result["digest"], self.summary["digest"])
         self.assertEqual(result["stages"], 2)
+        self.assertEqual(result["completed_operations"], 3)
+        self.assertFalse(result["retry_allowed"])
+        self.assertFalse(result["saved"])
         self.assertEqual(result["solid_count"], 1)
         self.assertEqual(result["feature_count"], 2)
         self.assertEqual(result["volume_mm3"], 3800.)
@@ -135,20 +170,36 @@ class DrawingListener(unittest.TestCase):
     def test_only_one_valid_request(self):
         channel = Mock()
         engine = Mock()
-        engine.parse.side_effect = [ValueError("bad"), {"sample": 1}]
+        engine.parse.side_effect = json.loads
+        engine.canonical.return_value = "{}"
         engine.compile_plan.return_value = ([], {"digest": "a"*64})
+        ticket = "ab"*16
+
         def host(path, send, **kw):
             self.assertEqual(send("other")["state"], "rejected")
-            self.assertEqual(send(bridge.REQUEST + "X"*26001)["state"], "rejected")
-            self.assertEqual(send(bridge.REQUEST + "{")["reason"], "invalid_plan")
-            ack = send(bridge.REQUEST + "{}")
-            self.assertEqual(ack["task_id"], "test")
+            self.assertEqual(send(bridge.REQUEST + "{}")["state"], "rejected")
+            hello = send("identify:" + "a"*64)
+            self.assertEqual(hello["pid"], os.getpid())
+            self.assertTrue(0 < hello["remaining_ms"] <= 180000)
+            self.assertEqual(hello["task_id"], ticket)
+            another = send("identify:" + "a"*64)
+            self.assertNotEqual(another["task_id"], ticket)
+            wrong = send("identify:" + "c"*64)
+            self.assertEqual(send(bridge.REQUEST+wrong["task_id"]+":{}")["reason"], "wrong_plan")
+            prefix = bridge.REQUEST + ticket + ":"
+            self.assertEqual(send(prefix + "X"*26001)["reason"], "invalid_size_or_encoding")
+            self.assertEqual(send(prefix + "{")["reason"], "invalid_plan")
+            self.assertEqual(send(prefix + "{ }")["reason"], "noncanonical_plan")
+            ack = send(prefix + "{}")
+            self.assertEqual(ack["task_id"], ticket)
             self.assertEqual(ack["state"], "awaiting_nx_confirmation")
             self.assertTrue(kw["stop"].is_set())
-            self.assertEqual(send(bridge.REQUEST + "{}")["state"], "rejected")
+            self.assertEqual(send(bridge.REQUEST+another["task_id"]+":{}")["state"], "rejected")
         channel.host.side_effect = host
-        with patch.object(bridge,"sibling",return_value=channel), \
-                patch.object(bridge,"identity",return_value="v"):
-            result = bridge.wait_for_request(engine, "v", "test")
-        self.assertEqual(result, ("{}", {"digest":"a"*64}))
-        engine.compile_plan.assert_called_once()
+        with TemporaryDirectory() as tmp, patch.object(bridge, "sibling", return_value=channel), \
+                patch.object(bridge, "identity", return_value="v"), \
+                patch.object(bridge, "STATUS", Path(tmp).resolve() / "status.json"):
+            channel.state_path.return_value = Path(tmp).resolve() / "endpoint.json"
+            result = bridge.wait_for_request(engine, "v", ticket)
+        self.assertEqual(result, ("{}", {"digest":"a"*64}, ticket))
+        self.assertEqual(engine.compile_plan.call_count, 2)

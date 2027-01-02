@@ -92,7 +92,7 @@ def _expected(role):
         from model_extensions773 import MENUS
         return set(MENUS[role])
     if role == "drawing":
-        return set(doctor.MENUS[role]) | {"nxak_compound_review", "nxak_compound_submit", "nxak_compound_status"}
+        return set(doctor.MENUS[role]) | {"nxak_drawing_prepare", "nxak_compound_review", "nxak_compound_submit", "nxak_compound_status"}
     if role == "guide":
         return set(doctor.MENUS[role]) | {"nxak_check_surface"}
     if role == "api":

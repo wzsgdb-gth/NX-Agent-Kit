@@ -62,11 +62,84 @@ class DrawingPlan(unittest.TestCase):
         s.review(self.raw)
         with patch.object(bridge.channel,"state_path",return_value=Path(__file__)), \
                 patch.object(bridge.channel,"pin",return_value="pin"), \
-                patch.object(bridge.channel,"query",side_effect=EOFError) as send:
-            self.assertEqual(s.submit(key), dict(state="uncertain",retry=False))
+                patch.object(bridge.channel,"query",side_effect=[{"result":dict(task_id="a"*32, pid=111, remaining_ms=50000)}, EOFError]) as send:
+            prepared = s.prepare(key, 111)
+            task = prepared["task_id"]
+            reply = s.submit(key, task, 111)
+            self.assertEqual(reply, dict(state="uncertain",retry=False, retry_allowed=False,
+                                         pid=111, task_id=task, digest=key))
             with self.assertRaises(ValueError):
-                s.submit(key)
-            send.assert_called_once()
+                s.submit(key, task, 111)
+            self.assertEqual(send.call_count, 2)
+
+    def test_target_change_and_stale_prepare(self):
+        session = bridge.Session()
+        key = session.review(self.raw)["digest"]
+        task = "b"*32
+        meta = {"result":dict(task_id=task, pid=101, remaining_ms=50000)}
+        with patch.object(bridge.channel,"state_path",return_value=Path(__file__)), \
+                patch.object(bridge.channel,"pin",return_value="pin"), \
+                patch.object(bridge.channel,"query",return_value=meta) as query:
+            self.assertEqual(session.prepare(key, 102)["state"], "wrong_nx_process")
+            with self.assertRaises(ValueError):
+                session.submit(key, task, 101)
+            session.prepare(key, 101)
+            session.review(self.raw)
+            with self.assertRaises(ValueError):
+                session.submit(key, task, 101)
+            session.prepare(key, 101)
+            with self.assertRaises(ValueError):
+                session.submit(key, task, 102)
+            self.assertEqual(query.call_count, 3)
+
+    def test_real_drawing_transport_reconnect_after_lost_ack(self):
+        from concurrent.futures import ThreadPoolExecutor
+        import os
+        import time
+
+        with TemporaryDirectory() as tmp, patch.object(Path, "home", return_value=Path(tmp).resolve()), \
+                patch.object(live, "STATUS", Path(tmp).resolve()/".nxak-v2"/"status.json"), \
+                ThreadPoolExecutor(1) as pool:
+            path = bridge.channel.state_path(live.PROFILE)
+            self.assertEqual(path.parent, live.STATUS.parent)
+            client = bridge.Session()
+            key = client.review(self.raw)["digest"]
+            original = live.sibling
+            channel = original("channel")
+            host = channel.host
+
+            def bounded(path, dispatch, **kw):
+                kw["seconds"] = 5
+                return host(path, dispatch, **kw)
+
+            channel.host = bounded
+            with patch.object(live, "sibling", side_effect=lambda n: channel if n=="channel" else original(n)):
+                listener = pool.submit(live.execute, None, None, lambda *args: 2)
+                until = time.monotonic()+3
+                while time.monotonic()<until:
+                    try:
+                        if bridge.channel.pin(path, client.binding):
+                            break
+                    except (ValueError, OSError):
+                        time.sleep(.01)
+                prepared = client.prepare(key, os.getpid())
+                task = prepared["task_id"]
+                query = bridge.channel.query
+
+                def lost_ack(*args, **kwargs):
+                    query(*args, **kwargs)
+                    raise EOFError("response lost")
+
+                with patch.object(bridge.channel, "query", side_effect=lost_ack):
+                    result = client.submit(key, task, os.getpid())
+                self.assertEqual(result["state"], "uncertain")
+                self.assertFalse(result["retry_allowed"])
+                self.assertEqual(listener.result(timeout=6)["state"], "cancelled")
+                receipt = bridge.Session().status(task)
+                self.assertEqual(receipt["state"], "cancelled")
+                self.assertEqual(receipt["digest"], key)
+                with self.assertRaises(ValueError):
+                    client.submit(key, task, os.getpid())
 
     def test_image_binding(self):
         with TemporaryDirectory() as tmp:
@@ -87,8 +160,10 @@ class DrawingPlan(unittest.TestCase):
             s = bridge.Session()
             p.write_text(json.dumps(dict(binding=s.binding, task_id="one",state="completed")))
             with patch.object(bridge.live, "STATUS", p):
-                self.assertEqual(s.status("two")["state"], "no_matching_receipt")
-                self.assertEqual(s.status("one")["state"], "completed")
+                for key in ["a"*32, "b"*32]:
+                    self.assertEqual(s.status(key)["state"], "unknown")
+                with self.assertRaises(ValueError):
+                    s.status("../escape")
 
     def test_layout_missed_circular_array_and_tangency(self):
         hole = self.doc["steps"][-1]

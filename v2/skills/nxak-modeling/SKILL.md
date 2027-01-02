@@ -12,7 +12,7 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 2. 独立新件优先使用 nxak2_background。检查 nx_background_submit 同时声明 shape、params。若只见长宽高，停下检查连接器，不能向该入口提交其他形状。WorkBuddy 前台较慢，优先后台。
 3. 标准件先用 nxak2_preflight773 的 nxak_check_model 检查毫米参数。选中 C# 时要求 csharp_recipe_supported=true，该字段只说明配方可编码。自定义平面轮廓在同一个 nxak2_draft773 服务内依次调用 nxak_draft_create、轮廓工具、nxak_draft_finish、nxak_draft_plan。草稿只驻留当前进程，规划结果不代表已生成 PRT。
 4. 确认满足用户要求后，仅向独立后台提交一次 submit_arguments。图纸任务先完成下文审阅，提交时还须带上图纸和计划摘要。保留服务名、任务号和所选版本，用同一服务查 status、result。结果不明或找不到任务时停止，不跨服务重试。核对体积、artifact_integrity 和文件相对路径。
-5. 需要图纸流程时用 nxak2_drawing 的 nxak_drawing_read 读取约定。说明估算尺寸，提交前先 review。仅对允许前台提交的计划向用户确认的空闲 UG 会话发起一次请求，保留 UG 内确认。未连接、拒绝或执行状态不确定时停下，不自动替换通道。
+5. 需要图纸流程时用 nxak2_drawing 的 nxak_drawing_read 读取约定。说明估算尺寸，提交前先 review。仅对允许前台提交的计划，在用户确认的空闲 UG 中启动 drawing_live771.py。用 nxak_drawing_prepare(digest, expected_pid) 核对目标进程，仅 prepared 且 PID 与摘要一致时记录任务号，调用 nxak_drawing_submit(digest, task_id, pid) 一次，保留 UG 内确认。响应中断只用 nxak_drawing_status 查询原任务，核对任务号、PID、摘要和最终测量。未连接、拒绝或执行状态不确定时停下，不自动替换通道。
 6. 本机用户名含非英文字符时，核对后台连接器的 --jobs-home。不同客户端需要接续同一任务时，确认两者使用同一目录、同一安装。失败后保留任务号和记录，不自动重提。
 7. 可选 legacy-drawing、legacy-motion、legacy-control 只提供旧输入兼容。needs_review、review_only 和 static_transforms 都不能当作 UG 写入或仿真成功。不要执行任意脚本，撤销只限已绑定且由本人核准的单个预览。
 8. 不调用不受限脚本，不读取许可或上传客户模型。发现工具缺失时说明缺失的连接器并建议重新生成标准配置。

@@ -47,6 +47,8 @@ def schema_error(role, tools):
             "nxak_compound_review": dict(params="object", expected_pid="integer"),
             "nxak_compound_submit": dict(digest="string", task_id="string", pid="integer"),
             "nxak_compound_status": dict(task_id="string"),
+            "nxak_drawing_prepare": dict(digest="string", expected_pid="integer"),
+            "nxak_drawing_submit": dict(digest="string", task_id="string", pid="integer"),
             "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
                                         batch_repair="boolean", outline_crops="object", image_base64="string"),
         }
