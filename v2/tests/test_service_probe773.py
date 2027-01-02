@@ -41,7 +41,7 @@ def modern_client(role):
         "nxak_operation_info": dict(operation="string"),
         "nxak_journal_review": dict(language="string", source="string"),
         "nx_background_inspect": dict(drawing_json="string", plan_digest="string", survey="boolean"),
-        "nxak_compound_review": dict(params="object"),
+        "nxak_compound_review": dict(params="object", expected_pid="integer"),
         "nxak_compound_submit": dict(digest="string", task_id="string", pid="integer"),
         "nxak_compound_status": dict(task_id="string"),
         "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
@@ -53,6 +53,8 @@ def modern_client(role):
             key: {"anyOf": [{"type": kind}, {"type": "null"}]} if kind == "object" else {"type": kind}
             for key, kind in fields.items()
         }}
+        if tool.name == "nxak_compound_review":
+            tool.inputSchema["required"] = ["params"]
         if "shape" in fields:
             from typing import get_args
             import background
@@ -139,6 +141,26 @@ class Probe(unittest.IsolatedAsyncioTestCase):
                 c.call_tool.assert_awaited_once_with("nxak_drawing_read", {})
             else:
                 c.call_tool.assert_not_called()
+
+    async def test_compound_review_pid_is_optional_and_integer_only(self):
+        c = modern_client("drawing")
+        schema = next(t.inputSchema for t in c.list_tools.return_value.tools
+                      if t.name == "nxak_compound_review")
+        pid = schema["properties"]["expected_pid"]
+        for required in (["params", "expected_pid"], ["params", "other"], [], None):
+            schema["required"] = required
+            self.assertEqual((await probe._check(c, "drawing", [], False))["check"],
+                             "nxak_compound_review_schema_mismatch")
+        schema["required"] = ["params"]
+        for kind in ("number", "boolean", "string", "object"):
+            pid.clear()
+            pid["anyOf"] = [{"type": "integer"}, {"type": kind}]
+            self.assertEqual((await probe._check(c, "drawing", [], False))["check"],
+                             "nxak_compound_review_schema_mismatch")
+        c.call_tool.assert_not_called()
+        pid["anyOf"] = [{"type": "integer"}, {"type": "null"}]
+        self.assertEqual((await probe._check(c, "drawing", [], False))["status"], "listed")
+        c.call_tool.assert_awaited_once_with("nxak_drawing_read", {})
 
     async def test_limited_menu_skips_only_absent_inspection(self):
         c = modern_client("background")

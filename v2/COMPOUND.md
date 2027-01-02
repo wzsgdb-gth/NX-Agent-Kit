@@ -101,7 +101,7 @@ expect(60*60*h-n*pi*2.5**2*h)
 
 ## 前台单次审阅
 
-优先使用后台。需演示时，在空闲 NX 中用 Alt+F8 运行本包 compound_front776.py。在同一个 drawing 连接器调用 nxak_compound_review，传入与后台 Python compound 一致的 params。核对 live_ready、pid、摘要和体积后，仅向 nxak_compound_submit 传回 digest、task_id 和 pid 一次。在 NX 确认新建未保存测试件，期间不要切换工作件。调用 nxak_compound_status 查看原任务。等待确认不等于完成，未知状态或撤销不确定时禁止重试。前台不保存、不导出，也没有后台的跨进程重开证明。
+优先使用后台。需演示时，在空闲 NX 中用 Alt+F8 运行本包 compound_front776.py。在同一个 drawing 连接器调用 nxak_compound_review，传入与后台 Python compound 一致的 params。多窗口时传 expected_pid 指定目标 UG 进程。每次在线审阅都会分配独立任务号，第二个窗口若提示占用，请等待原监听退出，勿删除端点。监听最长 180 秒，确认和执行共用后续 300 秒。仅当 live_ready 为真且核对 pid、摘要和体积无误后，仅向 nxak_compound_submit 传回 digest、task_id 和 pid 一次。在 NX 确认新建未保存测试件，期间不要切换工作件。调用 nxak_compound_status 查看原任务。等待确认不等于完成，未知状态或撤销不确定时禁止重试。前台不保存、不导出，也没有后台的跨进程重开证明。
 
 ## 弹簧、片体和已有零件
 

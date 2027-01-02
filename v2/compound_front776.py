@@ -195,9 +195,11 @@ class Client:
         self.channel = _load("channel")
         self.tag = identity(self.core, self.channel)
 
-    def review(self, params):
+    def review(self, params, expected_pid=None):
         with self.lock:
             self.pending = None
+            if expected_pid is not None and (type(expected_pid) is not int or expected_pid < 1):
+                raise ValueError("positive NX process id required")
             raw = _raw(params)
             if identity(self.core, self.channel) != self.tag:
                 raise ValueError("restart after component changes")
@@ -209,11 +211,22 @@ class Client:
             if path.resolve() != path or path.is_symlink():
                 raise ValueError("redirected endpoint")
             pin = self.channel.pin(path, self.tag)
-            meta = self.channel.query(path, "identify", self.tag, pinned=pin)["result"]
+            start = time.monotonic()
+            meta = self.channel.query(path, "identify:"+summary["digest"], self.tag, pinned=pin)["result"]
+            if meta.get("state") in ("expired", "review_limit"):
+                return dict(result, reason=meta["state"])
+            remaining = meta.get("remaining_ms")
+            if type(remaining) is not int or not 0 < remaining <= 180000:
+                return dict(result, reason="listener_expired_or_incompatible")
+            expiry = start + remaining / 1000.0 - 1
+            if expiry <= time.monotonic():
+                return dict(result, reason="listener_expired")
             task, pid = _task(meta["task_id"]), meta["pid"]
             if type(pid) is not int or pid < 1:
                 raise ValueError("unexpected session")
-            self.pending = (time.monotonic()+175, summary["digest"], pin, task, pid, raw)
+            if expected_pid is not None and pid != expected_pid:
+                return dict(result, reason="wrong_nx_process", pid=pid)
+            self.pending = (expiry, summary["digest"], pin, task, pid, raw)
             return dict(result, live_ready=True, task_id=task, pid=pid)
 
     def submit(self, digest, task_id, pid):
@@ -227,7 +240,7 @@ class Client:
             try:
                 if path.resolve() != path or path.is_symlink():
                     raise ValueError("redirected endpoint")
-                result = self.channel.query(path, PREFIX+pending[-1], self.tag, pinned=pending[2])["result"]
+                result = self.channel.query(path, PREFIX+task_id+":"+pending[-1], self.tag, pinned=pending[2])["result"]
                 if (result.get("state") == "awaiting_nx_confirmation"
                         and (result.get("digest"),result.get("task_id"),result.get("pid")) ==
                         (digest,task_id,pid)):
@@ -241,18 +254,21 @@ class Client:
         try:
             return _read_status(path, task_id, self.tag, self.core)
         except (OSError, ValueError, TypeError, RecursionError, OverflowError):
-            return dict(state="unknown", retry_allowed=False)
+            return dict(state="unknown", task_id=task_id, retry_allowed=False)
 
 
 def register(mcp):
+    from typing import Optional
+    from pydantic import StrictInt
+
     client = Client()
 
     @mcp.tool()
-    def nxak_compound_review(params: dict) -> dict:
+    def nxak_compound_review(params: dict, expected_pid: Optional[StrictInt] = None) -> dict:
         """Review Python compound params for one new unsaved NX part. No write.
         For live use, run compound_front776.py in the intended NX window before review.
-        Verify PID, task_id, digest, dimensions and volume. Prefer background for normal work."""
-        return client.review(params)
+        Supply expected_pid for the intended NX process. Verify PID, task_id, digest, dimensions and volume. Prefer background for normal work."""
+        return client.review(params, expected_pid)
 
     @mcp.tool()
     def nxak_compound_submit(digest: str, task_id: str, pid: int) -> dict:
@@ -269,7 +285,8 @@ def run(nx, session, ask):
     channel = _load("channel")
     tag = identity(core, channel)
     binding = core.binding()
-    task, pid = secrets.token_hex(16), os.getpid()
+    pid = os.getpid()
+    reviews = {}
     stop = threading.Event()
     deadline = time.monotonic()+180
     accepted = []
@@ -277,11 +294,17 @@ def run(nx, session, ask):
     def dispatch(message):
         if stop.is_set() or time.monotonic() >= deadline:
             return dict(state="expired")
-        if message == "identify":
-            return dict(task_id=task, pid=pid)
+        if isinstance(message, str) and re.fullmatch(r"identify:[0-9a-f]{64}", message):
+            if len(reviews) >= 512:
+                return dict(state="review_limit")
+            task = secrets.token_hex(16)
+            reviews[task] = message[9:]
+            return dict(task_id=task, pid=pid, remaining_ms=int((deadline-time.monotonic())*1000))
         if not isinstance(message, str) or not message.startswith(PREFIX):
             return dict(state="rejected")
-        raw = message[len(PREFIX):]
+        task, sep, raw = message[len(PREFIX):].partition(":")
+        if not sep or task not in reviews:
+            return dict(state="rejected")
         try:
             params = json.loads(raw)
             if _raw(params) != raw or tag != identity(core, channel):
@@ -291,17 +314,24 @@ def run(nx, session, ask):
             return dict(state="rejected")
         if time.monotonic() >= deadline:
             return dict(state="expired")
-        accepted.append((params, summary))
+        if summary["digest"] != reviews[task]:
+            return dict(state="rejected")
+        accepted.append((params, summary, task))
         stop.set()
         return dict(state="awaiting_nx_confirmation", digest=summary["digest"], task_id=task, pid=pid)
 
     path = channel.state_path(PROFILE)
     if path.resolve() != path or path.is_symlink():
         raise ValueError("unexpected endpoint")
-    channel.host(path, dispatch, seconds=180, stop=stop, installation_id=tag)
+    try:
+        channel.host(path, dispatch, seconds=180, stop=stop, installation_id=tag)
+    except FileExistsError:
+        if accepted:
+            raise
+        return dict(state="endpoint_busy")
     if len(accepted) != 1:
         return dict(state="expired")
-    params, summary = accepted[0]
+    params, summary, task = accepted[0]
     record = dict(summary, binding=tag, task_id=task, pid=pid, retry_allowed=False, saved=False)
     deadline = time.monotonic()+300
 
@@ -350,7 +380,13 @@ def main():
     def ask(title, text):
         return NXOpen.UI.GetUI().NXMessageBox.Show(title, NXOpen.NXMessageBox.DialogType.Question, text)
 
-    run(NXOpen, NXOpen.Session.GetSession(), ask)
+    result = run(NXOpen, NXOpen.Session.GetSession(), ask)
+    if result["state"] in ("endpoint_busy", "expired"):
+        message = ("Another NX listener or stale endpoint exists. Check the target PID."
+                   if result["state"] == "endpoint_busy" else "Listener or confirmation expired.")
+        NXOpen.UI.GetUI().NXMessageBox.Show(
+            "NXAK 07.76", NXOpen.NXMessageBox.DialogType.Warning,
+            message + " Check task status before retrying.")
 
 
 if __name__ == "__main__":

@@ -44,7 +44,7 @@ def schema_error(role, tools):
         }
     elif role == "drawing":
         required = {
-            "nxak_compound_review": dict(params="object"),
+            "nxak_compound_review": dict(params="object", expected_pid="integer"),
             "nxak_compound_submit": dict(digest="string", task_id="string", pid="integer"),
             "nxak_compound_status": dict(task_id="string"),
             "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
@@ -57,6 +57,15 @@ def schema_error(role, tools):
         props = schema.get("properties") if isinstance(schema, dict) else None
         if not isinstance(props, dict) or not all(_accepts(props.get(k), kind) for k, kind in fields.items()):
             return name + "_schema_mismatch"
+        if name == "nxak_compound_review":
+            # Older callers send params alone. PID must remain optional, and only
+            # an integer (or explicit null) may be advertised by this endpoint.
+            pid = props["expected_pid"]
+            variants = pid.get("anyOf", [pid])
+            if (schema.get("required") != ["params"] or not isinstance(variants, list)
+                    or not all(isinstance(v, dict) and v.get("type") in ("integer", "null")
+                               for v in variants)):
+                return name + "_schema_mismatch"
     return None
 
 

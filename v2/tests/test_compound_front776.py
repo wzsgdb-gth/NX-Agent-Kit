@@ -120,6 +120,76 @@ class Front(TestCase):
                 submit(self.client, result)
             self.assertFalse(self.question.is_set())
 
+    def test_two_clients_same_plan_have_distinct_receipts(self):
+        clients = (self.client, front.Client())
+        gate = threading.Barrier(2, timeout=4)
+
+        def send(client, review):
+            gate.wait()
+            return submit(client, review)
+
+        with self.host(), ThreadPoolExecutor(2) as pool:
+            reviews = list(pool.map(lambda c: c.review(PARAMS), clients))
+            self.assertTrue(all(r["live_ready"] for r in reviews))
+            self.assertEqual(reviews[0]["digest"], reviews[1]["digest"])
+            self.assertEqual(reviews[0]["pid"], reviews[1]["pid"])
+            self.assertNotEqual(reviews[0]["task_id"], reviews[1]["task_id"])
+            replies = list(pool.map(send, clients, reviews))
+            states = [r["state"] for r in replies]
+            self.assertCountEqual(states, ["awaiting_nx_confirmation", "uncertain"])
+            for reply, review in zip(replies, reviews):
+                self.assertEqual(reply["task_id"], review["task_id"])
+                self.assertFalse(reply["retry_allowed"])
+            self.assertTrue(self.question.wait(4))
+            self.release.set()
+            final = self.server.result(timeout=4)
+            winner = states.index("awaiting_nx_confirmation")
+            loser = 1 - winner
+            self.assertEqual(final["task_id"], reviews[winner]["task_id"])
+            self.assertEqual(clients[winner].status(final["task_id"])["state"], "cancelled")
+            other = clients[loser].status(reviews[loser]["task_id"])
+            self.assertEqual(other["state"], "unknown")
+            self.assertFalse(other["retry_allowed"])
+
+    def test_wrong_expected_pid_disarms_previous_review(self):
+        with self.host():
+            ready = self.client.review(PARAMS, expected_pid=os.getpid())
+            self.assertTrue(ready["live_ready"])
+            result = self.client.review(PARAMS, expected_pid=os.getpid()+1)
+            self.assertFalse(result["live_ready"])
+            self.assertFalse(result["submitted"])
+            with self.assertRaises(ValueError):
+                submit(self.client, ready)
+            self.assertFalse(self.question.is_set())
+
+    def test_expired_identify_is_not_live(self):
+        with self.host():
+            with patch.object(self.client.channel, "query",
+                              return_value={"result": {"state": "expired"}}) as query:
+                result = self.client.review(PARAMS)
+            query.assert_called_once()
+            self.assertEqual(query.call_args[0][1], "identify:" + result["digest"])
+            self.assertFalse(result["live_ready"])
+            self.assertFalse(result["submitted"])
+            self.assertFalse(self.question.is_set())
+
+    def test_review_task_cannot_accept_different_valid_geometry(self):
+        with self.host():
+            ready = self.client.review(PARAMS, expected_pid=os.getpid())
+            alt = json.loads(front._raw(PARAMS))
+            alt["steps"][1]["x"] = 9
+            self.assertNotEqual(ready["digest"], front.Client().review(alt)["digest"])
+            msg = front.PREFIX + ready["task_id"] + ":" + front._raw(alt)
+            reply = self.client.channel.query(self.endpoint, msg, self.client.tag)
+            self.assertEqual(reply["result"]["state"], "rejected")
+            self.assertFalse(self.question.is_set())
+
+    def test_busy_endpoint_is_preserved(self):
+        self.endpoint.parent.mkdir()
+        self.endpoint.write_bytes(b"occupied")
+        self.assertEqual(front.run(Mock(), Mock(), None)["state"], "endpoint_busy")
+        self.assertEqual(self.endpoint.read_bytes(), b"occupied")
+
     def test_changed_listener_pin_and_no_resend(self):
         with self.host():
             result = self.client.review(PARAMS)
@@ -205,7 +275,7 @@ class Front(TestCase):
                 self.assertEqual(self.client.status(task)["state"],state)
             for now in (930,1300):
                 with patch.object(front.time,"time",return_value=now):
-                    self.assertEqual(self.client.status(task),dict(state="unknown",retry_allowed=False))
+                    self.assertEqual(self.client.status(task),dict(state="unknown",task_id=task,retry_allowed=False))
 
     def test_status_fields_and_incomplete_success(self):
         task = "ab"*16
@@ -224,6 +294,6 @@ class Front(TestCase):
                         dict(bounds_mm=[]), dict(volume_mm3=11), dict(solid_count=True),
                         dict(feature_count=0), dict(interim_mm3=9), dict(state="anything")):
             path.write_text(json.dumps(dict(record, **changes)), encoding="ascii")
-            self.assertEqual(self.client.status(task), {"state":"unknown", "retry_allowed":False})
+            self.assertEqual(self.client.status(task), {"state":"unknown", "task_id":task, "retry_allowed":False})
         path.write_bytes(b'{"state":"cancelled","state":"completed"}')
         self.assertEqual(self.client.status(task)["state"], "unknown")
