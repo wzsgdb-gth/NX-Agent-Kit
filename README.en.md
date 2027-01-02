@@ -8,6 +8,10 @@
   <a href="#first-run">Manual setup</a> · <a href="README.md">简体中文</a>
 </p>
 
+[![AI modeling in Siemens NX. Read the drawing, extrude the plate, cut a bore, inspect and rebuild a new PRT](docs/showcase/nx-drawing-to-prt.gif)](docs/NX-MODELING-EXAMPLES.md)
+
+**Right volume, wrong hole position.** This illustrated replay uses measurements from two NX versions to show how a deliberate 1.118 mm offset was caught. [See the drawing, prompt and results](docs/NX-MODELING-EXAMPLES.md) · [Inspect a three-slot disc](docs/NX-MODELING-EXAMPLES.md#02--three-slot-disc-with-stepped-undercuts)
+
 | Three-slot disc | Twin-opening surface | Double-sided ribbed part |
 | :---: | :---: | :---: |
 | [![Stepped slots and center bore](docs/showcase/three-slot-disc.png)](docs/showcase/nx-three-slot-disc.png) | [![Gold control-net preview of a freeform part](docs/showcase/twin-opening.png)](docs/showcase/nx-twin-opening.png) | [![Toothed ring and center boss](docs/showcase/radial-ring.png)](docs/showcase/radial-ribs.png) |

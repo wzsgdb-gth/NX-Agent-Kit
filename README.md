@@ -9,6 +9,10 @@
   <a href="README.en.md">English</a>
 </p>
 
+[![AI 操作 UG 建模演示。根据尺寸拉伸、打孔、重开核对偏孔并另建修正件](docs/showcase/nx-drawing-to-prt.gif)](docs/NX-MODELING-EXAMPLES.md)
+
+**体积正确，孔位却偏了 1.118 mm。** 这段英文动画根据两版 UG 的实测记录重绘，展示如何发现并修正刻意设置的偏孔。[查看英文案例、提示词及实测值](docs/NX-MODELING-EXAMPLES.md) · [三槽圆盘剖面检查](docs/NX-MODELING-EXAMPLES.md#02--three-slot-disc-with-stepped-undercuts)
+
 | 三槽圆盘 | 双孔变截面曲面件 | 双面放射筋盘体 |
 | :---: | :---: | :---: |
 | [![UG 三槽圆盘，中心孔与三组阶梯槽](docs/showcase/three-slot-disc.png)](docs/showcase/nx-three-slot-disc.png) | [![双孔曲面件的金色控制网预览](docs/showcase/twin-opening.png)](docs/showcase/nx-twin-opening.png) | [![CNC 练习件的外圈齿形与中心凸台](docs/showcase/radial-ring.png)](docs/showcase/radial-ribs.png) |
