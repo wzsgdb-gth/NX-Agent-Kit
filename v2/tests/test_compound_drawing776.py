@@ -152,6 +152,31 @@ class SewnReview(unittest.TestCase):
         self.session = drawing_mcp771.Session()
         self.raw = json.dumps(self.doc)
 
+    def test_scan_registered_png_does_not_authorize_or_change_plan(self):
+        import hashlib
+        import base64
+        import json
+        from tests.test_projection776 import _window_png
+        data = _window_png()
+        sha = hashlib.sha256(data).hexdigest()
+        self.doc["image_sha256"] = sha
+        for section in self.doc["section_matrix"]:
+            section["image_sha256"] = sha
+        raw = json.dumps(self.doc)
+        encoded = base64.b64encode(data).decode()
+        plain = self.session.review(raw,image_base64=encoded)
+        scan = dict(crop=[10,10,230,150],origin_px=[120,80],px_per_mm=2,row_pixels=[45,80],
+                    crossings=[2,4],view="XY",min_width_px=1,clearance_px=6)
+        report = self.session.review(raw,image_base64=encoded,projection_scan=scan)
+        proposed = report.pop("projection_samples")
+        self.assertEqual(plain,report)
+        self.assertEqual(proposed["image_sha256"],sha)
+        self.assertTrue(proposed["requires_review"])
+        self.assertFalse(proposed["whole_drawing_verified"])
+        self.assertIsNone(self.session.pending)
+        with self.assertRaises(ValueError):
+            self.session.review(raw,image_base64=encoded,projection_scan=dict(scan,crossings=[2,2]))
+
     def test_sewn_review_preserves_assumptions_and_binds_backend(self):
         import background
         import json

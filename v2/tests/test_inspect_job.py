@@ -63,6 +63,9 @@ class InspectJob(TestCase):
                             [targets[0],dict(targets[1],frame=dict(frames[0],axis=[0,0,-1]))]):
                 with self.assertRaises(ValueError):
                     read(invalid)
+            with self.assertRaises(ValueError):
+                read([dict(targets[0],frame=dict(frames[0],offsets=[5e-8,1.])),
+                      dict(targets[1],frame=dict(frames[0],origin=[2.00000005,5,0],offsets=[-2,45]))])
             launch.assert_not_called()
             out = read(targets)
             self.assertEqual(out["counts"],dict(verified=4,uncertain=0,mismatch=0))

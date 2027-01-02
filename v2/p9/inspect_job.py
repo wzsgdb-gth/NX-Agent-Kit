@@ -97,11 +97,20 @@ def projection_job(root, task_id, projection):
     specs = [projection776.validate(s) for s in projection]
     frames = [s["frame"] for s in specs]
     image = specs[0]["image_sha256"]
-    lines = [line for frame in frames for line in matrix._lines(frame)]
-    if (len(lines) > 64 or len(set(lines)) != len(lines)
-            or any(s["image_sha256"] != image for s in specs)):
+    lines = []
+    for frame in frames:
+        axis = next(i for i,x in enumerate(frame["axis"]) if x)
+        for offset in frame["offsets"]:
+            xy = [o+offset*u for i,(o,u) in enumerate(zip(frame["origin"],frame["up"])) if i != axis]
+            if any(axis == other and math.hypot(xy[0]-x,xy[1]-y) <= 1e-7 for other,x,y in lines):
+                raise ValueError("duplicate projection ray")
+            lines.append((axis,*xy))
+    if len(lines) > 64 or any(s["image_sha256"] != image for s in specs):
         raise ValueError("expected one image and up to 64 distinct projection rays")
     receipts = _bound_sections(root, task_id, frames, image)
+    identities = {matrix._identity(r, image) for r in receipts}
+    if len(receipts) != len(frames) or len(identities) != 1 or receipts[0]["task_id"] != task_id:
+        raise ValueError("mixed or missing projection receipts")
     checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
     counts = {key: sum(c["counts"][key] for c in checks)
               for key in ("verified", "uncertain", "mismatch")}

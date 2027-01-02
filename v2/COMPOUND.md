@@ -124,6 +124,18 @@ expect(60*60*h-n*pi*2.5**2*h)
 
 ## 多剖面复核与缺料定位
 
+### 从已绑定原图提取投影抽样点
+
+在 nxak_drawing_review 审阅 compound 或 surface_sew 时，可另传 projection_scan。先用两条已知尺寸核对比例与方向。仅在无透视、比例一致、线条清楚的正交视图上选择穿过完整轮廓的扫描行。以下为示意，必须据图调整。
+
+```json
+{"crop":[10,10,230,150],"origin_px":[120,80],"px_per_mm":2,"row_pixels":[45,80],"crossings":[2,4],"view":"XY","min_width_px":1,"clearance_px":6}
+```
+
+crop 为左上含、右下不含的原图像素边界。origin_px 对应模型零点，row_pixels 为原图绝对行号，向下递增。XY、XZ、YZ 的首轴向右，次轴向上。crossings 逐行指定独立辨认的轮廓交点数量，含内孔边。每行必须从背景进入并回到背景。扫描 2 至 8 行，总交点不超过 32。min_width_px 为保留笔画的最小水平宽度（1 至 5），clearance_px 为两侧起始取样距离（4 至 24）。检查 evidence 中的本行、上下邻行笔画和取样点。若存在标注、隐藏线、局部遮挡或歧义，不应使用该行。未支持透视矫正或根据渲染图判断深度。
+
+服务按图片内容识别格式。JPEG 使用标准版宿主环境的 Pillow 解码，保留原始字节摘要，拒绝需旋转的照片。PNG 沿用内置解码。图片和计划绑定不包含取样配置，请在测量前独立保留 projection_samples 及其依据。核对后仅把 projection_samples.projection 与 task_id 交给 nx_background_inspect。逐点比对不可用作完整轮廓或制造公差证明。
+
 核验正交投影时，可单独给 nx_background_inspect 传 task_id 和 projection。先在原始视图上按已标尺寸定标并记录原点、朝向和取样依据。每行选取有材料与无材料的点，避开标注、相切线和模糊区域。原图摘要要与任务绑定一致。下面以两行示意，实际使用时替换摘要、坐标与布尔值。
 
 ```json

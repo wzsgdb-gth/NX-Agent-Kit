@@ -36,6 +36,26 @@ def image_bytes(data):
     return data, fmt, sha256(data).hexdigest()
 
 
+def _jpeg_mask(data, crop):
+    """Host-only JPEG adapter. No paths, auto-rotation, rescaling or re-encoding."""
+    from io import BytesIO
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ValueError("install standard host dependencies for JPEG projection") from exc
+    if (len(crop) != 4 or not all(type(i) is int for i in crop)):
+        raise ValueError("invalid JPEG crop")
+    l,t,r,b = crop
+    with Image.open(BytesIO(data), formats=["JPEG"]) as source:
+        w,h = source.size
+        if (max(w,h) > 8192 or w*h > 8388608 or not 0 <= l < r <= w
+                or not 0 <= t < b <= h or max(r-l,b-t) > 2048 or (r-l)*(b-t) > 2097152
+                or source.getexif().get(274,1) != 1 or source.mode not in ("RGB","L")):
+            raise ValueError("expected a bounded, upright JPEG view")
+        gray = source.crop((l,t,r,b)).convert("L")
+        return gray.tobytes().translate(bytes([1]*128+[0]*128)),r-l,b-t
+
+
 def _check_repair_count(repair, batch_repair):
     if not batch_repair and len(repair["changes"]) != 1:
         raise ValueError("multiple corrections require explicit batch_repair=true")
@@ -50,7 +70,7 @@ class Session:
         self.binding = live.identity()
         self.reviews = {}
 
-    def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None, image_base64=""):
+    def review(self, raw, suggest_repair=False, batch_repair=False, outline_crops=None, image_base64="", projection_scan=None):
         with self.lock:
             self.pending = None
             self.prepared = None
@@ -101,6 +121,13 @@ class Session:
                         return dict(reviewed=False, diagnostic=str(error), repair=repair,
                                     submitted=False, nx_executed=False)
                 raise
+            if projection_scan is not None:
+                if not image or not ("surface_sew" in model or "compound" in model):
+                    raise ValueError("projection_scan requires a bound compound or sewn drawing")
+                import projection776
+                samples = (projection776.from_png(image[0], projection_scan) if image[1] == "png"
+                           else projection776._scan(image[0], projection_scan, _jpeg_mask))
+                summary["projection_samples"] = dict(samples, format=image[1])
             if outline_crops is not None:
                 contours = drawing_review775.outlines(image[0], outline_crops,
                                                        drawing_review775.projected_geometry(background))
@@ -252,17 +279,18 @@ def serve(image_path):
     @mcp.tool()
     def nxak_drawing_review(document_json: str, suggest_repair: StrictBool = False, batch_repair: StrictBool = False,
                             outline_crops: dict[str, list[int]] | None = None,
-                            image_base64: str = "") -> dict[str, object]:
+                            image_base64: str = "", projection_scan: dict[str, object] | None = None) -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.
         For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
         No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
         For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
+        For a compound or sewn PNG/JPEG, projection_scan accepts crop, origin_px, px_per_mm, row_pixels, crossings, view (XY/XZ/YZ), min_width_px and clearance_px. Review projection_samples before using background inspection.
         For surface_sew supply the source image, drawing title, units mm, explicit assumptions and independent section_matrix. Background only.
         For background compound drawings supply the source image, dimension refs and section_matrix.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.
         Set suggest_repair=true for one correction or batch_repair=true for independently marked hole groups. Re-review any returned candidate_document.
         Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""
-        return agent.review(document_json, suggest_repair, batch_repair, outline_crops, image_base64)
+        return agent.review(document_json, suggest_repair, batch_repair, outline_crops, image_base64, projection_scan)
 
     @mcp.tool()
     def nxak_drawing_prepare(digest: str, expected_pid: StrictInt) -> dict[str, object]:
