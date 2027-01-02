@@ -397,7 +397,11 @@ def main():
             if len(raw) > 8192:
                 raise ValueError("section frames too large")
             spec = json.loads(raw)
-            if isinstance(spec, list):
+            if isinstance(spec, dict) and set(spec) == {"refine_projection"}:
+                report = section_probe776.refine(
+                    spec["refine_projection"],
+                    lambda frame: section_probe776.extract(NXOpen, session, frame))
+            elif isinstance(spec, list):
                 if not 2 <= len(spec) <= 8 or sum(len(section_probe776.validate(s)["offsets"]) for s in spec) > 64:
                     raise ValueError("section matrix exceeds sampling budget")
                 report = [section_probe776.extract(NXOpen, session, s) for s in spec]

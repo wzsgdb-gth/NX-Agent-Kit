@@ -217,3 +217,173 @@ class SeamTests(TestCase):
                 m.override[location] = wrong
                 with self.assertRaisesRegex(probe._Ambiguous, "containment_mismatch"):
                     m.row()
+
+
+class RefinementTests(TestCase):
+    def setUp(self):
+        self.frames = [spec(origin=[0, 0, z], offsets=[-2, 0, 1, 3, 4, 5]) for z in (0, 1)]
+        self.unknown = set()
+        self.calls = []
+
+    def measure(self, frame):
+        p = probe.validate(frame)
+        z = p["origin"][2]
+        self.calls.append((z, p["offsets"]))
+        rows = []
+        for x in p["offsets"]:
+            unknown = (z, x) in self.unknown
+            material = -.7 < x < 2.1
+            rows.append(dict(offset=x, intervals=[[0, 2]] if material and not unknown else [],
+                             uncertain=unknown, reason="unresolved_gap" if unknown else "",
+                             error_mm=None if unknown else 0.))
+        return dict(method="uf_trace_bidirectional", units="mm", spec=p, rows=rows,
+                    tolerance_mm=.0001, uncertain=any(r["uncertain"] for r in rows),
+                    max_error_mm=None if all(r["uncertain"] for r in rows) else 0.)
+
+    def test_batched_opposite_transitions_and_equal_endpoints(self):
+        frames = deepcopy(self.frames)
+        groups = probe.refine(frames, self.measure)
+        self.assertEqual([len(g) for g in groups], [8, 8])
+        self.assertEqual(self.calls[:4], [(i, frames[i]["offsets"]) for i in (0, 1)]
+                         + [(0, [-1.5, -1., -.5, 1.5, 2., 2.5]), (0, [-.75, 2.25])])
+        self.assertEqual(self.calls[4], (0, [-.625, 2.125]))
+        saved = deepcopy(groups)
+        result = probe.verify_refinement(frames, groups)
+        self.assertEqual(result[0], result[1])
+        for pair, x, left in zip(result[0], (-.7, 2.1), (False, True)):
+            self.assertIs(pair["uncertain"], False)
+            self.assertIs(pair["left"], left)
+            self.assertIs(pair["right"], not left)
+            self.assertLess(pair["lo"], x)
+            self.assertGreater(pair["hi"], x)
+            self.assertEqual(pair["hi"]-pair["lo"], 2/256.)
+        self.assertEqual(result[0][2], dict(left=False, right=False, lo=4, hi=5, uncertain=False))
+        self.assertEqual((frames, groups), (self.frames, saved))
+
+    def test_unknown_only_stops_affected_bracket(self):
+        self.unknown = {(0, -2.), (0, 2.5), (1, 2.)}
+        groups = probe.refine(self.frames, self.measure)
+        self.assertEqual([len(g) for g in groups], [2, 8])
+        self.assertEqual(groups[0][1]["spec"]["offsets"], [1.5, 2., 2.5])
+        self.assertEqual(groups[1][2]["spec"]["offsets"], [-.75])
+        a, b = probe.verify_refinement(self.frames, groups)
+        self.assertEqual(a[0], dict(left=None, right=True, lo=-2, hi=0, uncertain=True))
+        self.assertEqual(a[1], dict(left=True, right=False, lo=1, hi=3, uncertain=True))
+        self.assertTrue(b[1]["uncertain"])
+        self.assertFalse(b[0]["uncertain"])
+
+    def test_frames_checked_before_measurement(self):
+        for frames in (self.frames[:1], self.frames*5,
+                       [self.frames[0], spec(offsets=[0, 1, 2])],
+                       [self.frames[0], spec(offsets=[0, 2, 1, 3])],
+                       [self.frames[0], spec(offsets=list(range(60)))]):
+            with self.assertRaises(ValueError):
+                probe.refine(frames, self.measure)
+        self.assertFalse(self.calls)
+
+    def test_replay_rejects_missing_extra_wrong_frame_and_wrong_midpoint(self):
+        groups = probe.refine(self.frames, self.measure)
+        for bad in (groups[:1], groups[::-1], [groups[0][:-1], groups[1]],
+                    [groups[0]+[groups[0][-1]], groups[1]], [None, groups[1]]):
+            with self.assertRaises(ValueError):
+                probe.verify_refinement(self.frames, bad)
+        for change in ("offset", "uncertain", "replay", "interval"):
+            bad = deepcopy(groups)
+            if change == "offset":
+                bad[0][3]["spec"]["offsets"][0] += .01
+                bad[0][3]["rows"][0]["offset"] += .01
+            elif change == "uncertain":
+                bad[0][1]["rows"][0].update(uncertain=True, reason="invalid_hit", error_mm=None)
+                bad[0][1]["uncertain"] = True
+            elif change == "replay":
+                bad[0][2] = bad[0][1]
+            else:
+                bad[1][-1]["rows"][0]["intervals"] = [[2, 1]]
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                probe.verify_refinement(self.frames, bad)
+        self.unknown = {(0, -2), (0, 1)}
+        partial = probe.refine(self.frames, self.measure)
+        partial[0].append(groups[0][1])
+        with self.assertRaises(ValueError):
+            probe.verify_refinement(self.frames, partial)
+
+    def test_measurement_errors_propagate(self):
+        def failed(frame):
+            if len(frame["offsets"]) == 2:
+                raise RuntimeError("measurement unavailable")
+            return self.measure(frame)
+        with self.assertRaisesRegex(RuntimeError, "measurement unavailable"):
+            probe.refine(self.frames, failed)
+        with self.assertRaises(ValueError):
+            probe.refine(self.frames, lambda frame: {})
+
+    def test_hidden_extra_transitions_cannot_be_bisected_away(self):
+        def island(frame):
+            report = self.measure(frame)
+            for row in report["rows"]:
+                if row["offset"] == -1.5:
+                    row["intervals"] = [[0, 2]]
+            return report
+        groups = probe.refine(self.frames, island)
+        for result in probe.verify_refinement(self.frames, groups):
+            self.assertEqual(result[0], dict(left=False, right=True, lo=-2, hi=0, uncertain=True))
+            self.assertFalse(result[1]["uncertain"])
+
+    def test_tangent_recovery_requires_monotone_independent_sides(self):
+        for reason in ("tangent_or_boundary", "containment_mismatch", "ray_disagreement"):
+            for cut in (-1.5, -1., -.5, -.625):
+                def contact(frame):
+                    report = self.measure(frame)
+                    for row in report["rows"]:
+                        x = row["offset"]
+                        if x == cut:
+                            row.update(uncertain=True, error_mm=None, reason=reason, intervals=[])
+                            report["uncertain"] = True
+                        elif x < 1:
+                            row["intervals"] = [[0, 2]] if x > cut else []
+                    if all(r["uncertain"] for r in report["rows"]):
+                        report["max_error_mm"] = None
+                    return report
+                with self.subTest(reason=reason, cut=cut):
+                    groups = probe.refine(self.frames, contact)
+                    for g, result in zip(groups, probe.verify_refinement(self.frames, groups)):
+                        xs = [row["offset"] for report in g for row in report["rows"]]
+                        self.assertEqual(len(set(xs)), len(xs))
+                        self.assertFalse(result[0]["uncertain"])
+                        self.assertLess(result[0]["lo"], cut)
+                        self.assertGreater(result[0]["hi"], cut)
+                        self.assertLessEqual(result[0]["hi"]-result[0]["lo"], 2/256.)
+                    if cut == -1.:
+                        self.assertEqual(groups[0][2]["spec"]["offsets"], [-1.25, -.75])
+                        bad = deepcopy(groups)
+                        bad[0][2]["rows"][0]["intervals"] = [[0,2]]
+                        with self.assertRaises(ValueError):
+                            probe.verify_refinement(self.frames, bad)
+
+    def test_wrong_witness_or_non_geometric_failure_stays_unknown(self):
+        for reason in ("tangent_or_boundary", "hit_limit", "invalid_hit", "interval_limit"):
+            def failed(frame):
+                report = self.measure(frame)
+                for row in report["rows"]:
+                    if row["offset"] == -1.:
+                        row.update(uncertain=True, error_mm=None, reason=reason, intervals=[])
+                        report["uncertain"] = True
+                return report
+            groups = probe.refine(self.frames, failed)
+            a = probe.verify_refinement(self.frames, groups)[0][0]
+            self.assertTrue(a["uncertain"])
+            self.assertEqual((a["lo"],a["hi"]), (-2.,0.))
+            xs = [r["offset"] for data in groups[0] for r in data["rows"]]
+            self.assertEqual(-1.25 in xs, reason == "tangent_or_boundary")
+
+    def test_quarter_batch_limit(self):
+        frames = [spec(offsets=list(range(62))), spec(offsets=[62, 63])]
+        def repeat(frame):
+            report = self.measure(frame)
+            for row in report["rows"]:
+                row["intervals"] = [[0, 2]] if row["offset"]%2 > .6 else []
+            return report
+        groups = probe.refine(frames, repeat)
+        self.assertEqual([len(r["rows"]) for r in groups[0][:3]], [62, 64, 29])
+        self.assertTrue(all(len(r["rows"]) <= 64 for g in groups for r in g))
+        self.assertEqual(len(probe.verify_refinement(frames, groups)[0]), 31)

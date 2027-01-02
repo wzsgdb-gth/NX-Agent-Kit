@@ -138,6 +138,16 @@ crop 为左上含、右下不含的原图像素边界。origin_px 对应模型�
 
 服务按图片内容识别格式。JPEG 使用标准版宿主环境的 Pillow 解码，保留原始字节摘要，拒绝需旋转的照片。PNG 沿用内置解码，扫描时拒绝带 eXIf 的图片。图片和计划绑定不包含取样配置，请在测量前独立保留 projection_samples 及其依据。核对后仅把 projection_samples.projection 与 task_id 交给 nx_background_inspect。逐点比对不可用作完整轮廓或制造公差证明。
 
+### 提交前固定轮廓，再测量边界偏差
+
+新任务在 projection_scan 传入含 views 键的对象，其值为上述扫描配置的数组。一次可选 XY、XZ、YZ 中的 1 至 3 个不同视图，使用同一张图和同一模型坐标系。全部视图合计不超过 8 行和 64 个端点。每个交点必须有左右两个不同采样点，且跨越本行及上下邻行的完整笔画。斜视、镜像视图或无法明确标定的图纸请保留为待复核。
+
+1. 在 nxak_drawing_review 检查 projection_samples.views 中的像素、忽略列和方向，保存 edge_projection、edge_sha256 与返回的 drawing_json 和 digest。配置本身另存。摘要绑定的是毫米位置、预期材料状态及原图笔画范围，不能证明标定正确或来源独立。
+2. 仅在确认计划后，用返回的 drawing_json 和 digest（作为 plan_digest）及原配方提交一次。已完成的旧任务不能补签。
+3. 用同一服务调用 nx_background_inspect，传 task_id、上述 drawing_json、plan_digest 和 projection（取 edge_projection）。摘要不符时拒绝测量。仅作诊断时可省略成对的文档和摘要，未绑定的轮廓即使吻合也只返回 sampled_match，reference_bound 和 verified 都为 false。
+4. 逐行查看 reports。bands_mm 按扫描方向计量，用相邻三行同一笔画的最左和最右像素外缘形成。observed_mm 为射线定位区间，signed_residual_mm 为实测减原图的区间差，min_deviation_mm 是离开笔画范围的最小距离。像素宽度不代表制造公差。相邻采样发生多次翻转或材料无法确定时保留 uncertain。端点已矛盾时只报告不符，不能把未定位的区间当成准确边界。
+5. 若多个交点共同支持一种偏移，hypotheses 可给出测量减图纸的可能偏移区间。请复核视图原点、方向和尺寸，不自动平移或重建。离散射线不能排除未采到的小孔或证明整图一致。
+
 核验正交投影时，可单独给 nx_background_inspect 传 task_id 和 projection。先在原始视图上按已标尺寸定标并记录原点、朝向和取样依据。每行选取有材料与无材料的点，避开标注、相切线和模糊区域。原图摘要要与任务绑定一致。下面以两行示意，实际使用时替换摘要、坐标与布尔值。
 
 ```json

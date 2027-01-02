@@ -69,7 +69,7 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 组合操作参数不明确时，先在 guide 中调用 nxak_operation_info 查询操作名和字段。示例不能替代图纸尺寸。surface_sew 需要整边闭合片组。先用 guide 的 nxak_check_surface 传 params.sew 计算设计体积，必要时显式 split_spans=true 精确拆片。图纸任务用 surface_sew、drawing、image_sha256、section_matrix 审阅，保留过渡假设和原始剖面，详见 DRAWING771.md。检查重开后的实体数量、缝合设置和未缝合数量。对需光顺的接缝，比对提交前的 seam_report 和重开后 survey=true 的 measurements.seam_normals，未决不能算通过，保留设计尖边。需要修改草图时，constrained_profile 的 regenerate 可传 points 和 height，保持锚点与方向。详见 COMPOUND.md。
 
-抽查已绑定原图的实体投影时，先根据原图尺寸、视图方向和基准固定材料点与空白点。清晰的正交视图可在审阅 compound 或 surface_sew 时给 nxak_drawing_review 传 projection_scan。先检查 projection_samples.evidence，保留原图注册参数和预期值。向 nx_background_inspect 仅传 task_id 和 projection，格式见 COMPOUND.md。避开标注线和模糊边界，兼顾离轴内孔和外缘。不允许用模型回填预期值或把抽样通过当作整图合格。
+抽查已绑定原图的实体投影时，先根据原图尺寸、视图方向和基准固定材料点与空白点。清晰的正交视图可在审阅 compound 或 surface_sew 时给 nxak_drawing_review 传 projection_scan。先检查 projection_samples.evidence，保留原图注册参数和预期值。要测轮廓偏差，提交前用 projection_scan.views 登记一至三个正交视图，核对并保存 edge_projection 和 edge_sha256。测量时把 edge_projection 作为 projection，连同 task_id、原 drawing_json 和 plan_digest 传给 nx_background_inspect。旧任务仅作诊断，不能补签。检查 reference_bound、uncertain 与 hypotheses，偏移建议不得自动执行。格式见 COMPOUND.md。避开标注线和模糊边界，兼顾离轴内孔和外缘。不允许用模型回填预期值或把抽样通过当作整图合格。
 
 组合图纸仅走后台。先读 DRAWING771.md 的组合件章节，用原图标注引用每步参数，预先固定独立 section_matrix。完成后用同号、原 drawing_json 和 plan_digest 调用 nx_background_inspect。只报告实际核对的体积及抽样剖面，不推断整图合格，不给旧任务补签。
 

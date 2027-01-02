@@ -45,6 +45,68 @@ class InspectJob(TestCase):
         self.assertFalse(os.path.samefile(directory / "input.prt", self.original))
         (directory / "inspection.json").write_text(json.dumps(self.data))
 
+    def test_projection_boundary_replay_on_three_planes(self):
+        from section_probe776 import refine
+        import background_shapes
+        import projection776
+        frames = [
+            dict(origin=[0,0,0],axis=axis,up=up,offsets=[-2.,3.,8.,13.])
+            for axis,up in [([0,0,1],[1,0,0]),([0,1,0],[1,0,0]),([1,0,0],[0,1,0])]]
+        targets = [dict(image_sha256="1"*64,frame=f,occupied=[False,True,True,False],
+                        bands_mm=[[-.1,.1],[9.9,10.1]]) for f in frames]
+        bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
+                 artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest="2"*64))
+        def fake(frame):
+            rows = [dict(offset=x,intervals=[[0.,4.]] if 0 < x < 10 else [],
+                         uncertain=False,reason="",error_mm=0.) for x in frame["offsets"]]
+            return dict(method="uf_trace_bidirectional",units="mm",spec=frame,rows=rows,
+                        uncertain=False,max_error_mm=0.,tolerance_mm=.0001)
+        def measure(cmd,**kw):
+            actual=json.loads(kw["env"]["NXAK_SECTION776"])["refine_projection"]
+            self.assertEqual(actual,frames)
+            self.data=refine(actual,fake)
+            self.run_copy(cmd,**kw)
+        with patch.object(inspect.subprocess,"run",side_effect=measure) as launch:
+            with self.assertRaises(ValueError):
+                inspect.projection_job(self.root,self.key,[{k:v for k,v in targets[0].items()
+                                                           if k!="bands_mm"}]+targets[1:])
+            launch.assert_not_called()
+            out=inspect.projection_job(self.root,self.key,targets)
+            self.assertEqual(launch.call_count,1)
+            self.assertEqual(out["counts"],dict(verified=6,mismatch=0,uncertain=0))
+            self.assertEqual(out["scope"],"sampled_projection_edges")
+            self.assertEqual(out["projection_sha256"],background_shapes.digest(
+                [projection776.validate_edges(s) for s in targets]))
+            self.assertFalse(out["whole_drawing_verified"] or out["submitted"])
+            self.assertFalse(out["verified"] or out["reference_bound"])
+            self.assertEqual(out["status"],"sampled_match")
+            import drawing_review775
+            from tests.test_compound_drawing776 import document
+            doc=document()
+            doc.update(image_sha256="1"*64,projection_sha256=out["projection_sha256"])
+            _,digest=drawing_review775.split(doc)
+            raw=json.dumps(doc)
+            calls=launch.call_count
+            with self.assertRaises(ValueError):
+                inspect.projection_job(self.root,self.key,targets,raw,digest)
+            self.assertEqual(launch.call_count,calls)
+            bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
+                     artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest=digest))
+            checked=inspect.projection_job(self.root,self.key,targets,raw,digest)
+            self.assertTrue(checked["verified"] and checked["reference_bound"])
+            self.assertFalse(checked["transitions_unique_verified"])
+            targets[0]["bands_mm"]=[[1.4,1.6],[11.4,11.6]]
+            with self.assertRaisesRegex(ValueError,"projection differs"):
+                inspect.projection_job(self.root,self.key,targets,raw,digest)
+            self.assertEqual(launch.call_count,calls+1)
+            shifted=inspect.projection_job(self.root,self.key,targets)
+            self.assertEqual(shifted["counts"]["mismatch"],2)
+            self.assertNotEqual(out["projection_sha256"],shifted["projection_sha256"])
+            self.data[-1].pop()
+            launch.side_effect=self.run_copy
+            with self.assertRaises(ValueError):
+                inspect.projection_job(self.root,self.key,targets)
+
     def test_projection_bound_copy_and_drift(self):
         frames = [dict(origin=[0,y,0],axis=[0,0,1],up=[1,0,0],offsets=[2,45]) for y in (5,15)]
         targets = [dict(image_sha256="1"*64, frame=f, occupied=[True,False]) for f in frames]

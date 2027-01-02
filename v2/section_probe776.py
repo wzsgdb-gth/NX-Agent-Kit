@@ -269,3 +269,152 @@ def verify_report(spec, result):
             or result["max_error_mm"] != max(errors, default=None)):
         raise ValueError("invalid section summary")
     return True
+
+
+def _refinement(frames, query):
+    """Share one bounded sampling schedule between acquisition and replay."""
+    if type(frames) is not list or not 2 <= len(frames) <= 8:
+        raise ValueError("expected 2..8 refinement frames")
+    specs = [validate(frame) for frame in frames]
+    if sum(len(p["offsets"]) for p in specs) > _MAX_ROWS:
+        raise ValueError("too many refinement endpoints")
+    for spec in specs:
+        offsets = spec["offsets"]
+        if len(offsets) % 2 or any(a >= b for a, b in zip(offsets, offsets[1:])):
+            raise ValueError("expected strictly increasing offset pairs")
+
+    rays = 0
+
+    def sample(index, offsets):
+        nonlocal rays
+        rays += len(offsets)
+        # 64 endpoints + 32 pairs * (3 quarters + 2 witness points +
+        # 6 further rounds of at most 2 points, plus 1 ambiguous midpoint).
+        if rays > 640:
+            raise ValueError("refinement ray budget exceeded")
+        values = []
+        for first in range(0, len(offsets), _MAX_ROWS):
+            frame = dict(specs[index], offsets=offsets[first:first+_MAX_ROWS])
+            report = query(index, {k: list(v) for k, v in frame.items()})
+            verify_report(frame, report)
+            for row in report["rows"]:
+                values.append(row["reason"] if row["uncertain"] else bool(row["intervals"]))
+        return values
+
+    results = []
+    for index, spec in enumerate(specs):
+        offsets = spec["offsets"]
+        values = sample(index, offsets)
+        pairs = []
+        for i in range(0, len(offsets), 2):
+            left, right = [v if type(v) is bool else None for v in values[i:i+2]]
+            pairs.append(dict(left=left, right=right, lo=offsets[i], hi=offsets[i+1],
+                              uncertain=left is None or right is None))
+        results.append(pairs)
+
+    # Quarters consume two levels of the original eight. A midpoint that is
+    # ambiguous geometrically can only be bypassed by independent material
+    # evidence on both sides. Never retry a ray or infer material at that point.
+    recoverable = {"tangent_or_boundary", "containment_mismatch", "ray_disagreement"}
+    for index, pairs in enumerate(results):
+        centered = set()
+        for level in range(7):
+            requests, offsets, witnesses = [], [], []
+            for j, pair in enumerate(pairs):
+                if pair["uncertain"] or pair["left"] == pair["right"]:
+                    continue
+                lo, hi = pair["lo"], pair["hi"]
+                if j in centered:
+                    initial = specs[index]["offsets"]
+                    if hi-lo > (initial[2*j+1]-initial[2*j])/256. + 1.e-12:
+                        witnesses.append((j, lo, hi))
+                    continue
+                mid = (lo+hi)/2.
+                points = [(lo+mid)/2., mid, (mid+hi)/2.] if level == 0 else [mid]
+                bounds = [lo] + points + [hi]
+                if any(x >= y for x,y in zip(bounds, bounds[1:])):
+                    pair["uncertain"] = True
+                    continue
+                requests.append((j, bounds, len(offsets)))
+                offsets.extend(points)
+            values = sample(index, offsets)
+            for j, bounds, start in requests:
+                pair = pairs[j]
+                left, right = pair["left"], pair["right"]
+                states = [left] + values[start:start+len(bounds)-2] + [right]
+                missing = [i for i,x in enumerate(states) if type(x) is not bool]
+                if missing:
+                    k = missing[0]
+                    if (len(missing) != 1 or states[k] not in recoverable
+                            or any(x != left for x in states[:k])
+                            or any(x != right for x in states[k+1:])):
+                        pair["uncertain"] = True
+                    else:
+                        # For an ambiguous quarter, its two measured neighbors
+                        # are endpoints of the half-window centered on it.
+                        if level == 0 and k == 2:
+                            witnesses.append((j, bounds[0], bounds[-1]))
+                        else:
+                            witnesses.append((j, bounds[k-1], bounds[k+1]))
+                    continue
+                flips = [i for i in range(len(states)-1) if states[i] != states[i+1]]
+                if len(flips) != 1:
+                    pair["uncertain"] = True
+                    continue
+                k = flips[0]
+                pair.update(lo=bounds[k], hi=bounds[k+1])
+
+            pending, offsets = [], []
+            for j, lo, hi in sorted(witnesses):
+                mid = (lo+hi)/2.
+                a, b = mid-(hi-lo)/8., mid+(hi-lo)/8.
+                if not lo < a < mid < b < hi:
+                    pairs[j]["uncertain"] = True
+                    continue
+                pending.append((j, a, b))
+                offsets.extend([a, b])
+            values = sample(index, offsets)
+            for k, (j, a, b) in enumerate(pending):
+                pair = pairs[j]
+                if values[2*k:2*k+2] != [pair["left"], pair["right"]]:
+                    pair["uncertain"] = True
+                else:
+                    pair.update(lo=a, hi=b)
+                    centered.add(j)
+    return results
+
+
+def refine(frames, measure):
+    """Measure endpoints and bracket transitions with bounded independent probes."""
+    groups = []
+
+    def query(index, frame):
+        report = measure(frame)
+        if index == len(groups):
+            groups.append([])
+        groups[index].append(report)
+        return report
+
+    _refinement(frames, query)
+    return groups
+
+
+def verify_refinement(frames, groups):
+    """Replay all brackets. Neither uniqueness of a crossing nor provenance is inferred."""
+    if (type(frames) is not list or type(groups) is not list
+            or not 2 <= len(groups) == len(frames) <= 8
+            or any(type(g) is not list or not 1 <= len(g) <= 16 for g in groups)):
+        raise ValueError("invalid refinement groups")
+    used = [0]*len(groups)
+
+    def query(index, frame):
+        if used[index] >= len(groups[index]):
+            raise ValueError("missing refinement report")
+        report = groups[index][used[index]]
+        used[index] += 1
+        return report
+
+    results = _refinement(frames, query)
+    if any(n != len(g) for n, g in zip(used, groups)):
+        raise ValueError("unexpected refinement report")
+    return results

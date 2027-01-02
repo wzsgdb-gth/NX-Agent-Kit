@@ -63,7 +63,10 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             raise ValueError("Missing inspection result")
         with output.open("rb") as stream:
             raw = stream.read(4194305)
-        if section is not None and (len(raw) > (262144 if isinstance(section, list) else 65536) or bg.artifact(folder, copy.name) != digest):
+        size_limit = 262144 if isinstance(section, list) else 65536
+        if type(section) is dict and "refine_projection" in section:
+            size_limit = 1048576
+        if section is not None and (len(raw) > size_limit or bg.artifact(folder, copy.name) != digest):
             raise ValueError("invalid section evidence or changed inspection copy")
         if len(raw) > 4194304:
             raise ValueError("Inspection result too large")
@@ -87,14 +90,16 @@ def section_matrix_job(root, task_id, expectations):
     return matrix.summarize(receipts, expectations)
 
 
-def projection_job(root, task_id, projection):
+def projection_job(root, task_id, projection, drawing_json="", plan_digest=""):
     """Only fresh, drawing-bound solid measurements. No CAD writes."""
     import projection776
     import section_matrix776 as matrix
 
     if type(projection) is not list or not 2 <= len(projection) <= 8:
         raise ValueError("expected 2..8 projection frames")
-    specs = [projection776.validate(s) for s in projection]
+    edges = any(type(s) is dict and "bands_mm" in s for s in projection)
+    validate = projection776.validate_edges if edges else projection776.validate
+    specs = [validate(s) for s in projection]
     frames = [s["frame"] for s in specs]
     image = specs[0]["image_sha256"]
     lines = []
@@ -107,34 +112,54 @@ def projection_job(root, task_id, projection):
             lines.append((axis,*xy))
     if len(lines) > 64 or any(s["image_sha256"] != image for s in specs):
         raise ValueError("expected one image and up to 64 distinct projection rays")
-    receipts = _bound_sections(root, task_id, frames, image)
+    expected_sha = shapes.digest(specs)
+    bound = bool(drawing_json or plan_digest)
+    if bound:
+        import drawing_review775 as review
+        doc = review.parse_document(drawing_json)
+        _, digest = review.split(doc)
+        if (not edges or not plan_digest or digest != plan_digest
+                or doc.get("image_sha256") != image or doc.get("projection_sha256") != expected_sha):
+            raise ValueError("projection differs from reviewed drawing")
+    receipts = _bound_sections(root, task_id, frames, image, refine=edges, required_plan=plan_digest)
     identities = {matrix._identity(r, image) for r in receipts}
     if len(receipts) != len(frames) or len(identities) != 1 or receipts[0]["task_id"] != task_id:
         raise ValueError("mixed or missing projection receipts")
-    checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
+    if edges:
+        import section_probe776 as probe
+        observations = probe.verify_refinement(frames, [r["section"] for r in receipts])
+        checks = [dict(projection776.compare_edges(s, obs), frame=s["frame"],
+                       transitions=obs) for s, obs in zip(specs, observations)]
+    else:
+        checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
     counts = {key: sum(c["counts"][key] for c in checks)
               for key in ("verified", "uncertain", "mismatch")}
-    if sum(counts.values()) != len(lines):
+    if sum(counts.values()) != (len(lines)//2 if edges else len(lines)):
         raise ValueError("incomplete projection comparison")
     status = "mismatch" if counts["mismatch"] else "uncertain" if counts["uncertain"] else "verified"
     return dict(task_id=task_id, artifact_sha256=receipts[0]["artifact_sha256"],
                 drawing_binding=receipts[0]["drawing_binding"], artifact_integrity="matched",
-                scope="sampled_projection_occupancy", counts=counts, reports=checks,
-                status=status, verified=status == "verified", uncertain=bool(counts["uncertain"]),
+                scope="sampled_projection_edges" if edges else "sampled_projection_occupancy",
+                projection_sha256=expected_sha, counts=counts, reports=checks,
+                reference_bound=bound, transitions_unique_verified=False,
+                hypotheses=projection776.registration_hint(checks) if edges else [],
+                status="sampled_match" if edges and not bound and status=="verified" else status,
+                verified=status=="verified" and (not edges or bound), uncertain=bool(counts["uncertain"]),
                 whole_drawing_verified=False, image_verified=False, submitted=False,
                 auto_submit_allowed=False, retry_allowed=False)
 
 
-def _bound_sections(root, task_id, frames, image):
+def _bound_sections(root, task_id, frames, image, *, refine=False, required_plan=""):
     import background as bg
     result = bg.status(task_id, True)
     if (result.get("artifact_integrity") != "matched" or result["state"] != "completed"
             or result["shape"] in ("surface_patch", "surface_thicken", "surface_trim")
+            or (required_plan and (result.get("drawing_binding") or {}).get("plan_digest") != required_plan)
             or (result.get("drawing_binding") or {}).get("image_sha256") != image):
         raise ValueError("expected a verified solid bound to the original drawing")
     sha = result["artifact_sha256"]
     source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
-    reports = _read_snapshot(root, source, sha, section=frames)
+    reports = _read_snapshot(root, source, sha, section={"refine_projection":frames} if refine else frames)
     if (type(reports) is not list or len(reports) != len(frames) or bg.status(task_id, True) != result):
         raise ValueError("incomplete section matrix or source changed")
     receipts = [dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",

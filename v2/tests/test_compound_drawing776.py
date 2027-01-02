@@ -176,6 +176,25 @@ class SewnReview(unittest.TestCase):
         self.assertIsNone(self.session.pending)
         with self.assertRaises(ValueError):
             self.session.review(raw,image_base64=encoded,projection_scan=dict(scan,crossings=[2,2]))
+        import background
+        import background_shapes
+        views = dict(views=[dict(scan,view=v) for v in ("XY","XZ","YZ")])
+        sealed = self.session.review(raw,image_base64=encoded,projection_scan=views)
+        samples = sealed["projection_samples"]
+        self.assertEqual(len(samples["edge_projection"]),6)
+        self.assertEqual(background_shapes.digest(samples["edge_projection"]),samples["edge_sha256"])
+        self.assertEqual(json.loads(sealed["drawing_json"])["projection_sha256"],samples["edge_sha256"])
+        self.assertNotEqual(plain["digest"],sealed["digest"])
+        req = sealed["background"]["submit_arguments"]
+        binding,_=background.bind_drawing(req,sealed["drawing_json"],sealed["digest"])
+        self.assertEqual(binding["plan_digest"],sealed["digest"])
+        self.assertEqual(sealed,self.session.review(sealed["drawing_json"],image_base64=encoded,
+                                                    projection_scan=views))
+        for invalid in (None,dict(views=[scan,scan]),dict(views=[scan])):
+            with self.assertRaises(ValueError):
+                self.session.review(sealed["drawing_json"],image_base64=encoded,projection_scan=invalid)
+        with self.assertRaises(ValueError):
+            background.bind_drawing(req,raw,sealed["digest"])
 
     def test_sewn_review_preserves_assumptions_and_binds_backend(self):
         import background

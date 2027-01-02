@@ -26,7 +26,12 @@ def parse_document(raw):
 def split(doc):
     if "compound" in doc or "surface_sew" in doc:
         kind = "compound" if "compound" in doc else "surface_sew"
-        if set(doc) != {kind, "image_sha256", "drawing", "section_matrix"}:
+        model = dict(doc)
+        if "projection_sha256" in model:
+            import section_matrix776
+            if not section_matrix776._digest(model.pop("projection_sha256")):
+                raise ValueError("invalid projection reference")
+        if set(model) != {kind, "image_sha256", "drawing", "section_matrix"}:
             raise ValueError("compound drawings require dimensions, image and independent sections only")
         try:
             raw = json.dumps(doc, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
@@ -34,7 +39,7 @@ def split(doc):
             raise ValueError("document too deep") from None
         if len(raw) > 65536:
             raise ValueError("oversize compound drawing")
-        return dict(doc), sha256(raw.encode("ascii")).hexdigest()
+        return model, sha256(raw.encode("ascii")).hexdigest()
     model = dict(doc)
     if "reference_views" in model:
         import views775

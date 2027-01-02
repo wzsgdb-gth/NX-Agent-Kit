@@ -184,3 +184,134 @@ class ProjectionPNG(unittest.TestCase):
                     dict(clearance_px=3), dict(clearance_px=25), dict(clearance_px=6.)):
             with self.subTest(bad=bad):
                 self.assertRaises(ValueError, from_png, self.data, dict(self.config, **bad))
+
+
+class EdgeBands(unittest.TestCase):
+    def setUp(self):
+        from projection776 import from_png, edge_specs
+        cfg = dict(crop=[10, 10, 230, 150], origin_px=[120, 80], px_per_mm=2,
+                   row_pixels=[45, 80], crossings=[2, 4], view="XY",
+                   min_width_px=1, clearance_px=6)
+        self.scan = from_png(_window_png(), cfg)
+        self.spec = edge_specs(self.scan)[0]
+        self.obs = [dict(left=False, right=True, lo=-40.1, hi=-40., uncertain=False),
+                    dict(left=True, right=False, lo=39.75, hi=40.25, uncertain=False)]
+
+    def test_envelope_includes_neighbors_and_full_pixels(self):
+        from projection776 import edge_specs, validate_edges
+        self.scan["evidence"][0]["contours_px"][0][0] = [38, 40]
+        self.scan["evidence"][0]["contours_px"][2][0] = [40, 41]
+        before = deepcopy(self.scan)
+        a, b = edge_specs(self.scan)
+        self.assertEqual(before, self.scan)
+        self.assertEqual(a["bands_mm"], [[-41.25, -39.25], [39.75, 40.25]])
+        self.assertEqual(b["bands_mm"], [[-40.25, -39.75], [-15.25, -14.75],
+                                         [14.75, 15.25], [39.75, 40.25]])
+        self.assertEqual(validate_edges(b), b)
+
+    def test_reject_incomplete_brackets_and_invalid_samples(self):
+        from projection776 import edge_specs, validate_edges
+        for run in ([34, 40], [40, 46], [41, 40], [False, 40]):
+            bad = deepcopy(self.scan)
+            bad["evidence"][0]["contours_px"][2][0] = run
+            self.assertRaises(ValueError, edge_specs, bad)
+        for change in (dict(extra=True), dict(occupied=[True, False, True, False]),
+                       dict(bands_mm=[[0, 1]]), dict(bands_mm=[[-40., -40.], [39., 40.]]),
+                       dict(bands_mm=[[-41., float("nan")], [39., 40.]]),
+                       dict(bands_mm=[[-41., -40.], [False, 40.]]),
+                       dict(frame=dict(self.spec["frame"], offsets=[-43, 0, .0001, 43]))):
+            self.assertRaises(ValueError, validate_edges, dict(self.spec, **change))
+
+    def test_residuals_and_mixed_outcomes(self):
+        from projection776 import compare_edges
+        before = deepcopy((self.spec, self.obs))
+        report = compare_edges(self.spec, self.obs)
+        self.assertEqual(report["status"], "verified")
+        self.assertEqual(report["counts"], dict(verified=2, mismatch=0, uncertain=0))
+        self.assertEqual(before, (self.spec, self.obs))
+        for lo, hi, residual in ((-41., -40.75, [-1.25, -.5]), (-39.25, -39., [.5, 1.25])):
+            measured = [dict(self.obs[0], lo=lo, hi=hi), dict(self.obs[1], lo=39.5)]
+            report = compare_edges(self.spec, measured)
+            self.assertEqual(report["status"], "mismatch")
+            self.assertEqual(report["counts"], dict(verified=0, mismatch=1, uncertain=1))
+            self.assertEqual(report["rows"][0]["signed_residual_mm"], residual)
+            self.assertEqual(report["rows"][0]["min_deviation_mm"], .5)
+            self.assertEqual(report["rows"][1]["min_deviation_mm"], 0.)
+            json.dumps(report, allow_nan=False)
+
+    def test_touching_unknown_and_contradicted(self):
+        from projection776 import compare_edges
+        for change in (dict(uncertain=True), dict(left=None), dict(right=None),
+                       dict(lo=-40.5, hi=-40.25), dict(lo=-41., hi=-39.)):
+            obs = [dict(self.obs[0], **change), self.obs[1]]
+            self.assertEqual(compare_edges(self.spec, obs)["status"], "uncertain")
+        for change in (dict(left=True), dict(right=False, left=None, uncertain=True)):
+            obs = [dict(self.obs[0], **change), self.obs[1]]
+            self.assertEqual(compare_edges(self.spec, obs)["status"], "mismatch")
+
+    def test_reject_invalid_observations(self):
+        from projection776 import compare_edges
+        self.assertRaises(ValueError, compare_edges, self.spec, self.obs[:1])
+        for change in (dict(extra=1), dict(left=0), dict(right=1), dict(uncertain=0),
+                       dict(lo=-49.), dict(hi=-30.), dict(lo=-40.), dict(hi=float("inf")),
+                       dict(lo=float("nan")), dict(hi=False)):
+            self.assertRaises(ValueError, compare_edges, self.spec,
+                              [dict(self.obs[0], **change), self.obs[1]])
+
+
+class ProjectionRegistration(unittest.TestCase):
+    def check_line(self, ordinate, delta, *, view=(0, 0, 1), up=(1, 0, 0), first=None):
+        from projection776 import compare_edges
+        frame = dict(origin=[0., ordinate, 0.], axis=list(view), up=list(up),
+                     offsets=[-13., -7., 7., 13.])
+        spec = dict(image_sha256="ab"*32, frame=frame, occupied=[False, True, True, False],
+                    bands_mm=[[-10.25, -9.75], [9.75, 10.25]])
+        hits = [dict(left=False, right=True, lo=-10+delta, hi=-9.875+delta, uncertain=False),
+                dict(left=True, right=False, lo=10+delta, hi=10.125+delta, uncertain=False)]
+        if first:
+            hits[0].update(first)
+        return dict(compare_edges(spec, hits), frame=frame, transitions=hits)
+
+    def test_common_signed_intersection(self):
+        from projection776 import registration_hint
+        for delta in (1., -1.):
+            checks = [self.check_line(2, delta), self.check_line(4, delta+.125)]
+            saved = deepcopy(checks)
+            hint, = registration_hint(checks)
+            self.assertEqual(checks, saved)
+            self.assertEqual(hint["kind"], "possible_projection_shift")
+            self.assertEqual(hint["axis"], [1., 0., 0.])
+            self.assertEqual(hint["measured_minus_drawing_mm"], [delta-.125, delta+.375])
+            self.assertIs(hint["auto_apply"], False)
+
+    def test_verified_rows_constrain_shift_and_no_shift_when_zero_possible(self):
+        from projection776 import registration_hint
+        checks = [self.check_line(1, .5), self.check_line(2, .5), self.check_line(3, 0.)]
+        hint, = registration_hint(checks)
+        self.assertEqual(hint["measured_minus_drawing_mm"], [.25, .375])
+        self.assertEqual(registration_hint([self.check_line(1, 0), self.check_line(2, 0)]), [])
+        self.assertEqual(registration_hint([self.check_line(1, 1), self.check_line(2, 1),
+                                            self.check_line(3, 0)]), [])
+
+    def test_bad_evidence_invalidates_whole_group(self):
+        from projection776 import registration_hint
+        checks = [self.check_line(1, 1.), self.check_line(2, 1.)]
+        for first in (dict(left=True), dict(right=None), dict(uncertain=True),
+                      dict(lo=-10., hi=-9.5), dict(lo=-11., hi=-10.75)):
+            self.assertEqual(registration_hint(checks + [self.check_line(3, 1., first=first)]), [])
+
+    def test_different_plane_or_direction_and_duplicate_lines(self):
+        from projection776 import registration_hint
+        first = self.check_line(1, 1.)
+        self.assertEqual(registration_hint([first]), [])
+        second = self.check_line(1, 1.)
+        second["frame"]["origin"] = [5., 1., -2.]
+        self.assertEqual(registration_hint([first, second]), [])
+        for other in (dict(view=(0, 0, -1)), dict(view=(0, 1, 0)),
+                      dict(up=(-1, 0, 0)), dict(up=(1, 1, 0))):
+            self.assertEqual(registration_hint([first, self.check_line(2, 1., **other)]), [])
+        reverse = [self.check_line(i, -1., view=(0, 0, -1)) for i in (1, 2)]
+        a, b = registration_hint([first, self.check_line(2, 1.)] + reverse)
+        self.assertNotEqual(a["view_axis"], b["view_axis"])
+        self.assertGreater(a["measured_minus_drawing_mm"][0], 0)
+        self.assertLess(b["measured_minus_drawing_mm"][1], 0)

@@ -63,6 +63,26 @@ def _check_repair_count(repair, batch_repair):
         raise ValueError("multiple corrections require explicit batch_repair=true")
 
 
+def _registered_views(image, configs):
+    import background_shapes
+    import projection776
+    if (type(configs) is not list or not 1 <= len(configs) <= 3
+            or any(type(c) is not dict or type(c.get("view")) is not str for c in configs)
+            or len({c["view"] for c in configs}) != len(configs)):
+        raise ValueError("use one registration per orthographic view")
+    scans, edges = [], []
+    for cfg in configs:
+        scan = (projection776.from_png(image[0], cfg) if image[1] == "png"
+                else projection776._scan(image[0], cfg, _jpeg_mask))
+        edges.extend(projection776.edge_specs(scan))
+        scans.append(scan)
+    if len(edges) > 8 or sum(len(e["occupied"]) for e in edges)>64:
+        raise ValueError("registered views exceed projection budget")
+    return dict(views=scans, format=image[1], edge_projection=edges,
+                edge_sha256=background_shapes.digest(edges), requires_review=True,
+                whole_drawing_verified=False, submitted=False)
+
+
 class Session:
     def __init__(self, image=None):
         self.image = read_image(image) if image else None
@@ -93,6 +113,15 @@ class Session:
                 raise ValueError("outline_crops requires an angled plan and a selected PNG")
             if ("compound" in doc or "surface_sew" in doc) and not image:
                 raise ValueError("supply the source image for a compound drawing review")
+            registered = None
+            if type(projection_scan) is dict and set(projection_scan)=={"views"}:
+                if not image or not ("surface_sew" in doc or "compound" in doc):
+                    raise ValueError("registered views require the original compound or sewn image")
+                registered = _registered_views(image, projection_scan["views"])
+                if doc.setdefault("projection_sha256",registered["edge_sha256"]) != registered["edge_sha256"]:
+                    raise ValueError("registered projection changed")
+            elif "projection_sha256" in doc:
+                raise ValueError("re-review registered views with their original scan settings")
             model, digest = drawing_review775.split(doc)
             try:
                 steps, summary, background = drawing_review775.compile_background(model, digest)
@@ -123,13 +152,23 @@ class Session:
                         return dict(reviewed=False, diagnostic=str(error), repair=repair,
                                     submitted=False, nx_executed=False)
                 raise
-            if projection_scan is not None:
+            if registered is not None:
+                summary["projection_samples"] = registered
+            elif projection_scan is not None:
                 if not image or not ("surface_sew" in model or "compound" in model):
                     raise ValueError("projection_scan requires a bound compound or sewn drawing")
                 import projection776
                 samples = (projection776.from_png(image[0], projection_scan) if image[1] == "png"
                            else projection776._scan(image[0], projection_scan, _jpeg_mask))
                 summary["projection_samples"] = dict(samples, format=image[1])
+                try:
+                    edges = projection776.edge_specs(samples)
+                except ValueError as exc:
+                    summary["projection_samples"]["edge_diagnostic"] = str(exc)
+                else:
+                    import background_shapes
+                    summary["projection_samples"].update(
+                        edge_projection=edges, edge_sha256=background_shapes.digest(edges))
             if outline_crops is not None:
                 contours = drawing_review775.outlines(image[0], outline_crops,
                                                        drawing_review775.projected_geometry(background))
@@ -152,7 +191,7 @@ class Session:
                             and "angled" not in doc and "reference_views" not in doc)
             if live_allowed:
                 self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
-            if image_base64:
+            if image_base64 or registered is not None:
                 # Return only the normalized plan, never inline image bytes or a local path.
                 normalized = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                 drawing_review775.parse_document(normalized)
@@ -286,7 +325,9 @@ def serve(image_path):
         For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
         No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
         For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
-        For a compound or sewn PNG/JPEG, projection_scan accepts crop, origin_px, px_per_mm, row_pixels, crossings, view (XY/XZ/YZ), min_width_px and clearance_px. For annotated multi-view drawings supply independent full view_span_px=[leftmost,rightmost] within crop and ignore_thin_px only for identified annotation columns. Review projection_samples before using background inspection.
+        For a compound or sewn PNG/JPEG, projection_scan accepts crop, origin_px, px_per_mm, row_pixels, crossings, view (XY/XZ/YZ), min_width_px and clearance_px. For annotated multi-view drawings supply independent full view_span_px=[leftmost,rightmost] within crop and ignore_thin_px only for identified annotation columns. Review projection_samples before using background inspection. If edge_projection is available, preserve edge_sha256 before measuring.
+        For new jobs pass projection_scan={"views":[one to three distinct scan configs]} to bind
+        edge bands into drawing_json and digest before submission. Max 8 rows, 64 endpoints in total.
         For surface_sew supply the source image, drawing title, units mm, explicit assumptions and independent section_matrix. Background only.
         For background compound drawings supply the source image, dimension refs and section_matrix.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.

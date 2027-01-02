@@ -776,7 +776,11 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         With task_id and projection only, supply 2..8 objects {image_sha256,frame,occupied}.
         frame uses section syntax with a coordinate axis for viewing. occupied is a boolean
         per offset from the original image (include both material and void in each frame).
-        At most 64 distinct rays. Checks sampled silhouettes and openings, never the full image.
+        At most 64 initial distinct rays. To locate sampled boundaries, use reviewed edge_projection
+        as projection (adds bands_mm to every frame). Compares bounded bidirectional ray brackets to
+        registered stroke bands in mm. Check projection_sha256 against the reviewed edge_sha256.
+        For edges sealed at review also pass drawing_json and plan_digest from that submission.
+        Without them matching edges are diagnostic only. Neither mode verifies the whole image.
         Alternatively use task_id and section_matrix only. Supply 2..8 section_expected objects
         for one bound drawing, up to 64 sample lines total. Diagnoses sampled discrepancies only.
         With task_id only, pass section={origin:[x,y,z],axis:[1,0,0],up:[0,0,1],offsets:[1,2]}.
@@ -793,11 +797,11 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         from p9.inspect_job import inspect_job
 
         if projection is not None:
-            if (survey or drawing_json or plan_digest or diameter_mm is not None or expected_count is not None
+            if (survey or diameter_mm is not None or expected_count is not None
                     or side != "top" or section is not None or section_expected is not None or section_matrix is not None):
-                raise ValueError("projection takes only task_id and projection")
+                raise ValueError("projection accepts only task_id and optional reviewed drawing pair")
             from p9.inspect_job import projection_job
-            return projection_job(root, task_id, projection)
+            return projection_job(root, task_id, projection, drawing_json, plan_digest)
         if section_matrix is not None:
             if (survey or drawing_json or plan_digest or diameter_mm is not None or expected_count is not None
                     or side != "top" or section is not None or section_expected is not None):

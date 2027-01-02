@@ -160,3 +160,163 @@ def _scan(data, config, decoder):
     return dict(projection=specs, evidence=evidence, image_sha256=digest, registration=config,
                 submitted=False, whole_drawing_verified=False, requires_review=True,
                 scope="registered_image_scanlines")
+
+
+def _mm(value):
+    return type(value) in (int, float) and -100000 <= value <= 100000
+
+
+def validate_edges(spec):
+    """One entire scanline, bracketed exterior-to-exterior, in frame offset mm."""
+    if type(spec) is not dict or set(spec) != {"frame", "image_sha256", "occupied", "bands_mm"}:
+        raise ValueError("expected projection and edge bands")
+    target = validate({k: spec[k] for k in ("image_sha256", "frame", "occupied")})
+    offsets = target["frame"]["offsets"]
+    bands = spec["bands_mm"]
+    if (type(bands) is not list or not 2 <= len(bands) <= 32 or len(bands) % 2
+            or len(offsets) != 2*len(bands)
+            or target["occupied"] != [False, True, True, False]*(len(bands)//2)
+            or any(b-a <= 2*probe._TOL for a, b in zip(offsets, offsets[1:]))):
+        raise ValueError("expected distinct ordered samples bracketing each contour")
+    target["bands_mm"] = []
+    for i, band in enumerate(bands):
+        if (type(band) is not list or len(band) != 2 or not all(map(_mm, band))
+                or not offsets[2*i] < band[0] < band[1] < offsets[2*i+1]):
+            raise ValueError("samples must span the full drawing stroke")
+        target["bands_mm"].append([float(v) for v in band])
+    return target
+
+
+def edge_specs(scan):
+    """Enclose all three registered raster rows, including each pixel's full width.
+
+    Consume a fresh _scan result. A stroke band is image evidence, not a
+    manufacturing tolerance. Never move samples or shrink bands to force a fit.
+    """
+    if type(scan) is not dict or scan.get("scope") != "registered_image_scanlines":
+        raise ValueError("expected registered image scanlines")
+    specs, evidence, cfg = scan.get("projection"), scan.get("evidence"), scan.get("registration")
+    if (type(specs) is not list or not 2 <= len(specs) <= 8 or type(evidence) is not list
+            or len(evidence) != len(specs) or type(cfg) is not dict):
+        raise ValueError("missing scanline evidence")
+    scale, origin = cfg.get("px_per_mm"), cfg.get("origin_px")
+    if (type(scale) not in (int, float) or not .001 <= scale <= 1e6
+            or type(origin) is not list or len(origin) != 2
+            or not all(type(v) in (int, float) and -1e6 <= v <= 1e6 for v in origin)):
+        raise ValueError("invalid pixel calibration")
+    out = []
+    for raw, row in zip(specs, evidence):
+        spec = validate(raw)
+        if type(row) is not dict or spec["image_sha256"] != scan.get("image_sha256"):
+            raise ValueError("mixed scanline sources")
+        contours, pixels = row.get("contours_px"), row.get("samples_px")
+        offsets = spec["frame"]["offsets"]
+        if (type(contours) is not list or len(contours) != 3
+                or any(type(c) is not list or len(c)*2 != len(offsets) for c in contours)
+                or type(pixels) is not list or len(pixels) != len(offsets)
+                or any(type(x) is not int or not 0 <= x <= 1000000 or
+                       (x-origin[0])/scale != t for x, t in zip(pixels, offsets))):
+            raise ValueError("pixel samples do not match frame")
+        bands = []
+        for runs in zip(*contours):
+            if any(type(r) is not list or len(r) != 2 or any(type(x) is not int for x in r)
+                   or not 0 <= r[0] <= r[1] <= 1000000 for r in runs):
+                raise ValueError("invalid pixel stroke")
+            lo = min(r[0] for r in runs) - .5
+            hi = max(r[1] for r in runs) + .5
+            bands.append([(lo-origin[0])/scale, (hi-origin[0])/scale])
+        out.append(validate_edges(dict(spec, bands_mm=bands)))
+    return out
+
+
+def compare_edges(spec, observations):
+    """Compare measured brackets with stroke envelopes along increasing offset.
+
+    Signed residual is the interval difference (measured minus reference).
+    A zero minimum deviation alone does not imply the full bracket is inside.
+    """
+    target = validate_edges(spec)
+    bands, offsets = target["bands_mm"], target["frame"]["offsets"]
+    if type(observations) is not list or len(observations) != len(bands):
+        raise ValueError("one observation per edge required")
+    counts = dict(verified=0, mismatch=0, uncertain=0)
+    rows = []
+    for i, (band, obs) in enumerate(zip(bands, observations)):
+        if (type(obs) is not dict or set(obs) != {"left", "right", "lo", "hi", "uncertain"}
+                or type(obs["uncertain"]) is not bool
+                or any(obs[k] is not None and type(obs[k]) is not bool for k in ("left", "right"))
+                or not _mm(obs["lo"]) or not _mm(obs["hi"])
+                or not offsets[2*i] <= obs["lo"] < obs["hi"] <= offsets[2*i+1]):
+            raise ValueError("invalid measured edge bracket")
+        lo, hi = obs["lo"], obs["hi"]
+        left, right = obs["left"], obs["right"]
+        a, b = target["occupied"][2*i:2*i+2]
+        if (left is not None and left != a) or (right is not None and right != b):
+            status = "mismatch"
+        elif obs["uncertain"] or left is None or right is None:
+            status = "uncertain"
+        elif hi < band[0] or lo > band[1]:
+            status = "mismatch"
+        elif band[0] <= lo and hi <= band[1]:
+            status = "verified"
+        else:
+            status = "uncertain"
+        counts[status] += 1
+        rows.append(dict(status=status, band_mm=band, observed_mm=[lo, hi],
+                         signed_residual_mm=[lo-band[1], hi-band[0]],
+                         min_deviation_mm=max(0., lo-band[1], band[0]-hi)))
+    status = "mismatch" if counts["mismatch"] else "uncertain" if counts["uncertain"] else "verified"
+    return dict(status=status, counts=counts, rows=rows)
+
+
+def registration_hint(checks):
+    """Suggest a common signed shift from complete, server-computed edge checks.
+
+    A view and its opposite, or a reversed scan, are separate coordinate
+    systems. Never use a subset of the crossings in a group to force agreement.
+    """
+    if type(checks) is not list or len(checks) > 8:
+        raise ValueError("expected up to eight scanline reports")
+    groups = {}
+    for check in checks:
+        if type(check) is not dict:
+            raise ValueError("expected an edge check")
+        frame = probe.validate(check.get("frame"))
+        view, up = tuple(frame["axis"]), tuple(frame["up"])
+        if any(sum(x != 0 for x in axis) != 1 for axis in (view, up)):
+            # Arbitrarily rotated scanlines are outside this diagnostic's scope.
+            continue
+        vertical = next(i for i in range(3) if not view[i] and not up[i])
+        groups.setdefault((view, up), []).append((frame["origin"][vertical], check))
+    hints = []
+    for (view, up), group in groups.items():
+        if len(group) < 2:
+            continue
+        ordinates = [y for y, _ in group]
+        if max(ordinates)-min(ordinates) <= 1e-7:
+            continue
+        intervals = []
+        reliable = True
+        for _, check in group:
+            rows, obs = check["rows"], check["transitions"]
+            if (type(rows) is not list or type(obs) is not list or len(rows) != len(obs)
+                    or not rows or len(rows)*2 != len(check["frame"]["offsets"])
+                    or check["counts"]["uncertain"]):
+                reliable = False
+                break
+            for i, (row, hit) in enumerate(zip(rows, obs)):
+                if (row["status"] not in ("verified", "mismatch")
+                        or hit["uncertain"] is not False
+                        or hit["left"] is not bool(i % 2)
+                        or hit["right"] is not bool(1-i % 2)):
+                    reliable = False
+                    break
+                intervals.append(row["signed_residual_mm"])
+        if reliable and len(intervals) >= 4:
+            lo = max(a for a, b in intervals)
+            hi = min(b for a, b in intervals)
+            if lo <= hi and (lo > 0 or hi < 0):
+                hints.append(dict(kind="possible_projection_shift", axis=list(up),
+                                  view_axis=list(view), measured_minus_drawing_mm=[lo, hi],
+                                  auto_apply=False))
+    return hints
