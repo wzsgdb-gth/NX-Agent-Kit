@@ -176,6 +176,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 - 每组 2 至 64 个减料步骤，按 +Z 俯视从 +X 逆时针均分，phase_deg 是第一项角度。members 从 1 起算，不能重复。bore 使用竖直 cylinder，diameter 表示孔心分布圆直径，孔径另按步骤及尺寸引用检查。flat 使用 Z 轴 section_prism，diameter 表示中心到直线切边的距离乘二，保留中心侧材料。圆弧缺口不能当成完整孔。
 - levels 声明 1 至 32 个绝对 Z 高度，公差区间不得重叠。两类公差都须大于 0 且不超过 0.25 mm。水平面存在不证明其轮廓或归属。孔深和材料范围仍须用独立剖面核对。
+- 已绑定的方形或圆柱毛坯单竖直通孔，若重开后原图剖面不符，可查看 nx_background_inspect 的 drawing_check.repair。须有明确孔径和两个正交方向各至少两条不同的有效截孔弦，实测剖面要能解释原计划。孔心仅由原图弦中点推算，位移不超过 2 mm 且不超过孔径 10%。原尺寸引用冲突、测量未决或欠缺证据时不给候选。保留原任务失败结论。candidate_omitted 为真时不得执行。候选须用原图及相同投影设置重新审阅，核对 candidate_digest。检查工具不自动提交或覆盖原件。
 - 可在审阅时设 suggest_repair=true，仅请求一项修正。多项修正需要显式传入布尔值 batch_repair=true。复合件只对长方体或竖直圆柱上的独立竖直贯穿孔尝试小幅移心或孔径修正，两类错误不能混改。孔径必须有明确的 d 尺寸引用，偏差不超过 2 mm 且不超过标注值的 10%。检查修正前后的边距、孔间距，并按原始体积、尺寸和全部剖面复核候选。剖面相切、贴边或矛盾时不提案。已登记投影的候选保留 projection_sha256，复审须重传相同的 projection_scan.views。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
 - 含上述声明时，nx_background_inspect 从隔离副本测量面和边，再核对抽样剖面。检查 drawing_check.radial_groups 和 drawing_check.levels（按声明返回）。任一失败都不能宣称通过。孔心及直径、平面位置与指令的偏差还受 0.002 mm 限制。结果仅覆盖已声明项目，不证明整图、孔深、真实牙型或表面质量。
 - 查看各孔的 diameter_source。declared_dimension 表示已审阅尺寸直接引用该步的 d，报告附 dimension_id 和 declared_mm。plan_only 仅表示与指令比较，不能据此认定孔径符合原图。分布圆直径与孔径必须分别核对。

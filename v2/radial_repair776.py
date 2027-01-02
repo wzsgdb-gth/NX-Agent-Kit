@@ -265,3 +265,89 @@ def _check_sections(candidate):
                         or any(abs(t-dec(e)) > tol for span, nominal in zip(actual, expected)
                                for t, e in zip(span, nominal))):
                     raise ValueError("candidate conflicts with section " + row["evidence_id"])
+
+
+def suggest_rebuild(model, reports):
+    """Infer a single vertical bore centre from two independent chord families.
+
+    The caller has bound the reports to the reopened part. Only the drawing
+    chords supply the new position. UF measurements must explain the old plan.
+    """
+    import section_compare776 as comparison
+    import section_probe776 as probe
+
+    try:
+        drawing.compile_review(model)
+        source = model["drawing"]
+        plan = model["compound"]
+        if ("radial_groups" in source or "levels" in source or len(plan["steps"]) != 2
+                or type(reports) is not list or len(reports) != len(model["section_matrix"])
+                or not any([2, "d"] in dim["refs"] for dim in source["dimensions"])):
+            return None
+        _check(plan)
+        candidate = json.loads(json.dumps(model, allow_nan=False))
+        measured = json.loads(json.dumps(model, allow_nan=False))
+        hole = candidate["compound"]["steps"][1]
+        before = hole["origin"][:2]
+        mismatch = False
+        basis = None
+        chords = [[], []]
+        for section, report in zip(measured["section_matrix"], reports):
+            spec = section["spec"]
+            check = comparison.compare(spec, report, section)
+            if check["uncertain"] or report["uncertain"]:
+                return None
+            mismatch |= check["status"] == "mismatch"
+            frame = probe.validate(spec)
+            axis = frame["axis"]
+            for row, hit in zip(section["rows"], report["rows"]):
+                nominal = row["intervals"]
+                tol = row.get("tolerance_mm", section["tolerance_mm"])
+                # Check the old geometry at the probe tolerance, never at a
+                # potentially much wider drawing tolerance.
+                row.update(intervals=hit["intervals"], tolerance_mm=probe._TOL)
+                if axis[2] or len(nominal) != 2 or len(hit["intervals"]) != 2:
+                    continue
+                a, b = nominal[0][1], nominal[1][0]
+                if b-a <= 2*tol:
+                    continue
+                if basis is None:
+                    basis = [(axis[0], axis[1]), (-axis[1], axis[0])]
+                # Parallel or reversed rays share a family. Never count the
+                # same XY line twice merely because the depth changed.
+                for j, (u, v) in enumerate(basis):
+                    if abs(axis[0]*v-axis[1]*u) > 1e-12:
+                        continue
+                    x, y = [math.fsum((o, row["offset"]*up, (a+b)*.5*d))
+                            for o, up, d in zip(frame["origin"][:2], frame["up"], axis)]
+                    chords[j].append((u*x+v*y, -v*x+u*y, tol))
+                    break
+            section["tolerance_mm"] = probe._TOL
+        if not mismatch:
+            return None
+        _check_sections(measured)
+        coordinates = []
+        for family in chords:
+            if not any(abs(y-z) > t+s+2*probe._TOL for _, y, t in family for _, z, s in family):
+                return None
+            projected = math.fsum(x for x, _, _ in family)/len(family)
+            if any(abs(x-projected) > t for x, _, t in family):
+                return None
+            coordinates.append(projected)
+        for k in range(2):
+            x = math.fsum(val*vec[k] for val, vec in zip(coordinates, basis))
+            if abs(x-before[k]) > 1e-10:
+                hole["origin"][k] = x
+        after = hole["origin"][:2]
+        distance = _dist(before, after)
+        if not 0 < distance <= min(2., hole["d"]*.1):
+            return None
+        drawing.compile_review(candidate)
+        _check(candidate["compound"])
+        _check_sections(candidate)
+        change = dict(id="section_chords", index=2, before=before,
+                      after=after, distance_mm=distance)
+        return dict(candidate_document=candidate, changes=[change],
+                    submitted=False, requires_review=True)
+    except (ValueError, TypeError, LookupError, ArithmeticError, AttributeError):
+        return None

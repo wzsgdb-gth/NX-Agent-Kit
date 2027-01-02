@@ -81,13 +81,16 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             pass
 
 
-def section_matrix_job(root, task_id, expectations):
+def section_matrix_job(root, task_id, expectations, *, evidence=None):
     import section_matrix776 as matrix
     import section_probe776 as probe
     matrix.validate_expectations(expectations)
     frames = [probe.validate(item["spec"]) for item in expectations]
     receipts = _bound_sections(root, task_id, frames, expectations[0]["image_sha256"])
-    return matrix.summarize(receipts, expectations)
+    summary = matrix.summarize(receipts, expectations)
+    if evidence is not None:
+        evidence.extend(r["section"] for r in receipts)
+    return summary
 
 
 def _edge_diagnostics(frame, observations, group):
@@ -256,7 +259,37 @@ def survey_job(root, task_id):
                 artifact_integrity="matched",measurements=data)
 
 
-def _inspect_compound(root, task_id, model, result, plan_digest):
+def _rebuild_proposal(model, reports, matrix, projection_sha):
+    """A failed comparison stays failed. Never enqueue or authorize a retry."""
+    import drawing_review775 as review
+    import radial_repair776
+    if matrix["status"] != "mismatch" or matrix["uncertain"] or matrix["verified"]:
+        return None
+    proposal = radial_repair776.suggest_rebuild(model, reports)
+    if not proposal:
+        return None
+    candidate = proposal["candidate_document"]
+    if projection_sha:
+        candidate["projection_sha256"] = projection_sha
+    try:
+        fixed, digest = review.split(candidate)
+        _, _, ready = review.compile_background(fixed, digest)
+    except ValueError:
+        return None
+    if not ready["ready"] or digest == matrix["plan_digest"]:
+        return None
+    result = dict(requires_review=True, submitted=False, retry_allowed=False,
+                  auto_submit_allowed=False, source_task_id=matrix["task_id"],
+                  source_artifact_sha256=matrix["artifact_sha256"],
+                  source_plan_digest=matrix["plan_digest"], image_sha256=matrix["image_sha256"],
+                  candidate_digest=digest, changes=proposal["changes"])
+    result["candidate_omitted"] = len(json.dumps(candidate, allow_nan=False)) > 16384
+    if not result["candidate_omitted"]:
+        result["candidate_document"] = candidate
+    return result
+
+
+def _inspect_compound(root, task_id, model, result, plan_digest, projection_sha=None):
     """Check only the declared volume and the reviewed material intervals."""
     import background as bg
     import compound69
@@ -306,7 +339,8 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
     shapes.verify_volume(measured, expected)
     if not compound69._same(measured, expected) or not compound69._same(measured, volume):
         raise ValueError("reopened drawing volume mismatch")
-    matrix = section_matrix_job(root, task_id, model["section_matrix"])
+    reports = []
+    matrix = section_matrix_job(root, task_id, model["section_matrix"], evidence=reports)
     if (matrix["task_id"] != task_id or matrix["artifact_sha256"] != sha
             or matrix["image_sha256"] != binding["image_sha256"] or matrix["plan_digest"] != plan_digest
             or json.dumps(bg.status(task_id, True), sort_keys=True, allow_nan=False) != original
@@ -317,6 +351,10 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
     for name, report in extra.items():
         if report["verified"] is not True or report["issues"]:
             issues.append(dict(code=name + "_mismatch"))
+    if not extra and not ok:
+        repair = _rebuild_proposal(model, reports, matrix, projection_sha)
+        if repair:
+            extra["repair"] = repair
     check = dict(ok=not issues, verified=not issues, scope="sampled_section_matrix", section_matrix=matrix,
                  issues=issues, **extra,
                  image_verified=False, whole_drawing_verified=False,
@@ -401,7 +439,7 @@ def inspect_drawing(root, task_id, drawing_json, plan_digest):
     if "surface_sew" in model:
         return _inspect_sew(root, task_id, model, result, plan_digest)
     if "compound" in model:
-        return _inspect_compound(root, task_id, model, result, plan_digest)
+        return _inspect_compound(root, task_id, model, result, plan_digest, doc.get("projection_sha256"))
     source = bg.folder(task_id) / "model.prt"
     digest = result["artifact_sha256"]
     data = _read_snapshot(root, source, digest, drawing="angled" if "angled" in model else True)
