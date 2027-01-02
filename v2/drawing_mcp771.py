@@ -49,7 +49,7 @@ class Session:
         with self.lock:
             self.pending = None
             self.prepared = None
-            doc = plan771.parse(raw)
+            doc = drawing_review775.parse_document(raw)
             image = self.image
             if image_base64:
                 import base64
@@ -62,11 +62,13 @@ class Session:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
             if outline_crops is not None and ("angled" not in doc or not image or image[1] != "png"):
                 raise ValueError("outline_crops requires an angled plan and a selected PNG")
+            if "compound" in doc and not image:
+                raise ValueError("supply the source image for a compound drawing review")
             model, digest = drawing_review775.split(doc)
             try:
                 steps, summary, background = drawing_review775.compile_background(model, digest)
             except ValueError as error:
-                if (suggest_repair or batch_repair) and "angled" not in model:
+                if (suggest_repair or batch_repair) and "angled" not in model and "compound" not in model:
                     from drawing_repair775 import suggest, suggest_batch
                     repair = (suggest_batch if batch_repair else suggest)(model)
                     if repair is not None:
@@ -97,15 +99,19 @@ class Session:
                                 repair=repair, submitted=False, nx_executed=False)
                 summary["plan_projection"] = projection
             # Only a startup-selected image can authorize live review of a digest-bearing plan.
-            live_allowed = (not image_base64 and ("image_sha256" not in doc or self.image is not None)
+            live_allowed = ("compound" not in doc and not image_base64 and ("image_sha256" not in doc or self.image is not None)
                             and "angled" not in doc and "reference_views" not in doc)
             if live_allowed:
                 self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
             if image_base64:
                 # Return only the normalized plan, never inline image bytes or a local path.
                 normalized = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-                plan771.parse(normalized)
+                drawing_review775.parse_document(normalized)
                 summary["drawing_json"] = normalized
+            if "compound" in model:
+                return dict(summary, background=background, reviewed=True, image_bound=True,
+                            background_only=True, nx_executed=False, submitted=False,
+                            section_count=len(model["section_matrix"]), whole_drawing_verified=False)
             return dict(summary, background=background, reviewed=True, image_bound=bool(image),
                         reference_views_present="reference_views" in doc, background_only=not live_allowed,
                         recovery=dict(per_step=1, total=3, requires_verified_undo=True) if live_allowed else None,
@@ -231,6 +237,7 @@ def serve(image_path):
         For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
         No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
         For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
+        For background compound drawings supply the source image, dimension refs and section_matrix.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.
         Set suggest_repair=true for one correction or batch_repair=true for independently marked hole groups. Re-review any returned candidate_document.
         Check background.ready for optional compound submit_arguments. No NX call. Disclose all estimates. See nxak_drawing_read for the exact schema."""

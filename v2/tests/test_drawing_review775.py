@@ -100,3 +100,57 @@ class RoundTrip(unittest.TestCase):
             self.doc["reference_views"]["top"]["points_mm"][0][0] = 1
             with self.assertRaisesRegex(ValueError,"digest mismatch"):
                 inspect()
+
+
+class CompoundSource(unittest.TestCase):
+    def setUp(self):
+        import base64
+        import hashlib
+        from tests.test_section_matrix776 import fixture
+        image = b"\x89PNG\r\n\x1a\nsource"
+        self.encoded = base64.b64encode(image).decode()
+        image_id = hashlib.sha256(image).hexdigest()
+        sections = fixture()[1]
+        for i, section in enumerate(sections):
+            section["image_sha256"] = image_id
+            section["rows"][0]["evidence_id"] = "section."+str(i)
+        self.doc = dict(drawing=dict(title="Two steps", units="mm", dimensions=[
+            dict(id="width", value=12, estimated=False, refs=[[1,"w"]]),
+            dict(id="bore", value=4, estimated=False, refs=[[2,"d"]])]),
+            image_sha256=image_id, section_matrix=sections,
+            compound=dict(steps=[dict(op="box", l=20, w=12, h=5),
+                                 dict(op="cylinder", d=4, h=7, origin=[10,6,-1], dir=[0,0,1], mode="subtract")],
+                          expected_mm3=1137.1681469282041))
+
+    def test_image_review_and_binding(self):
+        s = bridge.Session()
+        raw = json.dumps(self.doc)
+        with self.assertRaises(ValueError):
+            s.review(raw)
+        r = s.review(raw, image_base64=self.encoded)
+        self.assertTrue(r["background_only"] and r["image_bound"] and r["reviewed"])
+        self.assertFalse(r["whole_drawing_verified"])
+        self.assertIsNone(s.pending)
+        args = r["background"]["submit_arguments"]
+        binding, request = background.bind_drawing(args, r["drawing_json"], r["digest"])
+        self.assertEqual(binding["image_sha256"], self.doc["image_sha256"])
+        self.assertEqual(request, args)
+        self.doc["section_matrix"][0]["rows"][0]["intervals"][0][0] -= 1
+        with self.assertRaises(ValueError):
+            background.bind_drawing(args, json.dumps(self.doc), r["digest"])
+        args["params"]["steps"][0]["l"] += 1
+        with self.assertRaises(ValueError):
+            background.bind_drawing(args, raw, r["digest"])
+
+    def test_route_limits(self):
+        import drawing_review775 as review
+        import plan771
+        raw = " "*26000 + json.dumps(self.doc)
+        self.assertEqual(review.parse_document(raw), self.doc)
+        with self.assertRaises(ValueError):
+            plan771.parse(raw)
+        for bad in [" "*26000+"{}", " "*65537+raw, " "*26000+'{"compound":1,"compound":2}']:
+            with self.assertRaises(ValueError):
+                review.parse_document(bad)
+        with self.assertRaises(ValueError):
+            review.split(dict(self.doc, reference_views={}))

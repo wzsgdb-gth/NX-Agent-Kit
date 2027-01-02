@@ -146,13 +146,66 @@ def survey_job(root, task_id):
                 artifact_integrity="matched",measurements=data)
 
 
+def _inspect_compound(root, task_id, model, result, plan_digest):
+    """Check only the declared volume and the reviewed material intervals."""
+    import background as bg
+    import compound69
+
+    binding = dict(plan_digest=plan_digest, image_sha256=model["image_sha256"])
+    params = model["compound"]
+    request = dict(shape="compound", params=params)
+    request_sha = shapes.digest(request)
+    request_file = bg.folder(task_id) / "request.json"
+    if (result.get("task_id") != task_id or result.get("drawing_binding") != binding
+            or result.get("shape") != "compound"
+            or shapes.digest(dict(shape="compound", params=result["dimensions_mm"])) != request_sha
+            or shapes.digest(shapes.read_json(request_file)) != request_sha):
+        raise ValueError("compound inspection requires the original bound drawing and request")
+    expected = params["expected_mm3"]
+    volume = result.get("volume_mm3")
+    shapes.verify_volume(volume, expected)
+    if (result.get("expected_mm3") != expected or not compound69._same(volume, expected)):
+        raise ValueError("compound drawing volume mismatch")
+    sha = result["artifact_sha256"]
+    original = json.dumps(result, sort_keys=True, allow_nan=False)
+    if "reopened_mm3" in result:
+        if result.get("reopened") is not True:
+            raise ValueError("invalid compound reopen evidence")
+        measured = result["reopened_mm3"]
+        volume_source = "reopened_receipt"
+    else:
+        survey = survey_job(root, task_id)
+        if survey["artifact_sha256"] != sha or survey["task_id"] != task_id:
+            raise ValueError("compound survey identity changed")
+        measured = survey["measurements"]["volume_mm3"]
+        volume_source = "reopened_survey"
+    shapes.verify_volume(measured, expected)
+    if not compound69._same(measured, expected) or not compound69._same(measured, volume):
+        raise ValueError("reopened drawing volume mismatch")
+    matrix = section_matrix_job(root, task_id, model["section_matrix"])
+    if (matrix["task_id"] != task_id or matrix["artifact_sha256"] != sha
+            or matrix["image_sha256"] != binding["image_sha256"] or matrix["plan_digest"] != plan_digest
+            or json.dumps(bg.status(task_id, True), sort_keys=True, allow_nan=False) != original
+            or shapes.digest(shapes.read_json(request_file)) != request_sha):
+        raise ValueError("compound drawing identity changed during inspection")
+    ok = matrix["verified"] is True and matrix["status"] == "verified" and not matrix["uncertain"]
+    check = dict(ok=ok, verified=ok, scope="sampled_section_matrix", section_matrix=matrix,
+                 issues=[] if ok else [dict(code="section_matrix_" + matrix["status"])],
+                 image_verified=False, whole_drawing_verified=False,
+                 reference_views=dict(verified=False, reason="no_independent_views"))
+    return dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched", **binding,
+                scope="declared_dimensions_and_sections", submission_bound=True,
+                source_scope="declared_digest", drawing_check=check, drawing_verified=False,
+                measurements=dict(volume_mm3=measured, expected_mm3=expected, volume_source=volume_source),
+                whole_drawing_verified=False, submitted=False, retry_allowed=False)
+
+
 def inspect_drawing(root, task_id, drawing_json, plan_digest):
     """Verify only the exact background request compiled from this reviewed plan."""
     import background as bg
     import drawing_review775
-    import plan771
 
-    doc = plan771.parse(drawing_json)
+    doc = drawing_review775.parse_document(drawing_json)
     model, digest = drawing_review775.split(doc)
     if not plan_digest or digest != plan_digest:
         raise ValueError("drawing review digest mismatch")
@@ -172,6 +225,8 @@ def inspect_drawing(root, task_id, drawing_json, plan_digest):
     request = candidate["submit_arguments"]
     if shapes.digest(request) != shapes.digest(dict(shape=result["shape"], params=result["dimensions_mm"])):
         raise ValueError("task parameters differ from reviewed drawing")
+    if "compound" in model:
+        return _inspect_compound(root, task_id, model, result, plan_digest)
     source = bg.folder(task_id) / "model.prt"
     digest = result["artifact_sha256"]
     data = _read_snapshot(root, source, digest, drawing="angled" if "angled" in model else True)

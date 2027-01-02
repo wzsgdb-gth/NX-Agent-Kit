@@ -149,3 +149,13 @@ $python = '.\.venv\Scripts\python.exe'
 两条通道都检查已声明的内圆柱面。孔壁起止与长度各允许 0.01 mm 偏差。前台额外核对实际轴心、直径与建模指令的差值，最大为 0.001 mm。缺壁、短壁、中心或径差超限会导致验证失败。切削声明完整时，多余内壁也会导致失败。声明不全、线程中断或回执缺失时，不得声称逐孔核验全部通过。内圆柱面证据不能证明螺纹、表面质量或完整圆周。
 
 示例 `examples/checked-mount771.json` 声明了中心孔与六个安装孔，`examples/checked-fork771.json` 含双耳横孔。旧的 `examples/drawing771.json` 仅用于演示前台分步建模，保留为漏标对照。旧回执请用原版本核对，勿自动重提。
+
+## 组合件的图纸与剖面复核（07.76 开发版）
+
+仅限后台。适用于需要同时使用多轴切削、轮廓拉伸、圆锥或符号螺纹的零件。先在独立读图阶段标记尺寸与剖面。缺失尺寸、视图冲突、估算项先交用户确认，不要从已生成的模型反推验收值。
+
+1. 将原图作为启动时选定的图片，或在 nxak_drawing_review 传入 image_base64。document_json 只有 drawing、image_sha256、compound、section_matrix 四项。图片摘要必须与各剖面的来源一致。保留服务返回的 digest 和规范化 drawing_json（如未返回，保留原文）。无前台提交权限。
+2. drawing 包含 title、units（mm）、dimensions 数组。每个标注使用唯一 id、毫米数值 value、estimated=false 和 refs 数组。示例 `{"id":"D1","value":12,"estimated":false,"refs":[[2,"d"]]}` 表示第 2 步圆柱的直径为 12 mm。步骤从 1 开始，坐标分量从 0 开始。每步至少关联一条可核对的尺寸。引用只说明参数来源，不能证明实体上已测得该尺寸。
+3. compound 使用 [组合计划](COMPOUND.md) 的 steps 和 expected_mm3，保持原执行器的能力范围和任务大小限制。组合图纸文档最多 65536 字节，普通图纸及实时桥上限不变。section_matrix 填写 2 至 8 组独立剖面，共不超过 64 行，每行说明原图证据、位置及材料区间。
+4. 仅在审阅成功且 background.ready 时，按授权提交一次 background.submit_arguments，并传 drawing_json 和 plan_digest。状态不明时只查询原任务号。确认 completed 和 artifact_integrity=matched 后，用同一后台的 nx_background_inspect 传 task_id、原 drawing_json 和 plan_digest。不得给无绑定的历史任务补签。
+5. 检查可能启动一次后台剖面测量；没有重开体积证据时还会先重开副本测量体积。只在 drawing_check.verified=true 时报告已声明体积与抽样区间通过。分别列出未覆盖的特征和尺寸。whole_drawing_verified 保持 false，符号螺纹不代表真实牙型。

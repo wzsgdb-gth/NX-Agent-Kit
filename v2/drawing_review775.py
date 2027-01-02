@@ -2,12 +2,38 @@
 """Bind independent orthographic observations to one immutable review document."""
 from hashlib import sha256
 import math
+import json
 
 import plan771
 import drawing_background775
 
 
+def parse_document(raw):
+    """Allow extra space for dimension references only on the background route."""
+    if type(raw) is not str or len(raw) > 65536 or len(raw.encode("utf8")) > 65536:
+        raise ValueError("oversize review document")
+    if len(raw.encode("utf8")) <= 26000:
+        return plan771.parse(raw)
+    try:
+        doc = json.loads(raw, object_pairs_hook=plan771.unique, parse_constant=plan771._invalid)
+    except RecursionError:
+        raise ValueError("document too deep") from None
+    if type(doc) is not dict or "compound" not in doc:
+        raise ValueError("non-compound drawing exceeds 26000 bytes")
+    return doc
+
+
 def split(doc):
+    if "compound" in doc:
+        if set(doc) != {"compound", "image_sha256", "drawing", "section_matrix"}:
+            raise ValueError("compound drawings require dimensions, image and independent sections only")
+        try:
+            raw = json.dumps(doc, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+        except RecursionError:
+            raise ValueError("document too deep") from None
+        if len(raw) > 65536:
+            raise ValueError("oversize compound drawing")
+        return dict(doc), sha256(raw.encode("ascii")).hexdigest()
     model = dict(doc)
     if "reference_views" in model:
         import views775
@@ -17,7 +43,12 @@ def split(doc):
 
 
 def compile_background(model, digest):
-    if "angled" in model:
+    if "compound" in model:
+        import compound_drawing776
+        import background_shapes
+        steps, summary, candidate = compound_drawing776.compile_review(model)
+        background_shapes.digest(candidate["submit_arguments"])
+    elif "angled" in model:
         import angled775
         candidate = angled775.candidate(model)
         summary = dict(title=model["drawing"]["title"], image_sha256=model.get("image_sha256", ""),

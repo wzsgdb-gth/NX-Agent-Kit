@@ -603,8 +603,7 @@ def _same_json(left, right):
 def bind_drawing(request, raw, digest):
     """Validate the declared source and recipe before allocating a job. Never store the image."""
     import drawing_review775 as review
-    import plan771
-    doc = plan771.parse(raw)
+    doc = review.parse_document(raw)
     model, actual = review.split(doc)
     if actual != digest or not doc.get("image_sha256"):
         raise ValueError("expected reviewed plan digest and source image SHA-256")

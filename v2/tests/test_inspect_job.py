@@ -96,6 +96,88 @@ class InspectJob(TestCase):
             with self.assertRaises(ValueError):
                 inspect.section_matrix_job(self.root,self.key,expected)
 
+    def compound_drawing(self):
+        import drawing_review775 as review
+        frames = [dict(origin=[0,y,0],axis=[1,0,0],up=[0,0,1],offsets=[2]) for y in (1,6)]
+        sections, observations = [], []
+        for i, frame in enumerate(frames):
+            intervals = [[0,8],[12,20]] if i else [[0,20]]
+            sections.append(dict(spec=frame,image_sha256="1"*64,tolerance_mm=.01,rows=[
+                dict(offset=2,intervals=intervals,evidence_id="A-A."+str(i),estimated=False)]))
+            observations.append(dict(method="uf_trace_bidirectional",units="mm",spec=frame,
+                uncertain=False,max_error_mm=0.,tolerance_mm=.0001,rows=[
+                    dict(offset=2,intervals=intervals,uncertain=False,reason="",error_mm=0.)]))
+        params = dict(steps=[dict(op="box",l=20,w=12,h=5),dict(op="cylinder",d=4,h=7,
+                      origin=[10,6,-1],dir=[0,0,1],mode="subtract")],expected_mm3=1137.1681469282041)
+        doc = dict(drawing=dict(title="Machined plate",units="mm",dimensions=[
+            dict(id="width",value=12,estimated=False,refs=[[1,"w"]]),
+            dict(id="bore",value=4,estimated=False,refs=[[2,"d"]])]),
+            compound=params,section_matrix=sections,image_sha256="1"*64)
+        raw = " "*26000 + json.dumps(doc)
+        digest = review.split(doc)[1]
+        request = dict(shape="compound",params=params)
+        (self.job / "request.json").write_text(json.dumps(request))
+        (self.job / "model.prt").write_bytes(b"original")
+        volume = params["expected_mm3"]
+        (self.job / "saved.json").write_text(json.dumps(dict(request=request,volume_mm3=volume)))
+        bg.write(self.job,"completed",shape="compound",channel="python",dimensions_mm=params,
+                 artifact_sha256=self.digest,volume_mm3=volume,
+                 drawing_binding=dict(image_sha256="1"*64,plan_digest=digest))
+        def query():
+            return inspect.inspect_drawing(self.root,self.key,raw,digest)
+        return query,observations,volume
+
+    def test_compound_drawing_reopens_and_checks_sampled_sections_only(self):
+        query,observations,volume = self.compound_drawing()
+        survey = dict(volume_mm3=volume,body_count=1,consistency_faults=0)
+        with patch.object(inspect,"_read_snapshot",side_effect=[survey,observations]) as read:
+            result = query()
+            self.assertEqual(read.call_count,2)
+            self.assertEqual(read.call_args.kwargs["section"],[s["spec"] for s in observations])
+        self.assertTrue(result["submission_bound"] and result["drawing_check"]["verified"])
+        self.assertEqual(result["scope"],"declared_dimensions_and_sections")
+        self.assertFalse(result["drawing_verified"] or result["whole_drawing_verified"])
+        self.assertFalse(result["drawing_check"]["image_verified"] or result["retry_allowed"])
+        self.assertEqual(result["measurements"]["volume_source"],"reopened_survey")
+        status = dict(bg.status(self.key,True),reopened=True,reopened_mm3=volume)
+        observations[1]["rows"][0]["intervals"] = [[0,20]]
+        with patch.object(bg,"status",return_value=status), \
+                patch.object(inspect,"_read_snapshot",return_value=observations) as read:
+            check = query()["drawing_check"]
+            read.assert_called_once()
+            self.assertFalse(check["verified"] or check["ok"])
+            self.assertEqual(check["section_matrix"]["status"],"mismatch")
+
+    def test_compound_drawing_requires_stable_bound_request_and_volume(self):
+        query,observations,volume = self.compound_drawing()
+        good = dict(bg.status(self.key,True),reopened=True,reopened_mm3=volume)
+        missing = dict(good)
+        del missing["drawing_binding"]
+        with patch.object(inspect,"_read_snapshot") as read, patch.object(bg,"status") as status:
+            for bad in (missing,dict(good,task_id="2"*32),dict(good,reopened_mm3=volume+.1),
+                        dict(good,volume_mm3=volume+.1),dict(good,expected_mm3=volume+.1),
+                        dict(good,drawing_binding=dict(good["drawing_binding"],image_sha256="2"*64))):
+                status.return_value = bad
+                with self.assertRaises(ValueError):
+                    query()
+            read.assert_not_called()
+            read.return_value = observations
+            status.side_effect = [good,good,good,dict(good,artifact_sha256="2"*64)]
+            with self.assertRaisesRegex(ValueError,"identity changed"):
+                query()
+            status.side_effect = None
+            status.return_value = good
+            def change_request(*args,**kwargs):
+                (self.job / "request.json").write_text("{}")
+                return observations
+            read.side_effect = change_request
+            with self.assertRaisesRegex(ValueError,"identity changed"):
+                query()
+            read.reset_mock()
+            with self.assertRaisesRegex(ValueError,"original bound drawing"):
+                query()
+            read.assert_not_called()
+
     def test_reopened_expressions_must_match(self):
         from types import SimpleNamespace
         for kind in ("native_hub", "native_shaft"):
