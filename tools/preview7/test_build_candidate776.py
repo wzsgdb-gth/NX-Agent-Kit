@@ -11,6 +11,14 @@ import workbuddy_plugin770 as plugin
 
 
 class Candidate776(unittest.TestCase):
+    def test_committed_pins(self):
+        self.assertEqual(candidate.ENGINE, plugin.ENGINE)
+        for pin in (plugin.ENGINE, plugin.CANDIDATE_ENGINE):
+            self.assertRegex(pin, r"\A[0-9a-f]{64}\Z")
+        self.assertNotEqual(plugin.ENGINE, plugin.CANDIDATE_ENGINE)
+        self.assertEqual(candidate._target(True), (
+            plugin.CANDIDATE_ENGINE, "NX-Agent-Kit-v2-0.7.76-candidate.zip"))
+
     def test_keep_stable_distinct(self):
         self.assertEqual(candidate._target(False), (plugin.ENGINE, candidate.NAME))
         with patch.object(plugin, "CANDIDATE_ENGINE", "a"*64):
