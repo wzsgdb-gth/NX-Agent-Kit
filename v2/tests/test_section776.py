@@ -82,6 +82,33 @@ class Sections(unittest.TestCase):
             with patch.object(shapes, "read_json",return_value=dict(proof,**changes)), self.assertRaises(ValueError):
                 background._reopened(background.Path("."),plan,req,"abc",volume)
 
+    def test_extended_tasks_cannot_fall_back_to_legacy_status(self):
+        import tempfile
+        import json
+        from pathlib import Path
+        req = data(steps)
+        v = req["params"]["expected_mm3"]
+        with tempfile.TemporaryDirectory() as root, patch.object(background,"folder",return_value=Path(root)):
+            path = Path(root)
+            (path/"model.prt").write_bytes(b"fixture")
+            sha = background.artifact(path,"model.prt")
+            (path/"saved.json").write_text(json.dumps(dict(request=req,volume_mm3=v)))
+            (path/"reopened.json").write_text(json.dumps(dict(sha256=sha,request_digest=shapes.digest(req),
+                                               verified=[2,3],volume_mm3=v)))
+            values = dict(shape="compound",dimensions_mm=req["params"],volume_mm3=v,reopened=True,
+                          verified_native_steps=[2,3],reopened_mm3=v,artifact_sha256=sha,channel="python")
+            background.write(path,"completed",**values)
+            self.assertTrue(background.status("a"*32, True)["reopened"])
+            for key in ("channel","artifact_sha256","reopened","verified_native_steps"):
+                row = values.copy()
+                del row[key]
+                background.write(path,"completed",**row)
+                with self.assertRaises(ValueError):
+                    background.status("a"*32, True)
+            background.write(path,"completed",**dict(values,reopened=1))
+            with self.assertRaises(ValueError):
+                background.status("a"*32,True)
+
     def test_helical_readback(self):
         spec = dict(op="detailed_thread", origin=[0,0,0], axis=[0,0,1],
                     internal=False, length=12, major=24, minor=22.16, pitch=1.5)

@@ -4,6 +4,9 @@
 The host reads syntax only. No user bytecode, object lookup, imports, callbacks
 or requested paths. Numbers are in mm, sin/cos/tan take radians, sind/cosd/tand
 take degrees. expect() supplies a design target, never a measurement.
+String-key records are restricted to loft sections, draft faces and shell
+wall probes. Their values are numeric, not further records. Only literal
+[] for native_shell openings may be empty. Records are never callable.
 """
 import ast
 import io
@@ -20,7 +23,14 @@ MAX_OUTPUT = 28000
 MAX_INSTRUCTIONS = 32768
 MAX_ITERATIONS = 256
 _NAMES = frozenset("pi range emit expect sin cos tan sind cosd tand radians degrees sqrt abs".split())
-_OPS = frozenset("= ( ) [ ] : , + - * / ** % //".split())
+_OPS = frozenset("= ( ) [ ] { } : , + - * / ** % //".split())
+_RECORDS = {
+    ("section_loft", "sections"): (frozenset(("at", "center", "radius")),
+                                   frozenset(("at", "vertices"))),
+    ("face_draft", "faces"): (frozenset(("point", "normal")),),
+    ("native_shell", "walls"): (frozenset(("origin", "axis")),),
+}
+_LAYOUTS = frozenset(layout for layouts in _RECORDS.values() for layout in layouts)
 
 
 def _check(ok, reason, node=None):
@@ -40,7 +50,7 @@ def _parse(source):
         s = token.string
         if token.type == tokenize.OP:
             _check(s in _OPS, "operator")
-            depth += int(s in ("(", "[")) - int(s in (")", "]"))
+            depth += int(s in ("(", "[", "{")) - int(s in (")", "]", "}"))
             _check(0 <= depth <= 24, "nesting")
         elif token.type == tokenize.NUMBER:
             _check(len(s) <= 32, "number_size")
@@ -126,6 +136,39 @@ class _Plan:
     def scalar(self, node):
         return _number(self.value(node), node)
 
+    def record(self, node):
+        # Validate the complete literal layout before inspecting any values.
+        _check(2 <= len(node.keys) <= 3, "record_size", node)
+        names = []
+        for key in node.keys:
+            self.tick(node)
+            _check(isinstance(key, ast.Constant) and type(key.value) is str
+                   and key.lineno == key.end_lineno
+                   and key.end_col_offset-key.col_offset == len(key.value)+2
+                   and key.value not in names, "record_key", node)
+            names.append(key.value)
+        _check(frozenset(names) in _LAYOUTS, "record_fields", node)
+        result = {}
+        for name, item in zip(names, node.values):
+            value = self.value(item)
+            if name in ("radius", "at"):
+                _number(value, item)
+            elif name == "vertices":
+                _check(type(value) is tuple and 3 <= len(value) <= 32, "record_vertices", item)
+                for point in value:
+                    self.tick(item)
+                    self.point(point, 2, item)
+            else:
+                self.point(value, 2 if name == "center" else 3, item)
+            result[name] = value
+        return result
+
+    def point(self, value, size, node):
+        _check(type(value) is tuple and len(value) == size, "record_point", node)
+        for x in value:
+            self.tick(node)
+            _number(x, node)
+
     def value(self, node):
         self.tick(node)
         if isinstance(node, ast.Constant):
@@ -133,6 +176,8 @@ class _Plan:
         if isinstance(node, ast.Name):
             _check(node.id in self.values, "unknown_variable", node)
             return self.values[node.id]
+        if isinstance(node, ast.Dict):
+            return self.record(node)
         if isinstance(node, (ast.List, ast.Tuple)):
             _check(1 <= len(node.elts) <= 128, "vector_size", node)
             return tuple(self.value(item) for item in node.elts)
@@ -151,12 +196,15 @@ class _Plan:
             return _number(_function(node.func.id, self.scalar(node.args[0]), node), node)
         raise ValueError(f"expression at line {node.lineno}")
 
-    def materialize(self, value, node, depth=0):
+    def materialize(self, value, node, depth=0, layouts=()):
         # Count expanded occurrences before serialization even for shared tuples.
         self.tick(node)
         if type(value) is tuple:
             _check(depth < 4, "vector_depth", node)
-            return [self.materialize(item, node, depth + 1) for item in value]
+            return [self.materialize(item, node, depth + 1, layouts) for item in value]
+        if type(value) is dict:
+            _check(depth == 1 and frozenset(value) in layouts, "record_context", node)
+            return {k: self.materialize(v, node, depth + 1) for k, v in value.items()}
         return value
 
     def emit(self, call):
@@ -173,7 +221,12 @@ class _Plan:
                 _check(type(item.value) is bool or len(item.value) <= 48, "symbol", kw)
                 row[kw.arg] = item.value
             else:
-                row[kw.arg] = self.materialize(self.value(item), item)
+                field = (op.value, kw.arg)
+                if field == ("native_shell", "openings") and isinstance(item, ast.List) and not item.elts:
+                    self.tick(item)
+                    row[kw.arg] = []
+                else:
+                    row[kw.arg] = self.materialize(self.value(item), item, layouts=_RECORDS.get(field, ()))
         self.remaining -= len(json.dumps(row, allow_nan=False)) + 2
         _check(self.remaining >= 0, "output_limit", call)
         self.steps.append(row)

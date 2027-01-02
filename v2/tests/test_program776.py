@@ -119,3 +119,63 @@ expect(v)
         self.reject(init+"emit('box',l=[b,b,b])\n"+HOLE+END, "output_limit")
         self.reject("for i in range(128):\n    "+BASE+HOLE+END, "emit_shape")
         self.reject("a=[1]\nfor i in range(10):\n    a=[a]\nemit('box',l=a)\n"+HOLE+END, "vector_depth")
+
+    def test_native_loft_record_layouts(self):
+        result = program.compile_plan("""a={"at":0,"center":[0,0],"radius":3}
+b={"at":6,"center":[0,1],"radius":1+1}
+emit("section_loft", axis="Z", sections=[a,b])
+expect(38*pi)
+""")
+        self.assertEqual(result["steps"][0]["sections"][1], dict(at=6, center=[0, 1], radius=2))
+        result = program.compile_plan("""v=[[0,0],[10,0],[10,4],[0,4]]
+emit("section_loft",axis="X",sections=[{"at":0,"vertices":v},{"at":5,"vertices":v}])
+expect(200)
+""")
+        sections = result["steps"][0]["sections"]
+        self.assertEqual(result, json.loads(json.dumps(result)))
+        self.assertIsNot(sections[0]["vertices"], sections[1]["vertices"])
+        self.assertEqual(sections[0]["vertices"][2], [10, 4])
+
+    def test_native_draft_and_shell_records(self):
+        draft = BASE + """x = 20
+emit("face_draft",origin=[0,0,0],axis=[0,0,1],angle=2,
+     faces=[{"normal":[0,-1,0],"point":[x,0,5]}])
+expect(12000-40*50*tand(2))
+"""
+        self.assertEqual(program.compile_plan(draft)["steps"][1]["faces"][0]["point"], [20, 0, 5])
+        shell = BASE + """w={"origin":[0,15,5],"axis":[1,0,0]}
+emit("native_shell",thickness=1,openings=[],walls=[w])
+expect(12000-38*28*8)
+"""
+        closed = program.compile_plan(shell)["steps"][1]
+        self.assertEqual(closed["openings"], [])
+        self.assertEqual(closed["walls"], [{"origin":[0,15,5], "axis":[1,0,0]}])
+        opened = shell.replace("openings=[]", "openings=[[10,10,10]]").replace("28*8", "28*9")
+        self.assertEqual(program.compile_plan(opened)["steps"][1]["openings"], [[10,10,10]])
+        self.reject(opened.replace("[1,0,0]", "[0,0,0]"), "invalid_compound_recipe")
+
+    def test_strict_numeric_record_literals(self):
+        prefix = "x={'at':1,'vertices':[[0,0],[1,0],[0,1]]}\n"
+        for expr in ("{}", "{'at':0}", "{'at':0,'at':1,'vertices':[]}",
+                     "{'at':0,**x}", "{'at':1,'vertices':x}", "{'at':1,'vertices':[x,x,x]}",
+                     "{'at':1,'vertices':[[0,0],[1,0],[0,True]]}", "{'at':1,'center':[0,0],'radius':'a'}",
+                     "{'point':[0,0,0],'normal': [0,0,1], 'path':1}",
+                     "{'a' 't':1,'center':[0,0],'radius':1}", "{k:1 for k in range(3)}",
+                     "{1:1,'at':0}", "{'origin':[1,2,3],'axis':f(1)}", "x[0]", "x['at']",
+                     "x.get('at')", "dict(x)", "x+1", "x()", "[]"):
+            self.reject(prefix+"y="+expr+"\n"+GOOD)
+        self.reject(prefix+BASE+"emit('native_shell',thickness=1,openings=[],walls=[x])\n"+END,
+                    "record_context")
+        self.reject(prefix+"emit('box',l=[x])\n"+HOLE+END, "record_context")
+        self.reject(prefix+BASE+"emit('hole',**x)\n"+END)
+
+    def test_record_limits(self):
+        self.reject("x="+"{'at':1,'vertices':"*25+"0"+"}"*25+"\n"+GOOD, "nesting")
+        self.reject("x={'at':0,'vertices':[[0,0],[1,0],[0,1]]}\n"
+                    "for i in range(128):\n    x=[x]\n"
+                    "emit('section_loft',axis='Z',sections=x)\nexpect(1)", "vector_depth")
+        init = "v=[" + "[1,2],"*32 + "]\nx={'at':0,'vertices':v}\n"
+        self.reject(init+"emit('section_loft',axis='Z',sections=["+"x,"*128+"])\nexpect(1)",
+                    "output_limit")
+        self.reject(init+"for i in range(128):\n    a=[x,x,x,x]\n"
+                    "    emit('section_loft',axis='Z',sections=a)\nexpect(1)", "output_limit")

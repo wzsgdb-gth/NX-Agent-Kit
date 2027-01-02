@@ -284,6 +284,8 @@ def status(key, details=False):
         params = record["dimensions_mm"]
         request = params if shape == "box" else {"shape": shape, "params": params}
         job, _, expected = shapes.recipe(request)
+        if _extended(job) and (record.get("channel") != "python" or "artifact_sha256" not in record):
+            raise ValueError("missing extended plan verification binding")
         filename = "model.prt" if job else "block.prt"
         digest = artifact(path, filename)
         if "artifact_sha256" in record:
@@ -291,7 +293,7 @@ def status(key, details=False):
                 raise ValueError("artifact changed since completion")
             receipt = shapes.read_json(path / "saved.json")
             if shapes.digest(receipt["request"]) != shapes.digest(request) or (
-                job and shape not in ("surface_patch", "surface_trim") and receipt["volume_mm3"] != record["volume_mm3"]
+                job and shape not in ("surface_patch", "surface_trim") and not _same_json(receipt["volume_mm3"], record["volume_mm3"])
             ):
                 raise ValueError("saved receipt changed since completion")
             result.update(artifact_integrity="matched", artifact_sha256=digest)
@@ -317,14 +319,15 @@ def status(key, details=False):
             result["channel"] = "python"
             if _extended(job):
                 checks = _reopened(path, job, request, digest, expected)
-                if any(record.get(name) != value for name, value in checks.items()):
+                if (not compound69._same(checks["reopened_mm3"], record["volume_mm3"])
+                        or any(not _same_json(record.get(name), value) for name,value in checks.items())):
                     raise ValueError("reopen evidence changed")
                 result.update(checks)
         if shape in ("face_offset", "heal_hole"):
             if record.get("channel") != "python" or "artifact_sha256" not in record:
                 raise ValueError("missing copy verification")
             checks = _direct_proof(params, receipt, digest)
-            if any(record.get(k) != v for k,v in checks.items()):
+            if any(not _same_json(record.get(k), v) for k,v in checks.items()):
                 raise ValueError("copy evidence changed")
             result.update(checks)
         if shape in ("surface_patch", "surface_thicken", "surface_trim"):
