@@ -1,5 +1,11 @@
 NX-Agent-Kit v2.1.0 正式版 · 内部版本 0.7.76 · Windows x64
 
+【功能与扩展】
+NX-Agent-Kit 提供连接 AI 与 UG 的核心框架和零件建模工具。
+标准版可配合视觉 Agent 审图、预检参数。接入有许可的 UG 后，可后台生成 PRT，重开核对尺寸和孔位。
+CNC 刀路规划、后处理和机床 NC 程序输出需自行接入适配的 CAM 工具、刀具库和机床后处理器。
+可用 Skill 定义工艺流程，用 MCP 连接专业工具。扩展入口见 docs/EXTERNAL-SKILLS.md。
+
 从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0 下载 NX-Agent-Kit-v2.1.0.zip 和 SHA256SUMS.txt。
 图纸转后台请使用标准配置，见 v2/DRAWING771.md。勿覆盖 v2.0.0、V1 或其他旧版目录。
 优先阅读 v2/RUNTIME774.md 并让本机 Agent 先执行只读诊断。NX 12.0.2.9 尚待实机验证。

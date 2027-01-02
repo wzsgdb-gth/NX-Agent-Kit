@@ -31,6 +31,9 @@ rem bootstrap install has already checked pip, MCP, Windows modules and run adap
 if errorlevel 1 goto check_failed
 set "rc=0"
 echo Installation and dependency checks passed. UG licensing and modeling were not tested.
+rem The paragraph after the title in 00-*.txt is the setup overview.
+".venv\Scripts\python.exe" -I -B -X utf8 -c "from pathlib import Path; guide=Path('../00-\u4f7f\u7528\u8bf4\u660e.txt'); print(guide.read_text(encoding='utf-8').split('\n\n',2)[1])" 2>nul
+if errorlevel 1 echo Standard supports NX part modeling. Add your own CAM tools for CNC toolpaths and NC output. See docs/EXTERNAL-SKILLS.md.
 echo You can repeat diagnostics with the 02 script. Use v2\Start-V2.cmd option 6 for offline preview.
 if defined batch goto done
 echo Standard includes modeling extensions. No client settings will be changed.
