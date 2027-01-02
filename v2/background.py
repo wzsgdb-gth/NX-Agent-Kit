@@ -42,6 +42,8 @@ Shape = Literal[
     "native_pattern",
     "native_nodes",
     "native_edit",
+    "surface_patch",
+    "face_offset",
 ]
 
 _home = None
@@ -141,6 +143,37 @@ def _extended(plan):
                 any(row["op"] in compound69.PYTHON_OPS for row in plan["steps"]))
 
 
+def _offset_proof(params, receipt, digest):
+    import edit703
+    import math
+    p = edit703.offset_spec(params)
+    proof = receipt["offset"]
+    point = [x+n*p["distance"] for x,n in zip(p["point"],p["normal"])]
+    if (receipt["edited_sha256"] != digest or digest == params["source_sha256"]
+            or set(proof) != {"verified","native_type","point","normal","distance_mm","volume_mm3","after_mm3"}
+            or proof["native_type"] != "OFFSET" or proof["verified"] is not True
+            or shapes.digest(proof["normal"]) != shapes.digest(p["normal"])
+            or shapes.digest(proof["point"]) != shapes.digest(point)
+            or type(proof["distance_mm"]) not in (int,float)
+            or not math.isclose(proof["distance_mm"], p["distance"], abs_tol=.0001)
+            or any(type(proof[k]) not in (int,float) or proof[k] != receipt["volume_mm3"]
+                   for k in ("volume_mm3","after_mm3"))
+            or not math.isclose(proof["volume_mm3"], p["after_mm3"], rel_tol=1e-6)):
+        raise ValueError("invalid reopened offset")
+    return dict(reopened=True, offset=proof)
+
+
+def _sheet_proof(path, request, sha, receipt):
+    import surface776
+    evidence = shapes.read_json(path / "reopened.json")
+    if (evidence.get("sha256") != sha or evidence.get("request_digest") != shapes.digest(request)
+            or "volume_mm3" in receipt):
+        raise ValueError("missing or changed sheet receipt")
+    surface776.check_report(request["params"], receipt["surface"])
+    report = surface776.check_report(request["params"], evidence["surface"])
+    return dict(surface=report, reopened=True, channel="python")
+
+
 def _reopened(path, plan, data, sha, volume):
     proof = shapes.read_json(path / "reopened.json")
     indices = [i for i, step in enumerate(plan["steps"], 1)
@@ -229,7 +262,7 @@ def status(key, details=False):
                 raise ValueError("artifact changed since completion")
             receipt = shapes.read_json(path / "saved.json")
             if shapes.digest(receipt["request"]) != shapes.digest(request) or (
-                job and receipt["volume_mm3"] != record["volume_mm3"]
+                job and shape != "surface_patch" and receipt["volume_mm3"] != record["volume_mm3"]
             ):
                 raise ValueError("saved receipt changed since completion")
             result.update(artifact_integrity="matched", artifact_sha256=digest)
@@ -258,7 +291,21 @@ def status(key, details=False):
                 if any(record.get(name) != value for name, value in checks.items()):
                     raise ValueError("reopen evidence changed")
                 result.update(checks)
-        if job:
+        if shape == "face_offset":
+            if record.get("channel") != "python" or "artifact_sha256" not in record:
+                raise ValueError("missing face offset verification")
+            checks = _offset_proof(params, receipt, digest)
+            if any(record.get(k) != v for k,v in checks.items()):
+                raise ValueError("offset evidence changed")
+            result.update(checks)
+        if shape == "surface_patch":
+            if record.get("channel") != "python" or "artifact_sha256" not in record or "volume_mm3" in record:
+                raise ValueError("missing sheet verification")
+            checks = _sheet_proof(path, request, digest, receipt)
+            if shapes.digest(checks) != shapes.digest({k:record.get(k) for k in checks}):
+                raise ValueError("changed sheet proof")
+            result.update(checks)
+        elif job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
         result.update(
@@ -278,6 +325,8 @@ def write(path, state, **kwargs):
 
 def _edit_source(params):
     import edit703
+    if "offset" in params:
+        return edit703.offset_original(sys.modules[__name__], params)
     return edit703.original(sys.modules[__name__], params)
 
 
@@ -349,7 +398,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
                         or os.path.lexists(path / "model.prt")):
                     raise ValueError("source, runner or edited copy changed")
                 copy.rename(path / "model.prt")
-        elif expected_digest and submitted.get("shape") == "native_edit":
+        elif expected_digest and submitted.get("shape") in ("native_edit", "face_offset"):
             _edit_worker(path, exe, job, env, expected_runner, submitted["params"])
         else:
             nx_process.run_checked(
@@ -373,7 +422,10 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
         if shapes.digest(receipt["request"]) != shapes.digest(data):
             raise ValueError("receipt mismatch")
         digest = artifact(path, "model.prt" if plan else "block.prt")
-        if plan:
+        sheet = bool(plan and plan["op"] == "surface_patch")
+        if sheet:
+            details = dict(shape="surface_patch", dimensions_mm=data["params"])
+        elif plan:
             shapes.verify_volume(receipt["volume_mm3"], volume)
             details = {
                 "shape": data["shape"],
@@ -386,7 +438,9 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
             _check_csharp(receipt, volume)
             csharp774.native_proof(data, receipt, digest)
             details["volume_mm3"] = receipt["volume_mm3"]
-        if _extended(plan):
+        if data.get("shape") == "face_offset":
+            details.update(_offset_proof(data["params"], receipt, digest))
+        if sheet or _extended(plan):
             if channel != "python" or not expected_digest or not expected_runner:
                 raise ValueError("unbound verification")
             write(path, "running", stage="receipt")
@@ -396,7 +450,8 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
                                    timeout=290, check=True)
             if artifact(path, "model.prt") != digest or runner_binding(exe) != expected_runner:
                 raise ValueError("artifact or runner changed")
-            details.update(_reopened(path, plan, data, digest, volume))
+            details.update(_sheet_proof(path, data, digest, receipt) if sheet else
+                           _reopened(path, plan, data, digest, volume))
         details["channel"] = channel
         if drawing is not None:
             details["drawing_binding"] = drawing
@@ -467,7 +522,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         plan_digest: str = "",
         program_digest: str = "",
     ) -> dict[str, object]:
-        """For nxak_plan_program pass the exact submit_arguments including program_digest. A repeated identical program on the same installation returns the original task; never retry an uncertain submission. For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds constrained_profile, section_loft or path_sweep (first or alone), profile_hole, symbolic_thread, native_shell, face_draft, native_variable_blend, native_face_blend, detailed_thread and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """face_offset edits an isolated copy. Supply source_task_id, source_sha256 and offset with point inside a plane, outward normal, signed distance, before_mm3 and after_mm3. surface_patch creates one open sheet. Provide poles as rows along V with XYZ columns along U, optional weights, degree_u, degree_v, knots_u, knots_v. See COMPOUND.md. For nxak_plan_program pass the exact submit_arguments including program_digest. A repeated identical program on the same installation returns the original task; never retry an uncertain submission. For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds constrained_profile, section_loft, spring or path_sweep (first or alone), profile_hole, symbolic_thread, native_shell, face_draft, native_variable_blend, native_face_blend, detailed_thread and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -485,7 +540,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             binding, request = bind_drawing(request, drawing_json, plan_digest)
             drawing_args = ["--drawing=" + binding["plan_digest"] + ":" + binding["image_sha256"]]
         shapes.recipe(request)
-        if shape == "native_edit":
+        if shape in ("native_edit", "face_offset"):
             _edit_source(params)
         digest = shapes.digest(request)
         if shape in ("compound","parametric"):

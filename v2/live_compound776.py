@@ -21,7 +21,7 @@ from types import SimpleNamespace
 
 SOURCES = ("live_compound776", "solid_ops", "production", "box_journal",
            "task_journal", "background_shapes", "compound69", "feature_plan",
-           "outline776", "section776", "loft776", "path_sweep776", "sketch703", "constrained776",
+           "outline776", "section776", "loft776", "path_sweep776", "spring776", "sketch703", "constrained776",
            "thread_ops776", "profile_ops776", "helix_ops776", "internal_thread776",
            "shell_ops776", "draft_ops776", "blend_ops776", "face_blend776")
 _STD = ("math", "sys", "os", "pathlib", "hashlib", "json", "re", "contextlib",

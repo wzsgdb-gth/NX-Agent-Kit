@@ -26,6 +26,30 @@ def validate(recipe, params):
     return kind, final
 
 
+def offset_spec(params):
+    if type(params) is not dict or set(params) != {"source_task_id", "source_sha256", "offset"}:
+        raise ValueError("expected a pinned source and one face offset")
+    for key, size in (("source_task_id", 32), ("source_sha256", 64)):
+        value = params[key]
+        if type(value) is not str or len(value) != size or not re.fullmatch("[a-f0-9]+", value):
+            raise ValueError("invalid source identity")
+    import direct_edit776
+    return direct_edit776.validate(params["offset"])
+
+
+def offset_original(bg, params):
+    p = offset_spec(params)
+    key = params["source_task_id"]
+    source = bg.status(key, True)
+    if (source.get("artifact_integrity") != "matched" or source.get("shape") == "surface_patch"
+            or source.get("artifact_sha256") != params["source_sha256"]):
+        raise ValueError("expected verified solid source")
+    if source.get("volume_mm3") is not None and not math.isclose(
+            p["before_mm3"], source["volume_mm3"], rel_tol=1e-6):
+        raise ValueError("source volume does not match")
+    return bg.folder(key) / ("block.prt" if source["shape"] == "box" else "model.prt")
+
+
 def original(bg, params):
     kind, _ = validate(bg.shapes.recipe, params)
     key = params["source_task_id"]
@@ -116,7 +140,11 @@ def check_values(shapes, kind, p, rows):
 
 def run(nx, session, path, shapes, data, phase, sha):
     params = data["params"]
-    kind, final = validate(shapes.recipe, params)
+    direct = data.get("shape") == "face_offset"
+    if direct:
+        offset_spec(params)
+    else:
+        kind, final = validate(shapes.recipe, params)
     copy = path / "editing.prt"
     if (phase not in ("edit", "verify") or session.Parts.Work is not None
             or session.Parts.Display is not None or copy.resolve() != copy or copy.stat().st_nlink != 1):
@@ -133,6 +161,13 @@ def run(nx, session, path, shapes, data, phase, sha):
             raise ValueError("unexpected load")
     finally:
         status.Dispose()
+    if direct:
+        import direct_edit776
+        if phase == "verify":
+            return direct_edit776.verify(nx, session, params["offset"])
+        result = direct_edit776.apply(nx, session, params["offset"])
+        _save(nx, part)
+        return result
     if phase == "verify":
         return check_part(nx, session, part, shapes, kind, final)
     check_part(nx, session, part, shapes, kind, params["base"])
@@ -143,10 +178,14 @@ def run(nx, session, path, shapes, data, phase, sha):
     if session.UpdateManager.DoUpdate(mark) != 0:
         raise RuntimeError("NX rejected the dimensions")
     actual = check_part(nx, session, part, shapes, kind, final)
+    _save(nx, part)
+    return actual
+
+
+def _save(nx, part):
     save = part.Save(nx.BasePart.SaveComponents.FalseValue, nx.BasePart.CloseAfterSave.FalseValue)
     try:
         if save.NumberUnsavedParts:
             raise RuntimeError("copy save failed")
     finally:
         save.Dispose()
-    return actual

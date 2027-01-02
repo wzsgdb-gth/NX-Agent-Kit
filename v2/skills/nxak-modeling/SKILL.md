@@ -59,3 +59,7 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 ### 受限建模程序
 
 重复特征可交给 nxak2_guide 的 nxak_plan_program。按 COMPOUND.md 编写 source，用 emit 添加操作，末句 expect 给出独立计算的体积。逐步核对静态展开的参数，授权后原样传递 submit_arguments（含 program_digest）至 nxak2_background 的 nx_background_submit。未知状态只查已有任务。该通道不运行源码，不能替代 drawing_json 审阅流程。native_variable_blend 仅用于末步直线凸棱两端变半径倒圆。
+
+### 07.76 建模边界
+
+优先后台。用 compound 首步 section_loft、path_sweep、spring 分别做平行截面放样、圆管扫掠和等节距弹簧。surface_patch 是独立开放片体，无体积，核对采样与重开证明。nxak_check_surface 仅检查给定控制网。face_offset 要求已核验的源任务与摘要，只编辑副本。参数见 COMPOUND.md。前台演示使用 drawing 的 nxak_compound_review、nxak_compound_submit、nxak_compound_status，先由用户在空闲 NX 运行 compound_front776.py，核对进程、尺寸、摘要，经 NX 确认后仅新建未保存件。状态不明时禁止重试。

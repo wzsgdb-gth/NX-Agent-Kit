@@ -69,12 +69,15 @@ def _finish(ops, name, p):
 
 
 FINAL_OPS = ("native_variable_blend", "native_face_blend", "detailed_thread")
-BASE_OPS = ("constrained_profile", "section_loft", "path_sweep")
+BASE_OPS = ("constrained_profile", "section_loft", "path_sweep", "spring")
 NATIVE_OPS = BASE_OPS + ("profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
 PYTHON_OPS = NATIVE_OPS + ("section_prism",)
 
 
 def _native(op, spec=None):
+    if op == "spring":
+        import spring776
+        return spring776
     if op == "section_loft":
         import loft776
         return loft776
@@ -295,7 +298,7 @@ def _verify_change(step, previous, reading, tool):
 
 
 def measure_body(ops, uf, body, job):
-    if job["steps"][0]["op"] in ("section_loft", "path_sweep"):
+    if job["steps"][0]["op"] in ("section_loft", "path_sweep", "spring"):
         return ops.measure(uf, body, precision=0.99999999)
     return ops.measure(uf, body)
 

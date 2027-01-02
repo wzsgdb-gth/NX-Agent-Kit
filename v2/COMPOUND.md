@@ -102,3 +102,10 @@ expect(60*60*h-n*pi*2.5**2*h)
 ## 前台单次审阅
 
 优先使用后台。需演示时，在空闲 NX 中用 Alt+F8 运行本包 compound_front776.py。在同一个 drawing 连接器调用 nxak_compound_review，传入与后台 Python compound 一致的 params。核对 live_ready、pid、摘要和体积后，仅向 nxak_compound_submit 传回 digest、task_id 和 pid 一次。在 NX 确认新建未保存测试件，期间不要切换工作件。调用 nxak_compound_status 查看原任务。等待确认不等于完成，未知状态或撤销不确定时禁止重试。前台不保存、不导出，也没有后台的跨进程重开证明。
+
+## 弹簧、片体和已有零件
+
+- compound 首步 spring 创建关联螺旋线和圆线径扫掠。origin 是起始轴心，axis 为轴向，radial 是垂直于轴的起始径向。另给 mean_diameter、wire_diameter、pitch、turns（0.25 至 32）和 hand（left 或 right）。不含端圈磨平。
+- 独立 shape=surface_patch。params.poles 是 XYZ 控制网，外层沿 V、内层沿 U，各方向 2 至 12 点。可选同尺寸正权重 weights、次数 degree_u 和 degree_v（1 至 5）、归一化夹持节点 knots_u 和 knots_v。省略次数及节点时按 Bézier 处理。只生成一张开放 BREP 片体，没有体积。核对 surface.samples、max_error_mm、self_intersection 和 reopened。
+- guide 的 nxak_check_surface 接收 params={ "a": 曲面参数, "uv": [[0.5,0.5]] }。比较接缝时给出 a、b、edge_a、edge_b，边界为 u0、u1、v0 或 v1。必要时显式 reverse=true。只比较指定控制网的对应参数采样，奇异处可能无法判定，不代表整个区间通过。
+- 独立 shape=face_offset。params 包含已完成任务的 source_task_id、source_sha256 和 offset。offset 给出平面内部点 point、外法线 normal、沿该法线的有符号距离 distance、独立体积 before_mm3 和 after_mm3。仅在新副本改一个平面，重开核对原生 OFFSET 和结果。拒绝任意文件路径。

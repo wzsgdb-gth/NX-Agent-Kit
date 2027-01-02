@@ -36,6 +36,12 @@ def recheck(nx, session, path, output, shapes, job, digest):
             raise ValueError("unexpected result")
     finally:
         status.Dispose()
+    if job["op"] == "surface_patch":
+        report = shapes._load("surface776").verify(nx, session, job["params"])
+        with (path / "reopened.json").open("x", encoding="utf8") as stream:
+            json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
+                           surface=report), stream, allow_nan=False)
+        return
     body, = compound69._active(nx, session, part.Tag, 1)
     measurement = compound69.measure_body(shapes.ops, nx.UF.UFSession.GetUFSession(), body, job)
     verified = []
@@ -74,7 +80,7 @@ def build(nx, session, key):
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
     if os.environ.get("NXAK_REVERIFY776"):
-        if not expected or not job or job["op"] != "compound":
+        if not expected or not job or job["op"] not in ("compound", "surface_patch"):
             raise ValueError("expected pinned compound request")
         return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
@@ -85,17 +91,26 @@ def build(nx, session, key):
         or session.Parts.Work is not None
     ):
         raise ValueError("expected a new isolated job")
-    if data.get("shape") == "native_edit":
+    if data.get("shape") in ("native_edit", "face_offset"):
         phase = os.environ["NXAK_EDIT_PHASE"]
         volume = shapes._load("edit703").run(nx, session, path, shapes, data, phase,
                                              os.environ["NXAK_EDIT_SHA"])
         if phase == "verify":
             with (path / "saved.json").open("x", encoding="utf8") as f:
-                json.dump({"request": data, "volume_mm3": volume}, f, allow_nan=False)
+                if data["shape"] == "face_offset":
+                    json.dump(dict(request=data, volume_mm3=volume["volume_mm3"],
+                                   offset=volume, edited_sha256=os.environ["NXAK_EDIT_SHA"]), f, allow_nan=False)
+                else:
+                    json.dump({"request": data, "volume_mm3": volume}, f, allow_nan=False)
         return
     part = session.Parts.NewDisplay(str(output), nx.Part.Units.Millimeters)
     receipt = {"request": data}
-    if job is None:
+    sheet = bool(job and job["op"] == "surface_patch")
+    if sheet:
+        if session.Parts.Work.Tag != part.Tag:
+            raise RuntimeError("different sheet work part")
+        receipt["surface"] = shapes._load("surface776").apply(nx, session, job["params"])
+    elif job is None:
         shapes.ops.create(nx, part, "box", dict(data, origin=[0.0, 0.0, 0.0]))
     else:
         if session.Parts.Work.Tag != part.Tag:
@@ -111,8 +126,8 @@ def build(nx, session, key):
                     json.dump(failure, stream)
             raise
     bodies = list(part.Bodies)
-    if len(bodies) != 1 or not bodies[0].IsSolidBody:
-        raise RuntimeError("invalid solid count")
+    if len(bodies) != 1 or bool(bodies[0].IsSolidBody) == sheet:
+        raise RuntimeError("invalid body type or count")
     result = part.Save(
         nx.BasePart.SaveComponents.FalseValue, nx.BasePart.CloseAfterSave.FalseValue
     )
