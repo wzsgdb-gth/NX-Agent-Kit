@@ -79,15 +79,49 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
 
 
 def section_matrix_job(root, task_id, expectations):
-    import background as bg
     import section_matrix776 as matrix
     import section_probe776 as probe
     matrix.validate_expectations(expectations)
     frames = [probe.validate(item["spec"]) for item in expectations]
+    receipts = _bound_sections(root, task_id, frames, expectations[0]["image_sha256"])
+    return matrix.summarize(receipts, expectations)
+
+
+def projection_job(root, task_id, projection):
+    """Only fresh, drawing-bound solid measurements. No CAD writes."""
+    import projection776
+    import section_matrix776 as matrix
+
+    if type(projection) is not list or not 2 <= len(projection) <= 8:
+        raise ValueError("expected 2..8 projection frames")
+    specs = [projection776.validate(s) for s in projection]
+    frames = [s["frame"] for s in specs]
+    image = specs[0]["image_sha256"]
+    lines = [line for frame in frames for line in matrix._lines(frame)]
+    if (len(lines) > 64 or len(set(lines)) != len(lines)
+            or any(s["image_sha256"] != image for s in specs)):
+        raise ValueError("expected one image and up to 64 distinct projection rays")
+    receipts = _bound_sections(root, task_id, frames, image)
+    checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
+    counts = {key: sum(c["counts"][key] for c in checks)
+              for key in ("verified", "uncertain", "mismatch")}
+    if sum(counts.values()) != len(lines):
+        raise ValueError("incomplete projection comparison")
+    status = "mismatch" if counts["mismatch"] else "uncertain" if counts["uncertain"] else "verified"
+    return dict(task_id=task_id, artifact_sha256=receipts[0]["artifact_sha256"],
+                drawing_binding=receipts[0]["drawing_binding"], artifact_integrity="matched",
+                scope="sampled_projection_occupancy", counts=counts, reports=checks,
+                status=status, verified=status == "verified", uncertain=bool(counts["uncertain"]),
+                whole_drawing_verified=False, image_verified=False, submitted=False,
+                auto_submit_allowed=False, retry_allowed=False)
+
+
+def _bound_sections(root, task_id, frames, image):
+    import background as bg
     result = bg.status(task_id, True)
     if (result.get("artifact_integrity") != "matched" or result["state"] != "completed"
             or result["shape"] in ("surface_patch", "surface_thicken", "surface_trim")
-            or (result.get("drawing_binding") or {}).get("image_sha256") != expectations[0]["image_sha256"]):
+            or (result.get("drawing_binding") or {}).get("image_sha256") != image):
         raise ValueError("expected a verified solid bound to the original drawing")
     sha = result["artifact_sha256"]
     source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
@@ -97,7 +131,7 @@ def section_matrix_job(root, task_id, expectations):
     receipts = [dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",
                      drawing_binding=result["drawing_binding"], scope="sampled_material_intervals",
                      section=report) for report in reports]
-    return matrix.summarize(receipts, expectations)
+    return receipts
 
 
 def section_job(root, task_id, section, expected=None):

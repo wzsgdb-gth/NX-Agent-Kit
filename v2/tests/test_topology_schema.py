@@ -260,3 +260,51 @@ class SewnNormalsTests(unittest.TestCase):
                 self.assert_incomplete(result)
                 self.assertEqual(result["edges"], count)
                 self.assertFalse(model.queries)
+
+    def test_trimmed_owner_can_be_first_or_second(self):
+        class Trimmed(SewnSurfaceUF):
+            def AskFaceUvMinmax(self, tag):
+                if tag == 10:
+                    # A partial side crosses the midpoint but misses the ends.
+                    return (1., 19., 4., 7.)
+                return (0., 3., 24., 40.)
+
+        forward = self.measure(Trimmed())
+        reverse = self.measure(Trimmed(), (20, 10))
+        self.assertEqual(forward, reverse)
+        self.assertTrue(forward["complete"])
+        self.assertEqual(forward["samples"], 15)
+        self.assertEqual(forward["peak_face_fraction"], 7/16)
+        self.assertAlmostEqual(forward["max_angle_deg"], 120.)
+
+    def test_two_full_sides_choose_the_same_positions_in_either_order(self):
+        class Both(SewnSurfaceUF):
+            def AskFaceUvMinmax(self, tag):
+                return (0., 3., 24., 40.) if tag == 20 else super().AskFaceUvMinmax(tag)
+        forward = self.measure(Both())
+        self.assertTrue(forward["complete"])
+        self.assertEqual(forward, self.measure(Both(), (20, 10)))
+
+    def test_other_valid_owner_does_not_mask_ambiguous_or_inconsistent_side(self):
+        class Conflict(SewnSurfaceUF):
+            def AskFaceUvMinmax(self, tag):
+                if tag == 20:
+                    # Both U limits can lie within the seam threshold.
+                    return (0., .00005 if self.fault == "narrow" else 3., 24., 40.)
+                return super().AskFaceUvMinmax(tag)
+
+            def AskFaceProps(self, tag, uv):
+                props = super().AskFaceProps(tag, uv)
+                if tag == 20 and uv == [0., 26.] and self.fault == "off_edge":
+                    props[0][1] = .001
+                return props
+
+        for tags in ((10, 20), (20, 10)):
+            for fault in ("narrow", "off_edge", "trim", "zero"):
+                with self.subTest(tags=tags, fault=fault):
+                    report = self.measure(Conflict(fault), tags)
+                    self.assert_incomplete(report)
+                    if fault == "off_edge":
+                        # Candidate 2 reaches X=14 on its second sample. A
+                        # projection-only check from candidate 1 would fail late.
+                        self.assertEqual(report["samples"], 1)

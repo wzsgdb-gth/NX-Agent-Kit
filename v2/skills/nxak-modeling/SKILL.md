@@ -69,6 +69,8 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 组合操作参数不明确时，先在 guide 中调用 nxak_operation_info 查询操作名和字段。示例不能替代图纸尺寸。surface_sew 需要整边闭合片组。先用 guide 的 nxak_check_surface 传 params.sew 计算设计体积，必要时显式 split_spans=true 精确拆片。图纸任务用 surface_sew、drawing、image_sha256、section_matrix 审阅，保留过渡假设和原始剖面，详见 DRAWING771.md。检查重开后的实体数量、缝合设置和未缝合数量。对需光顺的接缝，比对提交前的 seam_report 和重开后 survey=true 的 measurements.seam_normals，未决不能算通过，保留设计尖边。需要修改草图时，constrained_profile 的 regenerate 可传 points 和 height，保持锚点与方向。详见 COMPOUND.md。
 
+抽查已绑定原图的实体投影时，先根据原图尺寸、视图方向和基准固定材料点与空白点。向 nx_background_inspect 仅传 task_id 和 projection，格式见 COMPOUND.md。避开标注线和模糊边界，兼顾离轴内孔和外缘。不允许用模型回填预期值或把抽样通过当作整图合格。
+
 组合图纸仅走后台。先读 DRAWING771.md 的组合件章节，用原图标注引用每步参数，预先固定独立 section_matrix。完成后用同号、原 drawing_json 和 plan_digest 调用 nx_background_inspect。只报告实际核对的体积及抽样剖面，不推断整图合格，不给旧任务补签。
 
 原图带分布圆、铣平面或台阶时，在组合计划 drawing.radial_groups 和 drawing.levels 分开声明独立约束，核对原始基准。分布圆孔心不得套用铣平面半径。孔径来源为 plan_only 时只报告与指令的偏差。铣平面需确认 material_side_verified。多项修正建议须显式设置 batch_repair=true。检查 drawing_check 的各分项；若审阅返回移心建议，用原图和不变剖面重审，不能直接执行。

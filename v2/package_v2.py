@@ -476,6 +476,8 @@ V2_FILES = [
     "tests/test_revolve_sheet776.py",
     "ruled_sheet776.py",
     "tests/test_ruled_sheet776.py",
+    "projection776.py",
+    "tests/test_projection776.py",
     "section_matrix776.py",
     "tests/test_section_matrix776.py",
     "blind_reference776.py",

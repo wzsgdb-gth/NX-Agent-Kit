@@ -45,6 +45,42 @@ class InspectJob(TestCase):
         self.assertFalse(os.path.samefile(directory / "input.prt", self.original))
         (directory / "inspection.json").write_text(json.dumps(self.data))
 
+    def test_projection_bound_copy_and_drift(self):
+        frames = [dict(origin=[0,y,0],axis=[0,0,1],up=[1,0,0],offsets=[2,45]) for y in (5,15)]
+        targets = [dict(image_sha256="1"*64, frame=f, occupied=[True,False]) for f in frames]
+        rows = [dict(offset=x,intervals=i,uncertain=False,reason="",error_mm=0.)
+                for x,i in [(2,[[0,20]]),(45,[])]]
+        self.data = [dict(method="uf_trace_bidirectional",units="mm",spec=f,rows=rows,
+                          uncertain=False,max_error_mm=0.,tolerance_mm=.0001) for f in frames]
+        def read(items):
+            return inspect.projection_job(self.root,self.key,items)
+        with patch.object(inspect.subprocess,"run",side_effect=self.run_copy) as launch:
+            with self.assertRaises(ValueError):
+                read(targets)
+            bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
+                     artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest="2"*64))
+            for invalid in (targets[:1], targets*2, [targets[0],dict(targets[1],image_sha256="3"*64)],
+                            [targets[0],dict(targets[1],frame=dict(frames[0],axis=[0,0,-1]))]):
+                with self.assertRaises(ValueError):
+                    read(invalid)
+            launch.assert_not_called()
+            out = read(targets)
+            self.assertEqual(out["counts"],dict(verified=4,uncertain=0,mismatch=0))
+            self.assertFalse(out["whole_drawing_verified"])
+            self.assertEqual(out["artifact_sha256"], self.digest)
+            targets[1]["occupied"].reverse()
+            self.assertEqual(read(targets)["counts"]["mismatch"],2)
+            self.data.reverse()
+            with self.assertRaises(ValueError):
+                read(targets)
+            self.data.reverse()
+            def drift(cmd,**kw):
+                self.run_copy(cmd,**kw)
+                self.original.write_bytes(b"changed")
+            launch.side_effect = drift
+            with self.assertRaises(ValueError):
+                read(targets)
+
     def test_sections_bind_to_reopened_copy(self):
         spec = dict(origin=[0,1,0],axis=[1,0,0],up=[0,0,1],offsets=[2])
         row = dict(offset=2, intervals=[[0,40]], uncertain=False, reason="", error_mm=0.)

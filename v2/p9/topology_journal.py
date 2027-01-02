@@ -243,40 +243,62 @@ def _sewn_normals(m, edge_ids, face_tags, faces, edges):
         for edge, idx in edge_ids.items():
             if len(owners[idx]) != 2 or len(set(owners[idx])) != 2:
                 return report
-            # UF curve evaluation is not available for all trimmed edges.
-            # Identify a full rectangular face side by measuring its midpoint
-            # against the real edge, then check every sample on that edge.
-            owner = owners[idx][0]
-            u0,u1,v0,v1 = m.AskFaceUvMinmax(owner)
-            def side_point(side, t):
-                u,v = u0+t*(u1-u0), v0+t*(v1-v0)
-                uv = ([u,v0], [u,v1], [u0,v], [u1,v])[side]
-                return vector(m.AskFaceProps(owner, uv)[0])
-            matches = [s for s in range(4) if 0 <= m.AskMinimumDist(
-                edge, 0, 0, [0.,0.,0.], 1, side_point(s, .5))[0] <= .0001]
-            if len(matches) != 1:
-                return report
+            # A trimmed face may not have a full UV side for this edge. Try
+            # both owners, but never fall back after ambiguous or invalid data.
             ends = [vector(v) for v in edges[idx]["ends"]]
             if len(ends) != 2 or gap_mm(*ends) <= .0002:
                 return report
-            start, finish = (side_point(matches[0], t) for t in (0., 1.))
-            end_error = min(max(gap_mm(start,x),gap_mm(finish,y))
-                            for x,y in (ends,ends[::-1]))
-            if end_error > .0001:
+
+            def side_point(owner, bounds, side, t):
+                u0,u1,v0,v1 = bounds
+                u,v = u0+t*(u1-u0), v0+t*(v1-v0)
+                uv = ([u,v0], [u,v1], [u0,v], [u1,v])[side]
+                return vector(m.AskFaceProps(owner, uv)[0])
+
+            candidates = []
+            for owner in sorted(owners[idx]):
+                bounds = list(m.AskFaceUvMinmax(owner))
+                if (len(bounds) != 4 or not all(math.isfinite(x) for x in bounds)
+                        or bounds[0] >= bounds[1] or bounds[2] >= bounds[3]):
+                    return report
+                matches = []
+                for side in range(4):
+                    mid = side_point(owner, bounds, side, .5)
+                    distance = m.AskMinimumDist(edge, 0, 0, [0.,0.,0.], 1, mid)[0]
+                    if not math.isfinite(distance) or distance < 0:
+                        return report
+                    if distance <= .0001:
+                        matches.append(side)
+                if len(matches) > 1:
+                    return report
+                if not matches:
+                    continue
+                side = matches[0]
+                start, finish = (side_point(owner, bounds, side, t) for t in (0., 1.))
+                end_error = min(max(gap_mm(start,x),gap_mm(finish,y))
+                                for x,y in (ends,ends[::-1]))
+                if end_error <= .0001:
+                    residual = max(residual, end_error)
+                    candidates.append((owner, bounds, side, [start, finish]))
+            if not candidates:
                 return report
-            residual = max(residual,end_error)
-            seen = [start,finish]
             angles = []
             for i in range(1, 16):
-                point = side_point(matches[0], i/16.)
-                dist,actual,_ = m.AskMinimumDist(edge, 0, 0, [0.,0.,0.], 1, point)
-                actual = vector(actual)
-                if (not 0 <= dist <= .0001 or gap_mm(actual,point) > .0001
-                        or any(gap_mm(actual,old) <= 1.e-8 for old in seen)):
-                    return report
-                seen.append(actual)
-                residual = max(residual, dist, gap_mm(actual,point))
-                point = actual
+                # Owners need not share the same parameterization. Check both
+                # traces against the edge and project one stable set of 15
+                # positions onto both incident surfaces for comparison.
+                point = None
+                for owner, bounds, side, seen in candidates:
+                    sample = side_point(owner, bounds, side, i/16.)
+                    dist,actual,_ = m.AskMinimumDist(edge, 0, 0, [0.,0.,0.], 1, sample)
+                    actual = vector(actual)
+                    if (not 0 <= dist <= .0001 or gap_mm(actual,sample) > .0001
+                            or any(gap_mm(actual,old) <= 1.e-8 for old in seen)):
+                        return report
+                    seen.append(actual)
+                    residual = max(residual, dist, gap_mm(actual,sample))
+                    if point is None:
+                        point = actual
                 normals = []
                 for tag in owners[idx]:
                     uv, closest = m.AskFaceParm(tag, point)

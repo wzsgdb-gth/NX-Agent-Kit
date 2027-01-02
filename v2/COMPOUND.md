@@ -124,6 +124,17 @@ expect(60*60*h-n*pi*2.5**2*h)
 
 ## 多剖面复核与缺料定位
 
+核验正交投影时，可单独给 nx_background_inspect 传 task_id 和 projection。先在原始视图上按已标尺寸定标并记录原点、朝向和取样依据。每行选取有材料与无材料的点，避开标注、相切线和模糊区域。原图摘要要与任务绑定一致。下面以两行示意，实际使用时替换摘要、坐标与布尔值。
+
+```json
+[
+  {"image_sha256":"<sha256>","frame":{"origin":[0,5,0],"axis":[0,0,1],"up":[1,0,0],"offsets":[2,45]},"occupied":[true,false]},
+  {"image_sha256":"<sha256>","frame":{"origin":[0,15,0],"axis":[0,0,1],"up":[1,0,0],"offsets":[2,45]},"occupied":[true,false]}
+]
+```
+
+一次传 2 至 8 行，合计最多 64 条不同射线。axis 为沿 X、Y 或 Z 的单位视线，正负均可。每个样点位于 origin + offset × up，单位 mm。occupied 按 offsets 顺序填写，整条视线穿过材料为 true，完全空白为 false。盲孔底有材料，孔深另用剖面核对。报告按行给出偏差，uncertain 表示无法判断。只检验所给位置，不识别输入像素或推断完整轮廓。
+
 仅向 nx_background_inspect 传 task_id 和 section_matrix。数组中每项与上面的 section_expected 格式相同，使用同一张原图、同一单位。选 2 至 8 个不同截面，合计不超过 64 行。沿孔轴和横穿孔中心各取一组，避开与边界重合的采样线。先从图纸记录材料区间和依据，再提交检测。
 
 服务在一次独立重开中检查同一份副本，返回各截面的偏差与可能原因。mismatch 时按 evidence_id 回看原图。uncertain 时补充尺寸或调整采样位置。verified 只覆盖采样线。镜像或平移等提示不能作为自动改图或重新提交的授权。
