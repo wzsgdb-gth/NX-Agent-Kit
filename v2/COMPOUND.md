@@ -115,3 +115,9 @@ expect(60*60*h-n*pi*2.5**2*h)
 ## 从已有实体反查剖面
 
 对已完成且摘要匹配的单实体使用 nx_background_inspect，传 task_id 和 section。例如 {"origin":[0,8,0],"axis":[1,0,0],"up":[0,0,1],"offsets":[1,2.5,4]}。服务在副本上沿 origin + offset × up + t × axis 双向追踪，返回每条采样线中材料所占的 t 区间，单位 mm。axis 和 up 须正交，自动归一化。每次 1 至 64 行。uncertain 为 true 的行不能判为空腔。误差只说明双向采样一致性，不表明采样线之间无漏项。此入口暂不接收独立片体和保留源片的加厚件。
+
+对于提交时已绑定图像的任务，额外提供 section_expected，字段为 image_sha256、spec（与 section 一致）、tolerance_mm、rows。每行包括 offset、intervals、evidence_id、estimated。区间来自原图，不得从待验模型反推。缺料和多料分别给出差集，估算行不能算通过。图像摘要只校验与提交时一致，无法证明人工或模型解读正确。whole_drawing_verified 固定为 false。
+
+## 局部曲面提取
+
+独立 shape=surface_trim。params 包含 surface、u 和 v，如 u=[0.1,0.8]、v=[0.25,1]。仅矩形参数域，保留隐藏原片，生成非关联子片，不提供任意裁边。重开检查四条边、端点和映射误差。

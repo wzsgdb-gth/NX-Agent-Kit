@@ -147,6 +147,10 @@ def _read_status(path, task_id, tag):
             or type(data.get("pid")) is not int or data["pid"] < 1
             or not re.fullmatch("[0-9a-f]{64}", data.get("digest", ""))):
         raise ValueError("invalid status")
+    age = time.time()-data["updated"]
+    if age < -5 or (state in ("awaiting_nx_confirmation", "running") and age >= 300):
+        # A stalled NX dialog or terminated Journal is never proof of cancellation.
+        raise ValueError("stale or inconsistent live clock")
     if "step" in data:
         fields.update(("step", "operation", "interim_mm3"))
         if (state in ("cancelled", "expired", "awaiting_nx_confirmation")

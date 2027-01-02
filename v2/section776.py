@@ -3,6 +3,7 @@
 import math
 
 import feature_plan
+import outline776
 
 
 def volume(p):
@@ -10,6 +11,7 @@ def volume(p):
     if not isinstance(points, list) or any(not isinstance(v, list) for v in points):
         raise ValueError("expected vertex lists")
     feature_plan.validate([("section", "add", "poly", p["axis"], p["lo"], p["hi"], points)])
+    independent = outline776.describe(points)
     terms = []
     for i, end in enumerate(points):
         x, y = points[i-1][:2]
@@ -32,8 +34,8 @@ def volume(p):
                 theta += math.copysign(2*math.pi, cross)
             terms.append(radius*radius*(theta-math.sin(theta))/2)
     area = abs(math.fsum(terms))
-    if area < 1e-6:
-        raise ValueError("empty profile")
+    if area < 1e-6 or not math.isclose(independent["area_mm2"], area, rel_tol=1e-8, abs_tol=1e-8):
+        raise ValueError("empty or inconsistent section")
     return area*(p["hi"]-p["lo"])
 
 

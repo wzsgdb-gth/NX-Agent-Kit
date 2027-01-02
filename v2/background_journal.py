@@ -36,8 +36,8 @@ def recheck(nx, session, path, output, shapes, job, digest):
             raise ValueError("unexpected result")
     finally:
         status.Dispose()
-    if job["op"] in ("surface_patch", "surface_thicken"):
-        module = "surface776" if job["op"] == "surface_patch" else "thicken776"
+    if job["op"] in ("surface_patch", "surface_thicken", "surface_trim"):
+        module = {"surface_patch":"surface776", "surface_thicken":"thicken776", "surface_trim":"trim776"}[job["op"]]
         report = shapes._load(module).verify(nx, session, job["params"])
         with (path / "reopened.json").open("x", encoding="utf8") as stream:
             json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
@@ -81,7 +81,7 @@ def build(nx, session, key):
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
     if os.environ.get("NXAK_REVERIFY776"):
-        if not expected or not job or job["op"] not in ("compound", "surface_patch", "surface_thicken"):
+        if not expected or not job or job["op"] not in ("compound", "surface_patch", "surface_thicken", "surface_trim"):
             raise ValueError("expected pinned compound request")
         return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
@@ -109,7 +109,13 @@ def build(nx, session, key):
     receipt = {"request": data}
     sheet = bool(job and job["op"] == "surface_patch")
     thick = bool(job and job["op"] == "surface_thicken")
-    if thick:
+    trimmed = bool(job and job["op"] == "surface_trim")
+    if trimmed:
+        if session.Parts.Work.Tag != part.Tag:
+            raise RuntimeError("different trim work part")
+        shapes._load("surface776").apply(nx, session, job["params"]["surface"])
+        receipt["surface"] = shapes._load("trim776").apply(nx, session, job["params"])
+    elif thick:
         if session.Parts.Work.Tag != part.Tag:
             raise RuntimeError("different thicken work part")
         shapes._load("surface776").apply(nx, session, job["params"]["surface"])
@@ -135,7 +141,10 @@ def build(nx, session, key):
                     json.dump(failure, stream)
             raise
     bodies = list(part.Bodies)
-    if thick:
+    if trimmed:
+        if len(bodies) != 2 or not all(b.IsSheetBody for b in bodies) or sum(bool(b.IsBlanked) for b in bodies) != 1:
+            raise RuntimeError("expected a visible subpatch and hidden source")
+    elif thick:
         if (len(bodies) != 2 or sum(1 for b in bodies if b.IsSolidBody) != 1
                 or sum(1 for b in bodies if b.IsSheetBody and b.IsBlanked) != 1):
             raise RuntimeError("expected one solid and its hidden source")

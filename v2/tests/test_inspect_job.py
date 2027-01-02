@@ -54,6 +54,17 @@ class InspectJob(TestCase):
             evidence = inspect.section_job(self.root,self.key,spec)
             self.assertEqual(evidence["section"]["rows"],[row])
             self.assertEqual(evidence["artifact_sha256"],self.digest)
+            expected = dict(image_sha256="1"*64,spec=spec,tolerance_mm=.01,
+                            rows=[dict(offset=2,intervals=[[0,40]],evidence_id="A-A.1",estimated=False)])
+            with self.assertRaisesRegex(ValueError, "original bound drawing"):
+                inspect.section_job(self.root,self.key,spec,expected)
+            bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
+                     artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest="2"*64))
+            compared = inspect.section_job(self.root,self.key,spec,expected)
+            self.assertTrue(compared["comparison"]["verified"])
+            self.assertFalse(compared["whole_drawing_verified"])
+            expected["rows"][0]["estimated"] = True
+            self.assertFalse(inspect.section_job(self.root,self.key,spec,expected)["comparison"]["verified"])
             row["offset"] = 3
             with self.assertRaises(ValueError):
                 inspect.section_job(self.root,self.key,spec)

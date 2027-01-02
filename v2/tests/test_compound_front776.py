@@ -192,6 +192,21 @@ class Front(TestCase):
             with self.assertRaises(ValueError):
                 front._source("channel")
 
+    def test_interrupted_confirmation_is_not_retriable(self):
+        task = "ab"*16
+        path = front._receipt(task)
+        path.parent.mkdir()
+        for state in ("awaiting_nx_confirmation","running"):
+            record = dict(task_id=task,binding=self.client.tag,pid=100,operations=2,
+                          retry_allowed=False,saved=False,updated=1000,state=state,
+                          expected_mm3=10,digest="a"*64)
+            path.write_text(json.dumps(record),encoding="ascii")
+            with patch.object(front.time,"time",return_value=1100):
+                self.assertEqual(self.client.status(task)["state"],state)
+            for now in (930,1300):
+                with patch.object(front.time,"time",return_value=now):
+                    self.assertEqual(self.client.status(task),dict(state="unknown",retry_allowed=False))
+
     def test_status_fields_and_incomplete_success(self):
         task = "ab"*16
         path = front._receipt(task)

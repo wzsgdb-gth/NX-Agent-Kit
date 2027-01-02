@@ -32,6 +32,14 @@ class Sections(unittest.TestCase):
                                32+2*math.pi)
         self.assertAlmostEqual(section776.volume(section(vertices=[[1,0],[0,1,-1,0],[0,0]])),3*math.pi)
 
+    def test_nonzero_winding_area_does_not_excuse_crossings(self):
+        import program776
+        p = dict(op="section_prism",axis="Z",lo=0,hi=1,vertices=[[0,0],[5,4],[0,4],[3,0]])
+        with self.assertRaises(ValueError):
+            shapes.recipe(dict(shape="compound",params=dict(steps=[p],expected_mm3=4)))
+        with self.assertRaises(ValueError):
+            program776.compile_plan("emit('section_prism',axis='Z',lo=0,hi=1,vertices=[[0,0],[5,4],[0,4],[3,0]])\nexpect(4)")
+
     def test_invalid(self):
         for changes in [dict(hi=-4),dict(axis="Q"),dict(vertices=None),dict(vertices=[[0,0],[0,2,0,1],[1,1]])]:
             with self.assertRaises(ValueError):

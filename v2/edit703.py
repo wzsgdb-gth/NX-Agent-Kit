@@ -50,7 +50,7 @@ def direct_original(bg, params):
     p = direct_spec(params, "heal" if "heal" in params else "offset")
     key = params["source_task_id"]
     source = bg.status(key, True)
-    if (source.get("artifact_integrity") != "matched" or source.get("shape") == "surface_patch"
+    if (source.get("artifact_integrity") != "matched" or source.get("shape") in ("surface_patch","surface_trim","surface_thicken")
             or source.get("artifact_sha256") != params["source_sha256"]):
         raise ValueError("expected verified solid source")
     if source.get("volume_mm3") is not None and not math.isclose(

@@ -76,21 +76,30 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             pass
 
 
-def section_job(root, task_id, section):
+def section_job(root, task_id, section, expected=None):
     import background as bg
     import section_probe776 as probe
     spec = probe.validate(section)
     result = bg.status(task_id, True)
     if (result.get("artifact_integrity") != "matched" or result["state"] != "completed"
-            or result["shape"] in ("surface_patch", "surface_thicken")):
+            or result["shape"] in ("surface_patch", "surface_thicken", "surface_trim")):
         raise ValueError("expected one verified standalone solid")
+    if expected is not None:
+        import section_compare776 as comparison
+        comparison.validate_expected(spec, expected)
+        if result.get("drawing_binding", {}).get("image_sha256") != expected["image_sha256"]:
+            raise ValueError("section expectations require the original bound drawing")
     sha = result["artifact_sha256"]
     source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
     report = _read_snapshot(root, source, sha, section=spec)
     if not probe.verify_report(spec, report) or bg.status(task_id, True) != result:
         raise ValueError("invalid section or source changed")
-    return dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",
-                scope="sampled_material_intervals", section=report)
+    evidence = dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",
+                    scope="sampled_material_intervals", section=report)
+    if expected is not None:
+        evidence.update(comparison=comparison.compare(spec, report, expected),
+                        drawing_binding=result["drawing_binding"], whole_drawing_verified=False)
+    return evidence
 
 
 def survey_job(root, task_id):
