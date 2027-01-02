@@ -71,4 +71,4 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 组合图纸仅走后台。先读 DRAWING771.md 的组合件章节，用原图标注引用每步参数，预先固定独立 section_matrix。完成后用同号、原 drawing_json 和 plan_digest 调用 nx_background_inspect。只报告实际核对的体积及抽样剖面，不推断整图合格，不给旧任务补签。
 
-原图带分布圆、铣平面或台阶时，在组合计划 drawing.radial_groups 和 drawing.levels 分开声明独立约束，核对原始基准。分布圆孔心不得套用铣平面半径。检查 drawing_check 的各分项；若审阅返回移心建议，用原图和不变剖面重审，不能直接执行。
+原图带分布圆、铣平面或台阶时，在组合计划 drawing.radial_groups 和 drawing.levels 分开声明独立约束，核对原始基准。分布圆孔心不得套用铣平面半径。孔径来源为 plan_only 时只报告与指令的偏差。铣平面需确认 material_side_verified。多项修正建议须显式设置 batch_repair=true。检查 drawing_check 的各分项；若审阅返回移心建议，用原图和不变剖面重审，不能直接执行。

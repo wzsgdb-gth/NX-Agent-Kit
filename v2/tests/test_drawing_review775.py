@@ -29,6 +29,15 @@ class RoundTrip(unittest.TestCase):
         self.assertIsNone(newer["repair"])
         self.assertNotIn("background", newer)
 
+    def test_multiple_fields_also_need_batch(self):
+        doc = json.loads((self.examples/"checked-mount771.json").read_text("utf8"))
+        doc["steps"][2].update(radius=11, center=[0, 1])
+        doc["hole_groups"][0]["diameter"] = ["mul", 2, "$boreR"]
+        with self.assertRaisesRegex(ValueError, "batch_repair=true"):
+            self.session.review(json.dumps(doc), suggest_repair=True)
+        result = self.session.review(json.dumps(doc), batch_repair=True)
+        self.assertEqual(len(result["repair"]["changes"]), 2)
+
     def test_literal_axis(self):
         self.doc["angled"]["holes"][0]["top"][0] += 1
         r = self.request()
@@ -178,6 +187,34 @@ class CompoundSource(unittest.TestCase):
         drawing["dimensions"].append(dict(id="X",value=14.6,refs=[[2,"origin",0]],estimated=False))
         with self.assertRaises(ValueError):
             s.review(json.dumps(self.doc), image_base64=self.encoded, suggest_repair=True)
+
+    def test_radial_multiple_changes_require_explicit_batch(self):
+        import math
+        s = bridge.Session()
+        self.doc["drawing"]["radial_groups"] = [dict(id="circle", center=[10,6], diameter=10,
+            phase_deg=0, kind="bore", estimated=False, members=[2,3], tolerance_mm=.02)]
+        params = self.doc["compound"]
+        first = params["steps"][1]
+        first["origin"] = [14.6,6,-1]
+        params["steps"].append(dict(first, origin=[5.4,6,-1]))
+        params["expected_mm3"] = 1200 - 40*math.pi
+        self.doc["drawing"]["dimensions"][1]["refs"].append([3,"d"])
+        raw = json.dumps(self.doc)
+        with self.assertRaisesRegex(ValueError, "batch_repair=true"):
+            s.review(raw, image_base64=self.encoded, suggest_repair=True)
+        for invalid in ("true", 1, None):
+            with self.assertRaisesRegex(ValueError, "boolean"):
+                s.review(raw, image_base64=self.encoded, suggest_repair=True, batch_repair=invalid)
+        self.assertIsNone(s.pending)
+        self.assertIsNone(s.prepared)
+        r = s.review(raw, image_base64=self.encoded, batch_repair=True)
+        self.assertFalse(r["reviewed"] or r["submitted"] or r["nx_executed"])
+        self.assertEqual([item["index"] for item in r["repair"]["changes"]], [2, 3])
+        self.assertTrue(r["repair"]["requires_review"])
+        self.assertIsNone(s.pending)
+        fixed = r["repair"]["candidate_document"]
+        renewed = s.review(json.dumps(fixed), image_base64=self.encoded)
+        self.assertEqual(renewed["digest"], r["repair"]["candidate_digest"])
 
     def test_route_limits(self):
         import drawing_review775 as review

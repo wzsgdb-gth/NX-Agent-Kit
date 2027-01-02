@@ -30,7 +30,7 @@ def bore(x=10., r=2.):
 
 def plane(lo=-5, hi=5, edges=()):
     return dict(kind="Planar",uf_type=22,point=[10,(lo+hi)/2,5],axis=[-1,0,0],
-                bounds=[10,lo,2,10,hi,8],sign=-1,edges=list(edges))
+                outward_normal=[1,0,0], bounds=[10,lo,2,10,hi,8],sign=-1,edges=list(edges))
 
 
 def split():
@@ -53,6 +53,16 @@ class RadialEvidence(unittest.TestCase):
             self.assertFalse(verify([bad],m)["verified"])
         for bad in (dict(sign=1),dict(axis=[.6,0,.8]),dict(point=[10,1,2])):
             self.assertFalse(verify([target],dict(m,faces=[dict(m["faces"][0],**bad)]))["verified"])
+
+    def test_diameter_provenance_is_step_and_field_specific(self):
+        dim = dict(id="drill", estimated=False, value=4., refs=[[2,"d"]])
+        for refs in ([], [dict(dim,refs=[[2,"h"],[3,"d"]])]):
+            self.assertEqual(verify([row()],bore(),refs)["matches"][0]["diameter_source"], "plan_only")
+        hit = verify([row()],bore(),[dim])["matches"][0]
+        self.assertEqual((hit["diameter_source"],hit["dimension_id"],hit["declared_mm"]),
+                         ("declared_dimension","drill",4.))
+        for dims in ([dim,dim],[dict(dim,value=5)],[dict(dim,estimated=True)]):
+            self.assertFalse(verify([row()],bore(),dims)["verified"])
 
     def test_separate_nominal_and_command_limits(self):
         target = dict(row(), point=[10.009,0])
@@ -82,6 +92,16 @@ class RadialEvidence(unittest.TestCase):
             self.assertFalse(verify([target],survey([face],[]))["verified"])
         self.assertFalse(verify([dict(target,point=[10.003,0])],survey([plane()],[]))["verified"])
 
+    def test_flat_requires_measured_material_side_on_every_piece(self):
+        for normal in (None, [-1,0,0], [1,0,1], [1,0.1,0], [True,0,0], [2,0,0]):
+            for data in (survey([plane()],[]), split()):
+                face = data["faces"][0]
+                if normal is None:
+                    del face["outward_normal"]
+                else:
+                    face["outward_normal"] = normal
+                self.assertFalse(verify([row("flat")],data)["verified"])
+
     def test_interrupted_flat_requires_common_inner_wall_and_two_contacts(self):
         target, m = row("flat"), split()
         result = verify([target],m)
@@ -100,7 +120,7 @@ class RadialEvidence(unittest.TestCase):
         x,y = math.cos(a),math.sin(a)
         p = [4+10*x,6+10*y]
         target = dict(row("flat"),center=[4,6],point=p,nominal=p,normal=[x,y])
-        face = dict(plane(),point=p+[5],axis=[x,y,0],
+        face = dict(plane(),point=p+[5],axis=[x,y,0],outward_normal=[x,y,0],
                     bounds=[p[0]-5*y,p[1]-5*x,2,p[0]+5*y,p[1]+5*x,8])
         self.assertTrue(verify([target],survey([face],[]))["verified"])
 

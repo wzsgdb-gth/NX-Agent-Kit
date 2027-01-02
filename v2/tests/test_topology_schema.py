@@ -99,3 +99,55 @@ class TopologySchemaTests(unittest.TestCase):
         data["faces"][-1]["edge_ids"] = ["e1"]
         with self.assertRaisesRegex(ValueError, "reference limit"):
             validate_snapshot(data)
+
+
+class PlaneOrientationTests(unittest.TestCase):
+    """Offline UF contract checks on the separate detailed survey format."""
+
+    def sample_survey(self, normal, containment, sign=-1, uv=(10., 14., -4., 4.)):
+        from types import SimpleNamespace as NS
+        from p9 import topology_journal
+        plane = NS(Tag=2, GetEdges=lambda: [])
+        cylinder = NS(Tag=3, GetEdges=lambda: [])
+        body = NS(Tag=1, GetEdges=lambda: [], GetFaces=lambda: [plane, cylinder])
+        xyz = [[1,0,0],[0,1,0],[0,0,1]]
+        self.probes = []
+
+        def props(tag, params):
+            self.probes.append((tag, params))
+            return ([params[0], params[1], 5.], None, None, None, None, normal, None)
+
+        m = NS(AskFaceUvMinmax=lambda tag: uv, AskFaceProps=props,
+               AskFaceData=lambda tag: (22 if tag == 2 else 16, [12,0,5], [0,0,1], None, 1., 0., sign),
+               AskBodyConsistency=lambda tag: (0,), AskPointContainment=containment)
+        box = NS(AskBoundingBoxExact=lambda tag, csys: ([10,-4,0], xyz, [4,8,5]))
+        data = topology_journal.survey(None, NS(Features=[]), NS(Modeling=m, ModlGeneral=box), body, 1.)
+        self.assertNotIn("outward_normal", data["faces"][1])
+        return data["faces"][0]
+
+    def test_sign_is_not_a_substitute_for_trimmed_surface_sampling(self):
+        def containment(point, tag):
+            if tag == 2:
+                return 2 if point[0] == 12 else 1
+            return 1 if point[2] < 5 else 2
+        row = self.sample_survey([0,0,1], containment)
+        self.assertEqual(row["outward_normal"], [0,0,1])
+        self.assertEqual(row["sign"], -1)
+        self.assertEqual(self.probes[:2], [(2,[12,0]), (2,[11,0])])
+        self.assertIsNone(self.sample_survey([0,0,-1], containment)["outward_normal"])
+
+    def test_opposite_axis_requires_material_on_inward_side(self):
+        row = self.sample_survey([0,0,-1], lambda p,t: 1 if t == 2 or p[2] > 5 else 2, sign=1)
+        self.assertEqual(row["outward_normal"], [0,0,-1])
+        self.assertEqual(row["axis"], [0,0,1])
+
+    def test_unknown_on_invalid_or_missing_orientation_evidence(self):
+        def unavailable(point, tag):
+            raise RuntimeError("UF unavailable")
+        for test in (unavailable, lambda p,t: 1, lambda p,t: True, lambda p,t: 3):
+            self.assertIsNone(self.sample_survey([0,0,1], test)["outward_normal"])
+        self.assertLessEqual(len(self.probes), 17)
+        for n in (None, [1,0,0], [0,0,0], [0,0,float("nan")], [0,0,True]):
+            self.assertIsNone(self.sample_survey(n, lambda p,t: 1 if t == 2 or p[2] < 5 else 2)["outward_normal"])
+        self.assertIsNone(self.sample_survey([0,0,1], lambda p,t: 1, uv=(0,0,0,1))["outward_normal"])
+        self.assertFalse(self.probes)

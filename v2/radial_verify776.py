@@ -128,8 +128,12 @@ def _flats(row, planes, walls, borders, edges):
     pieces = {}
     for i, f in planes.items():
         a, b = f["axis"], f["bounds"]
-        # A plane can have either parameter orientation. The side is set by
-        # the signed offset from the drawing datum, not by UF sign alone.
+        # The trimmed face must retain material towards the drawing centre.
+        # Parameter axes and UF sign alone cannot certify the solid side.
+        outward = f.get("outward_normal")
+        if (not _vec(outward, 3) or abs(outward[2]) > 1e-8
+                or _dist(outward, n) > 1e-8):
+            continue
         if abs(_dot(a, tangent)) > 1e-8 or _overlap(row["z"], b) <= _EPS:
             continue
         err = abs(_dot(a, _difference(f["point"], row["nominal"])))
@@ -174,7 +178,7 @@ def _flats(row, planes, walls, borders, edges):
             yield ([left[0], right[0]], max(left[2],right[2]), max(left[3],right[3]), overlap, None)
 
 
-def verify(rows, measurements):
+def verify(rows, measurements, dimensions=()):
     """Match each declared step to unique survey face indices (zero based)."""
     issues, matches = [], []
     try:
@@ -199,6 +203,17 @@ def verify(rows, measurements):
             hit = dict(index=idx, faces=faces, error_mm=err, command_error_mm=cmd, overlap_mm=overlap)
             if diameter is not None:
                 hit["diameter_error_mm"] = diameter
+                hit["diameter_source"] = "plan_only"
+                # Group diameter is the pitch circle. Only direct d references
+                # in the already reviewed document declare a bore diameter.
+                refs = [d for d in dimensions if [idx, "d"] in d["refs"]]
+                if refs:
+                    _require(len(refs) == 1 and refs[0]["estimated"] is False
+                             and _number(refs[0]["value"]) and refs[0]["value"] == 2*row["radius"])
+                    hit.update(diameter_source="declared_dimension",
+                               dimension_id=refs[0]["id"], declared_mm=refs[0]["value"])
+            else:
+                hit["material_side_verified"] = True
             matches.append(hit)
     except (TypeError, ValueError, KeyError, IndexError, OverflowError):
         return dict(verified=False, issues=[dict(code="invalid_radial_evidence")], matches=[])

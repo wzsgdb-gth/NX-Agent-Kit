@@ -189,7 +189,7 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
             import radial_plan776
             import radial_verify776
             rows = radial_plan776.compile_groups(params["steps"], drawing["radial_groups"])
-            extra["radial_groups"] = radial_verify776.verify(rows, observed)
+            extra["radial_groups"] = radial_verify776.verify(rows, observed, drawing["dimensions"])
         if "levels" in drawing:
             import levels776
             extra["levels"] = levels776.verify(drawing["levels"], observed)

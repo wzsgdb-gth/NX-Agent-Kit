@@ -176,5 +176,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 - 每组 2 至 64 个减料步骤，按 +Z 俯视从 +X 逆时针均分，phase_deg 是第一项角度。members 从 1 起算，不能重复。bore 使用竖直 cylinder，diameter 表示孔心分布圆直径，孔径另按步骤及尺寸引用检查。flat 使用 Z 轴 section_prism，diameter 表示中心到直线切边的距离乘二，保留中心侧材料。圆弧缺口不能当成完整孔。
 - levels 声明 1 至 32 个绝对 Z 高度，公差区间不得重叠。两类公差都须大于 0 且不超过 0.25 mm。水平面存在不证明其轮廓或归属。孔深和材料范围仍须用独立剖面核对。
-- 可在审阅时设 suggest_repair=true。仅对简单长方体或竖直圆柱上的孤立贯穿孔尝试小幅移心，校验边距、孔间距、体积和原始尺寸。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
+- 可在审阅时设 suggest_repair=true，仅请求一项修正。多项修正需要显式传入布尔值 batch_repair=true。仅对简单长方体或竖直圆柱上的孤立贯穿孔尝试小幅移心，校验边距、孔间距、体积和原始尺寸。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
 - 含上述声明时，nx_background_inspect 从隔离副本测量面和边，再核对抽样剖面。检查 drawing_check.radial_groups 和 drawing_check.levels（按声明返回）。任一失败都不能宣称通过。孔心及直径、平面位置与指令的偏差还受 0.002 mm 限制。结果仅覆盖已声明项目，不证明整图、孔深、真实牙型或表面质量。
+- 查看各孔的 diameter_source。declared_dimension 表示已审阅尺寸直接引用该步的 d，报告附 dimension_id 和 declared_mm。plan_only 仅表示与指令比较，不能据此认定孔径符合原图。分布圆直径与孔径必须分别核对。
+- 铣平面须在面内取样，沿实测外法向两侧各探测 0.005 mm，确认向心侧保留材料。分成两片的平面须分别通过。缺少法向证据时保持未确认，旧回执可用原任务号重新只读检查，无需重建。

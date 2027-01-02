@@ -36,6 +36,11 @@ def image_bytes(data):
     return data, fmt, sha256(data).hexdigest()
 
 
+def _check_repair_count(repair, batch_repair):
+    if not batch_repair and len(repair["changes"]) != 1:
+        raise ValueError("multiple corrections require explicit batch_repair=true")
+
+
 class Session:
     def __init__(self, image=None):
         self.image = read_image(image) if image else None
@@ -49,6 +54,8 @@ class Session:
         with self.lock:
             self.pending = None
             self.prepared = None
+            if type(suggest_repair) is not bool or type(batch_repair) is not bool:
+                raise ValueError("repair flags must be boolean")
             doc = drawing_review775.parse_document(raw)
             image = self.image
             if image_base64:
@@ -72,6 +79,7 @@ class Session:
                     import radial_repair776
                     repair = radial_repair776.suggest(model)
                     if repair:
+                        _check_repair_count(repair, batch_repair)
                         fixed, renewed = drawing_review775.split(repair["candidate_document"])
                         drawing_review775.compile_background(fixed, renewed)
                         repair["candidate_digest"] = renewed
@@ -81,6 +89,7 @@ class Session:
                     from drawing_repair775 import suggest, suggest_batch
                     repair = (suggest_batch if batch_repair else suggest)(model)
                     if repair is not None:
+                        _check_repair_count(repair, batch_repair)
                         fixed = repair["candidate_document"]
                         if "reference_views" in doc:
                             fixed["reference_views"] = doc["reference_views"]
@@ -224,7 +233,7 @@ class Session:
 
 def serve(image_path):
     from mcp.server.fastmcp import FastMCP, Image
-    from pydantic import StrictInt
+    from pydantic import StrictBool, StrictInt
     mcp = FastMCP("nxak-drawing")
     agent = Session(image_path)
 
@@ -239,7 +248,7 @@ def serve(image_path):
         return ["image_sha256="+digest+"\n"+contract, Image(data=data, format=fmt)]
 
     @mcp.tool()
-    def nxak_drawing_review(document_json: str, suggest_repair: bool = False, batch_repair: bool = False,
+    def nxak_drawing_review(document_json: str, suggest_repair: StrictBool = False, batch_repair: StrictBool = False,
                             outline_crops: dict[str, list[int]] | None = None,
                             image_base64: str = "") -> dict[str, object]:
         """Validate your own JSON drawing interpretation and ordered features. Returns digest and expansion.

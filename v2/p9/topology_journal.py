@@ -172,6 +172,55 @@ def drawing_evidence(nx, uf, body, volume, angled=False):
                 **({'cut_faces': cut_faces, 'edge_faces': edge_faces} if angled else {}))
 
 
+def _plane_outward(modeling, face_tag, body_tag, axis):
+    """Check a UF face normal on trimmed material and against both solid sides.
+
+    The plane axis is only a parallelism check. Neither its sign nor the UV
+    derivative cross product establishes which side contains material.
+    """
+    def finite(values, size):
+        return len(values) == size and all(type(x) in (int, float) and math.isfinite(x)
+                                           for x in values)
+
+    try:
+        bounds = modeling.AskFaceUvMinmax(face_tag)
+        if not finite(bounds, 4) or not finite(axis, 3):
+            return None
+        u0, u1, v0, v1 = bounds
+        if u0 >= u1 or v0 >= v1:
+            return None
+        # UV midpoint may fall inside a cut. Include near-rim samples for
+        # annular faces. Bound the number of UF calls on very fragmented PRTs.
+        probes = [(0.5, 0.5)]
+        for t in (.25, .015625, .001):
+            probes.extend(((t, .5), (1-t, .5), (.5, t), (.5, 1-t)))
+        probes.extend((u, v) for u in (.25, .75) for v in (.25, .75))
+        for u, v in probes:
+            props = modeling.AskFaceProps(face_tag, [u0+(u1-u0)*u, v0+(v1-v0)*v])
+            point, normal = list(props[0]), list(props[5])
+            if (not finite(point, 3) or not finite(normal, 3)
+                    or abs(sum(x*x for x in normal)-1) > 1e-7
+                    or abs(sum(x*x for x in axis)-1) > 1e-7
+                    or abs(abs(sum(a*b for a,b in zip(axis, normal)))-1) > 1e-8):
+                return None
+            state = modeling.AskPointContainment(point, face_tag)
+            if type(state) is not int or state not in (1, 2, 3):
+                return None
+            if state != 1:
+                continue
+            for offset, expected in ((-.005, 1), (.005, 2)):
+                probe = [x+offset*n for x,n in zip(point, normal)]
+                side = modeling.AskPointContainment(probe, body_tag)
+                if type(side) is not int or side != expected:
+                    return None
+            return normal
+    except Exception:
+        # NXOpen exception types vary by release. An unavailable UF query
+        # leaves orientation unknown without invalidating unrelated evidence.
+        return None
+    return None
+
+
 def survey(nx, part, uf, body, volume):
     """Anonymous topology in model coordinates, including trim bounds and adjacency."""
     def bounds(obj):
@@ -207,6 +256,8 @@ def survey(nx, part, uf, body, volume):
                 row["radius"] = radius
             if kind in (17,19):
                 row["angle_or_minor"] = angle
+        if kind == 22:
+            row["outward_normal"] = _plane_outward(uf.Modeling, face.Tag, body.Tag, row["axis"])
         if kind == 43:
             lo, hi, low, high = uf.Modeling.AskFaceUvMinmax(face.Tag)
             row["grid"] = [list(uf.Modeling.AskFaceProps(face.Tag,
