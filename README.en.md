@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="#install-with-your-agent"><strong>Install with your agent</strong></a> ·
-  <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip"><strong>Windows v2.1.0</strong></a> ·
+  <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.1/NX-Agent-Kit-v2.1.1.zip"><strong>Windows v2.1.1</strong></a> ·
   <a href="#capabilities">Capabilities</a> · <a href="#first-run">Manual setup</a> · <a href="README.md">简体中文</a>
 </p>
 
@@ -74,19 +74,22 @@ The cockpit uses some estimated dimensions and the M30 thread is represented by 
 
 ## Install with your agent
 
+**New in v2.1.1** · Setup explains which drawing review, preflight and background modeling tools come with Standard and where to connect your own CAM tools for CNC toolpaths, postprocessing and NC output. The modeling engine remains at 0.7.76.
+
 Copy this prompt into a local agent. To install from a local copy, provide the release ZIP and its trusted checksum file or specify their folder. You may need to select an installation, approve connectors or refresh your client.
 
 ~~~text
-Install NX-Agent-Kit v2.1.0 Standard (internal version 0.7.76) for my current agent on Windows x64.
-If I supplied NX-Agent-Kit-v2.1.0.zip or its folder, use only that package
+Install NX-Agent-Kit v2.1.1 Standard (internal version 0.7.76) for my current agent on Windows x64.
+If I supplied NX-Agent-Kit-v2.1.1.zip or its folder, use only that package
 and its trusted SHA256SUMS.txt. Stop if either is missing or the choice is ambiguous.
-Only when I specified no local package, download NX-Agent-Kit-v2.1.0.zip and
-SHA256SUMS.txt from https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0
+Only when I specified no local package, download NX-Agent-Kit-v2.1.1.zip and
+SHA256SUMS.txt from https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.1
 Match exactly one checksum entry by full ZIP filename. Use Get-FileHash -Algorithm SHA256.
 Stop on mismatch. Extract to a fresh permanent writable private ASCII path.
 Keep old installs, jobs and settings. In the folder containing 01-安装V2.cmd, read
-00-使用说明.txt and docs/V2-STANDARD-0773.md. Check for internal version 0.7.76 and review the scripts. Stop on a version mismatch.
-Check Python 3.12 with Tcl/Tk and a package source. If all checks pass, run these commands in order.
+00-使用说明.txt and docs/V2-STANDARD-0773.md. Check the first line of 00-使用说明.txt for both v2.1.1 and
+internal version 0.7.76. Stop on a mismatch. Review the scripts.
+Check Python 3.12, the py launcher, Tcl/Tk and a package source. If all checks pass, run these commands in order.
 .\01-安装V2.cmd --no-pause
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard
 For ambiguous status ask me to choose NX, then rerun the second command with
@@ -115,11 +118,11 @@ change embedded Python or licenses, submit jobs, enable legacy adapters or run V
 
 ## First run
 
-[v2.1.0 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/SHA256SUMS.txt) · [Roll back to v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)
+[v2.1.1 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.1/SHA256SUMS.txt) · [Roll back to v2.1.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0)
 
-Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. You need a Python package source and a client supporting local stdio MCP. Modeling requires an NX installation and license.
+Use Windows x64 and Python 3.12 with Tcl/Tk and the Python launcher. You need a Python package source and a client supporting local stdio MCP. Modeling requires an NX installation and license.
 
-1. **Extract the ZIP.** Compare the SHA-256 of `NX-Agent-Kit-v2.1.0.zip` with its entry in the release checksum file. If they match, extract all files to a new private, writable ASCII path such as `D:\NXAK\v2.1.0`. Keep older installs, settings and parts backed up.
+1. **Extract the ZIP.** Compare the SHA-256 of `NX-Agent-Kit-v2.1.1.zip` with its entry in the release checksum file. If they match, extract all files to a new private, writable ASCII path such as `D:\NXAK\v2.1.1`. Keep older installs, settings and parts backed up.
 2. **Generate a profile.** Run **01-安装V2.cmd**. After dependency checks, press **Y** for Standard. Choose the NX version if prompted. **C** selects Compact, **P** lets you pick packs and **N** installs dependencies only.
 3. **Connect your client.** Check Selected UG and Profile. Back up the client settings, merge the services from nxak-profile.json and open a new session. The initial nxak-capabilities.json records local checks. Verify client access with the preflight at the end of the prompt above.
 4. **Adjust the setup.** Run **02-检查V2.cmd** for diagnostics. In v2/Start-V2.cmd, option 8 regenerates Standard, 3 selects packs and 6 opens offline preview without NX.
@@ -140,7 +143,7 @@ Standard includes the [drawing service](v2/DRAWING771.md). Interactive execution
 
 **The C# backend supports 23 of the 29 background recipes.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
 
-**Release v2.1.0 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
+**Release v2.1.1 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
 
 - **Drawing to background PRT.** A vision agent reads dimensions and three views independently from the drawing. Supported plans can run after review and authorization. Examples include angled holes, sloped cuts and spherical pockets. C# compound recipes also support oriented extrusions, arc profiles and a Bézier surface defined by a 4×4 grid of control heights.
 - **Inspection and corrections.** Reopen a copy to check declared geometry and holes. Comparing outer silhouettes requires separate crops of the three views from the original PNG. Eligible through-hole or polygon corrections allow one approved rebuild while preserving the source. Check threads, tolerances and unresolved details manually. See [drawing workflow and limits](v2/DRAWING771.md).
@@ -176,7 +179,9 @@ See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-
 
 ## Roll back
 
-**From v2.1.0 to v2.0.0** · Finish active jobs and save your parts. Disable the v2.1.0 connectors. Restore the v2.0.0 installation, client settings, job directory and matching Journal. Open a fresh session and repeat the background schema check and box preflight above. Keep the v2.1.0 folder for its job records.
+**From v2.1.1 to v2.1.0** · Finish active jobs and save your parts. Disable the v2.1.1 connectors, then restore the separate [v2.1.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0) installation, client settings, job directory and matching Journal. Start a new session and repeat the background schema check and 1,200 mm³ box preflight. Keep the v2.1.1 directory for its job records.
+
+**From v2.1.0 to v2.0.0** · Finish active jobs and save your parts. Disable the v2.1.0 connectors. Restore the [v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0) installation, client settings, job directory and matching Journal. Open a fresh session and repeat the background schema check and box preflight above. Keep the v2.1.0 folder for its job records.
 
 **From Beta 7 to Beta 6** · Finish active tasks and save your work. Disable the Beta 7 connectors, then restore the separate [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) installation, matching client settings and original job directory. [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4) remains available.
 
