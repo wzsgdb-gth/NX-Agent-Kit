@@ -90,6 +90,24 @@ def section_matrix_job(root, task_id, expectations):
     return matrix.summarize(receipts, expectations)
 
 
+def _edge_diagnostics(frame, observations, group):
+    """Explain ambiguous probes only after the full acquisition schedule replays."""
+    rows = [row for report in group for row in report["rows"]]
+    offsets = frame["offsets"]
+    details = []
+    for index, transition in enumerate(observations):
+        lo, hi = offsets[2*index:2*index+2]
+        samples = [r for r in rows if lo <= r["offset"] <= hi]
+        if not transition["uncertain"] and not any(r["uncertain"] for r in samples):
+            continue
+        details.append(dict(edge=index+1, unresolved=transition["uncertain"],
+                            bracket_width_mm=transition["hi"]-transition["lo"],
+                            probes=[dict(offset_mm=r["offset"], reason=r["reason"],
+                                         material=None if r["uncertain"] else bool(r["intervals"]))
+                                    for r in samples]))
+    return dict(probe_count=len(rows), exceptions=details)
+
+
 def projection_job(root, task_id, projection, drawing_json="", plan_digest=""):
     """Only fresh, drawing-bound solid measurements. No CAD writes."""
     import projection776
@@ -129,7 +147,8 @@ def projection_job(root, task_id, projection, drawing_json="", plan_digest=""):
         import section_probe776 as probe
         observations = probe.verify_refinement(frames, [r["section"] for r in receipts])
         checks = [dict(projection776.compare_edges(s, obs), frame=s["frame"],
-                       transitions=obs) for s, obs in zip(specs, observations)]
+                       transitions=obs, diagnostics=_edge_diagnostics(s["frame"], obs, r["section"]))
+                  for s, obs, r in zip(specs, observations, receipts)]
     else:
         checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
     counts = {key: sum(c["counts"][key] for c in checks)

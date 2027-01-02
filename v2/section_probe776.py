@@ -120,7 +120,13 @@ def _trace(m, tag, base, axis, start, sign, body, cache):
         t = _dot(_sub(pt, base), axis)
         if not -4e6 <= t <= 4e6 or sign*(t-start) < 0:
             raise _Ambiguous("invalid_hit")
-        if abs(_dot(axis, normal)) <= 1e-7:
+        # Test the angle independently of the UF normal's length. Scale
+        # first so finite tiny or large components can be squared safely.
+        scale = max(abs(x) for x in normal)
+        if not scale:
+            raise _Ambiguous("invalid_hit")
+        scaled = [x/scale for x in normal]
+        if abs(_dot(axis, scaled))/math.sqrt(_dot(scaled, scaled)) <= 1e-7:
             raise _Ambiguous("tangent_or_boundary")
         residual = _sub(pt, _at(base, axis, t))
         error = max(error, math.sqrt(_dot(residual, residual)))

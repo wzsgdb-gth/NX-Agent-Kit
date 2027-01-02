@@ -75,6 +75,8 @@ class InspectJob(TestCase):
             self.assertEqual(launch.call_count,1)
             self.assertEqual(out["counts"],dict(verified=6,mismatch=0,uncertain=0))
             self.assertEqual(out["scope"],"sampled_projection_edges")
+            for report in out["reports"]:
+                self.assertEqual(report["diagnostics"], dict(probe_count=22, exceptions=[]))
             self.assertEqual(out["projection_sha256"],background_shapes.digest(
                 [projection776.validate_edges(s) for s in targets]))
             self.assertFalse(out["whole_drawing_verified"] or out["submitted"])
@@ -106,6 +108,28 @@ class InspectJob(TestCase):
             launch.side_effect=self.run_copy
             with self.assertRaises(ValueError):
                 inspect.projection_job(self.root,self.key,targets)
+
+    def test_diagnostics_distinguish_recovery_and_failed_witness(self):
+        from section_probe776 import refine, verify_refinement
+        frames = [dict(origin=[0,y,0],axis=[0,0,1],up=[1,0,0],offsets=[-2.,0.,1.,3.])
+                  for y in (0,1)]
+        def measure(frame):
+            rows = []
+            for x in frame["offsets"]:
+                bad = x in (-1.,2.,1.75)
+                rows.append(dict(offset=x, intervals=[[0.,1.]] if -1<x<2 and not bad else [],
+                                 uncertain=bad, reason="containment_mismatch" if bad else "",
+                                 error_mm=None if bad else 0.))
+            return dict(method="uf_trace_bidirectional",units="mm",spec=frame,rows=rows,
+                        uncertain=any(r["uncertain"] for r in rows),max_error_mm=0.,tolerance_mm=.0001)
+        groups = refine(frames, measure)
+        pairs = verify_refinement(frames, groups)
+        diag = inspect._edge_diagnostics(frames[0],pairs[0],groups[0])
+        recovered, failed = diag["exceptions"]
+        self.assertEqual([(d["edge"],d["unresolved"]) for d in (recovered,failed)],[(1,False),(2,True)])
+        self.assertEqual([p["offset_mm"] for p in failed["probes"] if p["material"] is None],[2.,1.75])
+        self.assertEqual(failed["probes"][-2]["reason"],"containment_mismatch")
+        self.assertEqual(diag["probe_count"],sum(len(d["probes"]) for d in diag["exceptions"]))
 
     def test_projection_bound_copy_and_drift(self):
         frames = [dict(origin=[0,y,0],axis=[0,0,1],up=[1,0,0],offsets=[2,45]) for y in (5,15)]

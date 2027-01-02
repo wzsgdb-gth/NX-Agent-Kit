@@ -387,3 +387,22 @@ class RefinementTests(TestCase):
         self.assertEqual([len(r["rows"]) for r in groups[0][:3]], [62, 64, 29])
         self.assertTrue(all(len(r["rows"]) <= 64 for g in groups for r in g))
         self.assertEqual(len(probe.verify_refinement(frames, groups)[0]), 31)
+
+
+class RayNormalScale(TestCase):
+    def trace(self, normal):
+        hit = NS(HitBody=7, HitFace=11, HitPoint=[0., 0., 0.], HitNormal=normal)
+        m = NS(TraceARay=lambda *args: (1, [hit]))
+        return probe._trace(m, 7, [0., 0., 0.], [1., 0., 0.], -1., 1, None, {})
+
+    def test_angle_independent_of_finite_normal_length(self):
+        for scale in (1e-250, 1., 100., 1e250):
+            with self.subTest(scale=scale):
+                self.assertRaisesRegex(probe._Ambiguous, "tangent_or_boundary",
+                                       self.trace, [1e-8*scale, scale, 0.])
+                self.trace([-1e-6*scale, scale, 0.])
+
+    def test_zero_and_nonfinite_normals(self):
+        for v in (0., float("inf"), -float("inf"), float("nan")):
+            with self.subTest(x=v):
+                self.assertRaisesRegex(probe._Ambiguous, "invalid_hit", self.trace, [v, 0., 0.])
