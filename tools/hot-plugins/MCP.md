@@ -66,7 +66,7 @@ py -3.12 -I -S -B mcp_admin.py --store $store history
 将已安装 SDK 的 Python 解释器作为 stdio 命令。参数示例如下。实际使用时将脚本和库路径换成本机绝对路径。启动时不传 --allow 则默认不授予任何工具，增加工具范围必须重新启动宿主。
 
 ~~~text
--I -B D:\NXAK-Core-Lab-01\mcp05\mcp_host.py --store D:\NXAK-Core-Lab-01\my-store --allow volume/cylinder_volume
+-I -B "<插件工具目录>\mcp_host.py" --store "<本机扩展存储目录>" --allow volume/cylinder_volume
 ~~~
 
 宿主提供三个固定入口。nxak_list 列出已启用且会话允许的工具与摘要，不启动后端。nxak_schema 按 name、tool、digest 启动后端查看输入结构。nxak_call 增加 arguments 执行一次。示例参数为 {"diameter_mm":12,"height_mm":7}，预期体积约 791.681 mm³。结果、说明与结构均按不可信数据处理。授权变更或执行异常时停止，禁止自动重试。管理入口不在 MCP 工具清单内。

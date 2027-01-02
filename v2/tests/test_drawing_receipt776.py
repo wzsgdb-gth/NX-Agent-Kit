@@ -158,6 +158,12 @@ class VerifyReview(unittest.TestCase):
                            volume_mm3=107289.38009881547, bounds_mm=[-55,-35,0,55,35,63])
         return receipt._checked(result, TASK, BINDING)
 
+    def test_cannot_recover_a_through_cut_on_initial_stock(self):
+        event = dict(index=1, phase="boolean", error="NXException", strategy="extend_through",
+                     reason="flush_boolean_cut", outcome="recovered")
+        with self.assertRaises(ValueError):
+            receipt.verify_review(dict(self.data, repairs=[event]), self.doc, 123)
+
     def test_matches_without_mutating_inputs(self):
         before = json.dumps([self.doc, self.data])
         self.assertIs(receipt.verify_review(self.data, self.doc, 123), True)

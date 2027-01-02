@@ -218,6 +218,15 @@ def verify_review(data, document, pid):
         _validate(data)
         _require(data["pid"] == pid)
         steps, summary = plan771.compile_plan(document)
+        import repair771
+        for event in data["repairs"]:
+            if event["strategy"] == "none":
+                continue
+            i = event["index"]
+            op = steps[i - 1]
+            retry = (repair771._through(steps, i, op) if event["strategy"] == "extend_through"
+                     else repair771._reversed(op))
+            _require(retry["strategy"] == event["strategy"] and retry["candidate"] != op)
         for key in ("digest", "operations", "image_sha256", "volume_checked",
                     "chain_count", "hole_count", "unchecked_cuts"):
             _require(data[key] == summary[key])

@@ -146,6 +146,11 @@ class DrawingPlan(unittest.TestCase):
                 self.assertTrue(bridge.Session().status(task, self.raw, os.getpid())["review_matched"])
                 self.assertEqual(client.status(task, self.raw, os.getpid()+1)["state"], "unknown")
                 self.assertEqual(bridge.Session().status(task, self.raw)["state"], "unknown")
+                other = Path(tmp).resolve()/"other.png"
+                other.write_bytes(b"\x89PNG\r\n\x1a\nother")
+                self.assertEqual(bridge.Session(other).status(task, self.raw, os.getpid())["state"], "unknown")
+                with patch.object(live, "identity", return_value="changed"):
+                    self.assertEqual(client.status(task)["state"], "unknown")
                 with self.assertRaises(ValueError):
                     client.submit(key, task, os.getpid())
 

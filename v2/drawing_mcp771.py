@@ -196,7 +196,10 @@ class Session:
             matched = False
             if reviewed:
                 raw, pid = reviewed
-                if not drawing_receipt776.verify_review(data, plan771.parse(raw), pid):
+                doc = plan771.parse(raw)
+                if live.identity() != self.binding or (self.image and doc.get("image_sha256") != self.image[2]):
+                    raise ValueError("current implementation or selected image differs from review")
+                if not drawing_receipt776.verify_review(data, doc, pid):
                     raise ValueError("review mismatch")
                 matched = True
             return dict(data, review_matched=matched)
