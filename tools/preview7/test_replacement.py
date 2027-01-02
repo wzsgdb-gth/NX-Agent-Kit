@@ -20,7 +20,20 @@ class Replacement(unittest.TestCase):
 
     def test_inventory(self):
         data = inv.run(inv.ROOT / "docs/tools.json")
-        self.assertEqual(len(data["offline_api_matches"]), 7)
+        import audit_workbuddy_inputs as audit
+        import migration_schema
+        import workbuddy_api
+        from verify_workbuddy import API
+        additions = {"dev_api_search": ("kind", "all"), "dev_api_detail": ("compare_version", "")}
+        self.assertEqual(set(data["offline_api_matches"]), set(API) - additions.keys())
+        actual = audit.registered(workbuddy_api.create(inv.ROOT / "v2", self.base / "unused.sqlite"))
+        for name, (field, default) in additions.items():
+            schema = dict(actual[name])
+            schema["properties"] = dict(schema["properties"])
+            self.assertNotIn(field, schema["required"])
+            optional = schema["properties"].pop(field)
+            self.assertEqual((optional["type"], optional["default"]), ("string", default))
+            self.assertTrue(migration_schema.compare(API[name], schema)["equal"], name)
         self.assertEqual(len(data["offline_runtime_matches"]), 7)
         self.assertEqual(data["runtime_catalog"], 126)
         self.assertGreaterEqual(data["matching_inputs"], 108)

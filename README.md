@@ -1,8 +1,10 @@
-# NX-Agent-Kit v2.0.0 正式版
+# NX-Agent-Kit v0.7.76-preview.1 预览版
+
+**预览版 · [稳定版 v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)**　新增重开后偏孔诊断和分段孔壁核对。双版本已测试单条直凸棱变半径圆角及部分面圆角。复杂交汇边仍需复核。独立盲测 0/50，请在新目录用测试件试用。
 
 **用 Codex、WorkBuddy 等 AI Agent 在 Siemens NX（UG）里建模。** 给 Agent 一张工程图或一组尺寸，先核对它读出的标注和建模计划。确认后，Agent 可通过本机 MCP 选择 NX 版本，在后台生成 PRT，重开副本检查孔位与几何。要操作当前工作件，可在 UG 前台审阅并分步执行。
 
-**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0/NX-Agent-Kit-v2.0.0.zip)** · [手动安装](#第一次使用) · [选装与排障](docs/V2-STANDARD-0773.md) · [实测范围](#实测范围) · [English](README.en.md)
+**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · v0.7.76-preview.1](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v0.7.76-preview.1/NX-Agent-Kit-v2-0.7.76-candidate.zip)** · [手动安装](#第一次使用) · [选装与排障](docs/V2-STANDARD-0773.md) · [实测范围](#实测范围) · [English](README.en.md)
 
 > [!WARNING]
 > **仅限 WorkBuddy 用户，建议优先使用后台建模。** 本机实测通过实时桥在 UG 前台分步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。需要现场演示或操作当前工作件时再考虑前台建模。
@@ -20,18 +22,18 @@
 - **从图纸到后台 PRT**　视觉 Agent 从原图独立读出尺寸和三视图，审阅通过后可按授权提交支持的计划。可处理部分斜孔、斜切和球窝。C# 组合建模另支持空间拉伸、圆弧轮廓和用 4×4 控制高度定义的 Bézier 曲面。
 - **核对与纠错**　可重开副本核对声明的孔位和几何。原 PNG 三视图外轮廓需单独裁图比对。限符合条件的通孔或多边形轮廓，用户审批后可重建一次，保留原件。螺纹、公差和未标明的结构仍需人工核对。见[图纸流程与限制](v2/DRAWING771.md)。
 
-**默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、36 个工具，包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
+**默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、44 个工具（随环境而异），包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
 
 ## 一键安装提示词
 
-复制整段发给能操作本机的 Agent。正式版的内部版本为 0.7.75。已下载时可指定 ZIP 和同批校验文件所在目录。选择 UG 版本、信任连接器或刷新客户端时，可能需要你配合。
+复制整段发给能操作本机的 Agent。预览版的内部版本为 0.7.76。已下载时可指定 ZIP 和同批校验文件所在目录。选择 UG 版本、信任连接器或刷新客户端时，可能需要你配合。
 
 ~~~text
-请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit v2.0.0 正式版（内部版本 0.7.75），使用标准配置。
-若我指定了本地包或目录，只用其中的 NX-Agent-Kit-v2.0.0.zip 和同批可信 SHA256SUMS.txt。
+请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit v0.7.76-preview.1 预览版（内部版本 0.7.76），使用标准配置。
+若我指定了本地包或目录，只用其中的 NX-Agent-Kit-v2-0.7.76-candidate.zip 和同批可信 SHA256SUMS.txt。
 找不到指定的包、候选不唯一或缺校验文件时停下向我确认。
-仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0
-下载 NX-Agent-Kit-v2.0.0.zip 和 SHA256SUMS.txt。
+仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v0.7.76-preview.1
+下载 NX-Agent-Kit-v2-0.7.76-candidate.zip 和 SHA256SUMS.txt。
 按 ZIP 完整文件名查找唯一校验项，用 Get-FileHash -Algorithm SHA256 核对，不匹配就停止。
 完整解压到新的固定、个人专用、可写英文目录，保留旧版、配置和历史任务。
 在含 01-安装V2.cmd 的根目录读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，
@@ -57,7 +59,7 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，
 
 ## 第一次使用
 
-[v2.0.0 校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.0.0/SHA256SUMS.txt) · [回退到 Beta 7](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7)
+[v0.7.76-preview.1 校验文件 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v0.7.76-preview.1/SHA256SUMS.txt) · [回退到稳定版](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk，建议安装 py 启动器）、Python 依赖源和支持本机 stdio MCP 的客户端。实际建模需要已安装的 UG 和有效许可。
 
@@ -108,7 +110,7 @@ nxak_drawing_review 有 image_base64、batch_repair 和 outline_crops，
 
 ## 回退到旧版本
 
-**从 v2.0.0 回退到 Beta 7**　等任务结束并保存零件，停用正式版连接器，恢复 [Beta 7](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.7) 原安装、客户端配置、任务目录及对应 Journal。新开会话，核对后台 shape 和 params，再做 1200 mm³ 长方体预检。保留正式版目录以便查阅新任务。详见[升级与回退](docs/V2-STANDARD-0773.md#回退)。
+**从 v0.7.76-preview.1 回退到稳定版**　等任务结束并保存零件，停用预览版连接器，恢复 [稳定版](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0) 原安装、客户端配置、任务目录及对应 Journal。新开会话，核对后台 shape 和 params，再做 1200 mm³ 长方体预检。保留预览版目录以便查阅新任务。详见[升级与回退](docs/V2-STANDARD-0773.md#回退)。
 
 等待任务结束并保存工作。停用 Beta 7 连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 的独立目录、对应客户端配置和原任务目录。更早版本见 [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4)。
 

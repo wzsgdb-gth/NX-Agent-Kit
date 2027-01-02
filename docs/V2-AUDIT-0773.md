@@ -1,5 +1,7 @@
 # 07.73 · V1 与 V2 的 MCP 能力复审
 
+**0.7.76 预览版补充**　以下表格保留历史基线。本次离线核对为 32 个角色、151 个注册项，后台有 29 种配方。WorkBuddy 的 7 个 API 中，5 个输入签名与旧版完全一致。另两个分别增加可选参数 `dev_api_search.kind`（默认 `all`）和 `dev_api_detail.compare_version`（默认空字符串），保留原必填项。签名检查不代表已验证全部运行行为。
+
 **核查日期 2026-12-31，Windows 离线实测**。基线为 0.7.72 Beta 5。V1 归档分支 `origin/legacy/v1` 与本次开发分支的 [运行时目录](tools.json) 内容一致，Git 对象为 `d5b32b9faaab0f64f9f5c98949ef69629a48675b`。另有 [7 个 API 查询签名](../tools/preview7/verify_workbuddy.py)，单独统计。复审只在内存中注册工具，未启动 UG、读取用户零件、调用工具或更改客户端。
 
 ## 怎么判断用户遇到的问题

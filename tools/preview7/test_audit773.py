@@ -44,10 +44,10 @@ class Audit773(unittest.TestCase):
         data = self.report["summary"]
         self.assertEqual((data["v1_runtime"], data["v1_api"]), (126, 7))
         self.assertEqual(len(self.report["tools"]), 133)
-        self.assertEqual((data["native_roles"], data["native_registrations"]), (32, 147))
+        self.assertEqual((data["native_roles"], data["native_registrations"]), (32, 151))
         self.assertFalse(data["visible_verified"] or data["behavior_verified"])
         self.assertEqual((data["compact_tools"], data["compact_v1_runtime_names"]), (13, 4))
-        self.assertEqual((data["native_api_equal"], data["workbuddy_api_equal"]), (1, 7))
+        self.assertEqual((data["native_api_equal"], data["workbuddy_api_equal"]), (1, 5))
         self.assertEqual((data["native_runtime_equal"], data["workbuddy_runtime_equal"],
                           data["runtime_equal_any"]), (38, 97, 108))
         self.assertEqual(data["unmatched_by_role"], dict(drafting=4, drawings=3, motion=5,
@@ -57,7 +57,9 @@ class Audit773(unittest.TestCase):
         submit = self.report["summary"]["submit"]
         self.assertEqual(submit["workbuddy_runtime_fields"], ["height", "length", "width"])
         self.assertTrue({"params", "shape"} <= set(submit["background_fields"]))
-        self.assertEqual(len(set(submit["shapes"])), 23)
+        self.assertEqual(len(set(submit["shapes"])), 29)
+        self.assertEqual(set(submit["shapes"][23:]), {
+            "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"})
         self.assertIn("flange", submit["shapes"])
         rows = self.report["tools"]
         self.assertIn("shape", rows["nx_background_submit"]["native_diff"]["added"])
