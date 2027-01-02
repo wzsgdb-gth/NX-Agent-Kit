@@ -1,8 +1,8 @@
 # V2 标准版安装与排障
 
-本文适用于 v2.1.0 正式版（内部版本 0.7.76）。升级时请使用新目录，保留旧版配置与任务记录。
+本文适用于 v2.1.1 正式版（内部版本 0.7.76）。升级时请使用新目录，保留旧版配置与任务记录。
 
-[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/SHA256SUMS.txt) · [回退到 v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)
+[下载 Windows 安装包](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.1/NX-Agent-Kit-v2.1.1.zip) · [SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.1/SHA256SUMS.txt) · [回退到 v2.1.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0)
 
 推荐使用标准版通用 stdio MCP 配置。WorkBuddy 用户也可以选择[五连接器原生插件](V2-WORKBUDDY.md)。优先只选一种，避免同名工具混用。
 
@@ -11,15 +11,16 @@
 复制整段发给能操作本机的 Agent。已下载时可指定正式版 ZIP 和同批 SHA256SUMS.txt 所在目录。
 
 ~~~text
-请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit v2.1.0 正式版（内部版本 0.7.76），使用标准配置。
-若我指定了本地包或目录，只用其中的 NX-Agent-Kit-v2.1.0.zip 和同批可信 SHA256SUMS.txt。
+请在 Windows x64 为当前 Agent 安装 NX-Agent-Kit v2.1.1 正式版（内部版本 0.7.76），使用标准配置。
+若我指定了本地包或目录，只用其中的 NX-Agent-Kit-v2.1.1.zip 和同批可信 SHA256SUMS.txt。
 找不到指定的包、候选不唯一或缺校验文件时停下向我确认。
-仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0
-下载 NX-Agent-Kit-v2.1.0.zip 和 SHA256SUMS.txt。
+仅当我未指定本地包时，从 https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.1
+下载 NX-Agent-Kit-v2.1.1.zip 和 SHA256SUMS.txt。
 按 ZIP 完整文件名查找唯一校验项，用 Get-FileHash -Algorithm SHA256 核对，不匹配就停止。
 完整解压到新的固定、个人专用、可写英文目录，保留旧版、配置和历史任务。
 在含 01-安装V2.cmd 的根目录读 00-使用说明.txt 和 docs/V2-STANDARD-0773.md，
-核对包版本，审阅脚本。检查 Python 3.12、Tcl/Tk 和依赖源。确认无误后依次运行：
+核对说明首行的正式版 v2.1.1 和内部版本 0.7.76，任一不符就停止。
+审阅脚本，检查 Python 3.12、py 启动器、Tcl/Tk 和依赖源。检查通过后依次运行以下命令。
 .\01-安装V2.cmd --no-pause
 .\v2\.venv\Scripts\python.exe -I -B .\v2\auto_setup69.py --standard
 若 status 为 ambiguous，让我选 UG，再给第二条命令加 --root "所选安装目录"。
@@ -48,7 +49,7 @@ nxak_drawing_review 有 image_base64、batch_repair、outline_crops 和 projecti
 
 准备 Windows x64、Python 3.12（含 Tcl/Tk 和 py 启动器）、可用的 Python 依赖源以及支持本机 stdio 的 MCP 客户端。真实建模需要相应的 NX 安装与许可。
 
-核对下载包的 SHA-256 后，完整解压到新的个人专用可写英文目录。保留旧安装、配置和任务目录。双击 01-安装V2.cmd，依赖自检后按 **Y** 生成标准配置。**C** 为原精简版，**P** 自选扩展，**N** 只安装依赖。已有环境可用 v2/Start-V2.cmd，选 8 生成标准版，选 3 自选。若检测到多套 UG，先按编号选择目标安装。生成器不会替用户修改客户端，未找到 UG 可用选项 6 离线预览。
+核对 `NX-Agent-Kit-v2.1.1.zip` 的 SHA-256 后，完整解压到新的个人专用可写英文目录，例如 `D:\NXAK\v2.1.1`。保留旧安装、配置和任务目录。双击 01-安装V2.cmd，查看安装引导中的建模能力和扩展说明。CNC 刀路、后处理和 NC 输出需[自行接入 CAM 工具](EXTERNAL-SKILLS.md)。依赖自检后按 **Y** 生成标准配置。**C** 为原精简版，**P** 自选扩展，**N** 只安装依赖。已有环境可用 v2/Start-V2.cmd，选 8 生成标准版，选 3 自选。若检测到多套 UG，先按编号选择目标安装。生成器不会替用户修改客户端，未找到 UG 可用选项 6 离线预览。
 
 - 当本机有可用的 Runner 和文档且未移除扩展时，标准版实测为 8 个服务、44 个工具（随环境而异）。已注册工具仍有各自的授权和工作件要求。
 - 把 Profile 指向的 nxak-profile.json 中需要的服务合并到支持 stdio 的客户端并刷新会话。初次生成目录内的 nxak-capabilities.json 记录当时的工具和诊断结果，不能作为授权或客户端已加载的证明。
@@ -102,9 +103,11 @@ P 菜单或 --with-pack 可选 legacy-drawing（7 项制图）、legacy-motion�
 
 ## 回退
 
-**升级到 v2.1.0**　待当前任务结束，保存零件，备份客户端配置并记下原 Profile、UG Build 和后台任务目录。新包独立解压，重新生成标准配置。确认切换后停用旧连接器，接入新配置并重开会话，执行上方预检。不要复用旧虚拟环境或直接覆盖旧目录。
+**升级到 v2.1.1**　待当前任务结束，保存零件，备份客户端配置并记下原 Profile、UG Build 和后台任务目录。新包独立解压，重新生成标准配置。确认切换后停用旧连接器，接入新配置并重开会话，执行上方预检。不要复用旧虚拟环境或直接覆盖旧目录。
 
-**恢复 v2.0.0**　等新任务结束，保存工作，停用 v2.1.0 服务，恢复 v2.0.0 安装、配置和原任务目录。前台操作使用配套 Journal。新会话重查所选安装、后台 shape、params 及 1200 mm³ 预检。保留 v2.1.0 目录和任务号，切换配置不会撤销已保存的零件修改。
+**恢复 v2.1.0**　等任务结束并保存工作，停用 v2.1.1 服务，恢复原安装和配套 Journal、客户端配置及任务目录。需要重装时请另取 [v2.1.0 ZIP](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip) 和[同版校验文件](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/SHA256SUMS.txt)。新开会话复查 UG 版本、后台参数和 1200 mm³ 预检。保留 v2.1.1 任务目录，不要重提历史任务。
+
+**恢复 v2.0.0**　等新任务结束，保存工作，停用 v2.1.0 服务，恢复 [v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0) 安装、配置和原任务目录。前台操作使用配套 Journal。新会话重查所选安装、后台 shape、params 及 1200 mm³ 预检。保留 v2.1.0 目录和任务号，切换配置不会撤销已保存的零件修改。
 
 等待任务结束并保留模型，停用 Beta 7 的连接器，恢复 [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) 对应的引擎和配置。不要混用不同发布版的插件及引擎。
 

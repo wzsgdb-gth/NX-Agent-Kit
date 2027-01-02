@@ -7,7 +7,7 @@ if /i "%~1"=="--no-pause" set "batch=1"
 set "PYTHONUTF8=1"
 set "PYTHONPATH="
 set "PYTHONHOME="
-echo NX-Agent-Kit v2.1.0 (0.7.76) ^| Windows setup
+echo NX-Agent-Kit v2.1.1 (0.7.76) ^| Windows setup
 echo Installs MCP and WorkBuddy dependencies into v2\.venv. Requires internet or a local package source.
 echo Does not change client settings, V1 or UG.
 if not exist "%~dp0v2\bootstrap.py" goto incomplete

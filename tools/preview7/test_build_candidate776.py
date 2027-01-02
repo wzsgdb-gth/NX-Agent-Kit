@@ -21,7 +21,7 @@ class Candidate776(unittest.TestCase):
 
     def test_stable_promotes_the_reviewed_preview_engine(self):
         self.assertEqual(candidate._target(False), (
-            plugin.CANDIDATE_ENGINE, "NX-Agent-Kit-v2.1.0.zip"))
+            plugin.CANDIDATE_ENGINE, "NX-Agent-Kit-v2.1.1.zip"))
         self.assertNotEqual(candidate._target(True)[1], candidate.NAME)
         for mode in (False, True):
             with patch.object(plugin, "CANDIDATE_ENGINE", "a"*64):

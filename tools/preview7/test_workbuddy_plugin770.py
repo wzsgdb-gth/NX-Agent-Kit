@@ -1,4 +1,4 @@
-"""Regression tests for the v2.1.0 CLI and historical plugin interfaces."""
+"""Regression tests for the v2.1.1 CLI and historical plugin interfaces."""
 import json
 from pathlib import Path
 import sys

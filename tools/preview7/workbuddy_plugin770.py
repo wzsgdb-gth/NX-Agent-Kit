@@ -1,4 +1,4 @@
-"""Build local WorkBuddy plugins for v2.1.0. Never modify client settings."""
+"""Build local WorkBuddy plugins for v2.1.1. Never modify client settings."""
 import argparse
 import asyncio
 import json
