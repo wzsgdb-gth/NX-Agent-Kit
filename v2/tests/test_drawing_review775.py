@@ -142,6 +142,43 @@ class CompoundSource(unittest.TestCase):
         with self.assertRaises(ValueError):
             background.bind_drawing(args, raw, r["digest"])
 
+    def test_radial_repair_needs_review_and_original_dimensions(self):
+        import math
+        s = bridge.Session()
+        drawing = self.doc["drawing"]
+        drawing["levels"] = [dict(id="A", z_mm=0, tolerance_mm=.02, estimated=False)]
+        drawing["radial_groups"] = [dict(id="circle", center=[10,6], diameter=10,
+            phase_deg=0, kind="bore", estimated=False, members=[2,3], tolerance_mm=.02)]
+        params = self.doc["compound"]
+        first = params["steps"][1]
+        first["origin"] = [14.6,6,-1]
+        params["steps"].append(dict(first, origin=[5,6,-1]))
+        params["expected_mm3"] = 1200 - 40*math.pi
+        drawing["dimensions"][1]["refs"].append([3,"d"])
+        raw = json.dumps(self.doc)
+        with self.assertRaises(ValueError):
+            s.review(raw, image_base64=self.encoded)
+        r = s.review(raw, image_base64=self.encoded, suggest_repair=True)
+        self.assertFalse(r["reviewed"] or r["submitted"] or r["nx_executed"])
+        self.assertIsNone(s.pending)
+        repair = r["repair"]
+        fixed = repair["candidate_document"]
+        self.assertEqual(fixed["compound"]["steps"][1]["origin"], [15,6,-1])
+        self.assertEqual(fixed["section_matrix"], self.doc["section_matrix"])
+        renewed = s.review(json.dumps(fixed), image_base64=self.encoded)
+        self.assertEqual(renewed["digest"], repair["candidate_digest"])
+        self.assertEqual((renewed["plane_levels"], renewed["radial_members"]), (1,2))
+        self.assertIsNone(s.pending)
+        args = renewed["background"]["submit_arguments"]
+        with self.assertRaises(ValueError):
+            background.bind_drawing(args, raw, renewed["digest"])
+        fixed["drawing"]["levels"][0]["z_mm"] = 1
+        with self.assertRaises(ValueError):
+            background.bind_drawing(args, json.dumps(fixed), renewed["digest"])
+        drawing["dimensions"].append(dict(id="X",value=14.6,refs=[[2,"origin",0]],estimated=False))
+        with self.assertRaises(ValueError):
+            s.review(json.dumps(self.doc), image_base64=self.encoded, suggest_repair=True)
+
     def test_route_limits(self):
         import drawing_review775 as review
         import plan771

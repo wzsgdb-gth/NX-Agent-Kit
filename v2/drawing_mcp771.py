@@ -68,6 +68,15 @@ class Session:
             try:
                 steps, summary, background = drawing_review775.compile_background(model, digest)
             except ValueError as error:
+                if (suggest_repair or batch_repair) and "compound" in model:
+                    import radial_repair776
+                    repair = radial_repair776.suggest(model)
+                    if repair:
+                        fixed, renewed = drawing_review775.split(repair["candidate_document"])
+                        drawing_review775.compile_background(fixed, renewed)
+                        repair["candidate_digest"] = renewed
+                        return dict(reviewed=False, diagnostic=str(error), repair=repair,
+                                    submitted=False, nx_executed=False)
                 if (suggest_repair or batch_repair) and "angled" not in model and "compound" not in model:
                     from drawing_repair775 import suggest, suggest_batch
                     repair = (suggest_batch if batch_repair else suggest)(model)

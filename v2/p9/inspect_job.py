@@ -168,17 +168,31 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
         raise ValueError("compound drawing volume mismatch")
     sha = result["artifact_sha256"]
     original = json.dumps(result, sort_keys=True, allow_nan=False)
+    drawing = model["drawing"]
+    extra = {}
     if "reopened_mm3" in result:
         if result.get("reopened") is not True:
             raise ValueError("invalid compound reopen evidence")
         measured = result["reopened_mm3"]
+        shapes.verify_volume(measured, expected)
+        if not compound69._same(measured, volume):
+            raise ValueError("reopened drawing volume mismatch")
         volume_source = "reopened_receipt"
-    else:
+    if "reopened_mm3" not in result or "radial_groups" in drawing or "levels" in drawing:
         survey = survey_job(root, task_id)
         if survey["artifact_sha256"] != sha or survey["task_id"] != task_id:
             raise ValueError("compound survey identity changed")
-        measured = survey["measurements"]["volume_mm3"]
+        observed = survey["measurements"]
+        measured = observed["volume_mm3"]
         volume_source = "reopened_survey"
+        if "radial_groups" in drawing:
+            import radial_plan776
+            import radial_verify776
+            rows = radial_plan776.compile_groups(params["steps"], drawing["radial_groups"])
+            extra["radial_groups"] = radial_verify776.verify(rows, observed)
+        if "levels" in drawing:
+            import levels776
+            extra["levels"] = levels776.verify(drawing["levels"], observed)
     shapes.verify_volume(measured, expected)
     if not compound69._same(measured, expected) or not compound69._same(measured, volume):
         raise ValueError("reopened drawing volume mismatch")
@@ -189,8 +203,12 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
             or shapes.digest(shapes.read_json(request_file)) != request_sha):
         raise ValueError("compound drawing identity changed during inspection")
     ok = matrix["verified"] is True and matrix["status"] == "verified" and not matrix["uncertain"]
-    check = dict(ok=ok, verified=ok, scope="sampled_section_matrix", section_matrix=matrix,
-                 issues=[] if ok else [dict(code="section_matrix_" + matrix["status"])],
+    issues = [] if ok else [dict(code="section_matrix_" + matrix["status"])]
+    for name, report in extra.items():
+        if report["verified"] is not True or report["issues"]:
+            issues.append(dict(code=name + "_mismatch"))
+    check = dict(ok=not issues, verified=not issues, scope="sampled_section_matrix", section_matrix=matrix,
+                 issues=issues, **extra,
                  image_verified=False, whole_drawing_verified=False,
                  reference_views=dict(verified=False, reason="no_independent_views"))
     return dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched", **binding,

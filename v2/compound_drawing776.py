@@ -110,7 +110,10 @@ def compile_review(doc):
             or image in ("0"*64, "f"*64, hashlib.sha256(b"").hexdigest())):
         raise ValueError("invalid drawing image digest")
     drawing, compound = doc["drawing"], doc["compound"]
-    _fields(drawing, "title units dimensions")
+    if type(drawing) is not dict:
+        raise ValueError("expected drawing")
+    _fields({k:v for k,v in drawing.items() if k not in ("radial_groups", "levels")},
+            "title units dimensions")
     title = drawing["title"]
     if type(title) is not str or not title.strip() or len(title) > 128 or drawing["units"] != "mm":
         raise ValueError("expected a drawing title and mm units")
@@ -135,6 +138,13 @@ def compile_review(doc):
             raise ValueError("expected measured material evidence on the same drawing")
     summary = dict(title=title, image_sha256=image, operations=len(steps),
                    dimensions=len(drawing["dimensions"]), sections=len(sections))
+    if "radial_groups" in drawing:
+        from radial_plan776 import compile_groups
+        rows = compile_groups(steps, drawing["radial_groups"])
+        summary["radial_members"] = len(rows)
+    if "levels" in drawing:
+        import levels776
+        summary["plane_levels"] = len(levels776.validate(drawing["levels"]))
     candidate = dict(ready=True, submit_arguments=request,
                      scope="declared_dimensions_and_sections", submitted=False,
                      execution_verified=False, drawing_verified=False)

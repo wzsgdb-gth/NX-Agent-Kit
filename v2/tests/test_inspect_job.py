@@ -96,7 +96,7 @@ class InspectJob(TestCase):
             with self.assertRaises(ValueError):
                 inspect.section_matrix_job(self.root,self.key,expected)
 
-    def compound_drawing(self):
+    def compound_drawing(self, **declarations):
         import drawing_review775 as review
         frames = [dict(origin=[0,y,0],axis=[1,0,0],up=[0,0,1],offsets=[2]) for y in (1,6)]
         sections, observations = [], []
@@ -113,6 +113,7 @@ class InspectJob(TestCase):
             dict(id="width",value=12,estimated=False,refs=[[1,"w"]]),
             dict(id="bore",value=4,estimated=False,refs=[[2,"d"]])]),
             compound=params,section_matrix=sections,image_sha256="1"*64)
+        doc["drawing"].update(declarations)
         raw = " "*26000 + json.dumps(doc)
         digest = review.split(doc)[1]
         request = dict(shape="compound",params=params)
@@ -126,6 +127,24 @@ class InspectJob(TestCase):
         def query():
             return inspect.inspect_drawing(self.root,self.key,raw,digest)
         return query,observations,volume
+
+    def test_declared_levels_mandatory_even_if_volume_and_sections_match(self):
+        query, observations, volume = self.compound_drawing(levels=[
+            dict(id="floor", z_mm=5, tolerance_mm=.02, estimated=False)])
+        status = dict(bg.status(self.key,True),reopened=True,reopened_mm3=volume)
+        face = dict(kind="Planar", uf_type=22, axis=[0,0,1], point=[1,1,5], sign=1,
+                    bounds=[0,0,5,20,12,5])
+        survey = dict(volume_mm3=volume,body_count=1,consistency_faults=0,units="mm",
+                      bounds_mm=[0,0,0,20,12,5], faces=[face])
+        for z in (5, 4):
+            face["bounds"][2] = face["bounds"][5] = face["point"][2] = z
+            with patch.object(bg,"status",return_value=status), patch.object(
+                    inspect, "_read_snapshot", side_effect=[survey,observations]) as read:
+                report = query()["drawing_check"]
+                self.assertEqual(read.call_count, 2)
+                self.assertTrue(report["section_matrix"]["verified"])
+                self.assertEqual(report["levels"]["verified"], z == 5)
+                self.assertEqual(report["verified"], z == 5)
 
     def test_compound_drawing_reopens_and_checks_sampled_sections_only(self):
         query,observations,volume = self.compound_drawing()

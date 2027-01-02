@@ -159,3 +159,22 @@ $python = '.\.venv\Scripts\python.exe'
 3. compound 使用 [组合计划](COMPOUND.md) 的 steps 和 expected_mm3，保持原执行器的能力范围和任务大小限制。组合图纸文档最多 65536 字节，普通图纸及实时桥上限不变。section_matrix 填写 2 至 8 组独立剖面，共不超过 64 行，每行说明原图证据、位置及材料区间。
 4. 仅在审阅成功且 background.ready 时，按授权提交一次 background.submit_arguments，并传 drawing_json 和 plan_digest。状态不明时只查询原任务号。确认 completed 和 artifact_integrity=matched 后，用同一后台的 nx_background_inspect 传 task_id、原 drawing_json 和 plan_digest。不得给无绑定的历史任务补签。
 5. 检查可能启动一次后台剖面测量；没有重开体积证据时还会先重开副本测量体积。只在 drawing_check.verified=true 时报告已声明体积与抽样区间通过。分别列出未覆盖的特征和尺寸。whole_drawing_verified 保持 false，符号螺纹不代表真实牙型。
+
+### 分布圆、相切平面和台阶
+
+在组合件的 drawing 中可追加 radial_groups 和 levels。先从原图独立读出基准与尺寸，再写建模步骤。分布圆和铣平面内切圆分别登记；若引线或基准含糊，列出不确定项，不能用模型反推测量目标。以下字段片段仅说明格式。
+
+~~~json
+{
+  "radial_groups": [
+    {"id":"bolt","kind":"bore","center":[0,0],"diameter":48,"phase_deg":30,"members":[2,3,4],"tolerance_mm":0.02,"estimated":false},
+    {"id":"pads","kind":"flat","center":[0,0],"diameter":72,"phase_deg":0,"members":[5,6,7],"tolerance_mm":0.02,"estimated":false}
+  ],
+  "levels":[{"id":"floor","z_mm":6,"tolerance_mm":0.02,"estimated":false}]
+}
+~~~
+
+- 每组 2 至 64 个减料步骤，按 +Z 俯视从 +X 逆时针均分，phase_deg 是第一项角度。members 从 1 起算，不能重复。bore 使用竖直 cylinder，diameter 表示孔心分布圆直径，孔径另按步骤及尺寸引用检查。flat 使用 Z 轴 section_prism，diameter 表示中心到直线切边的距离乘二，保留中心侧材料。圆弧缺口不能当成完整孔。
+- levels 声明 1 至 32 个绝对 Z 高度，公差区间不得重叠。两类公差都须大于 0 且不超过 0.25 mm。水平面存在不证明其轮廓或归属。孔深和材料范围仍须用独立剖面核对。
+- 可在审阅时设 suggest_repair=true。仅对简单长方体或竖直圆柱上的孤立贯穿孔尝试小幅移心，校验边距、孔间距、体积和原始尺寸。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
+- 含上述声明时，nx_background_inspect 从隔离副本测量面和边，再核对抽样剖面。检查 drawing_check.radial_groups 和 drawing_check.levels（按声明返回）。任一失败都不能宣称通过。孔心及直径、平面位置与指令的偏差还受 0.002 mm 限制。结果仅覆盖已声明项目，不证明整图、孔深、真实牙型或表面质量。
