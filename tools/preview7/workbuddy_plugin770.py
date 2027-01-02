@@ -20,7 +20,7 @@ LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
 CANDIDATE_VERSION = "0.7.76"
 # Set only after reviewing the complete, frozen engine. Never take a hash
 # from argv, environment, the supplied archive or a sibling checksum file.
-CANDIDATE_ENGINE = None
+CANDIDATE_ENGINE = "c132e6878b85a652f4ee21d0b055de54a61073555b1b0774cd70b91252e0d979"
 CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim"]
 GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface")
 SKILL_SECTION = "## 0.7.76 候选插件"
