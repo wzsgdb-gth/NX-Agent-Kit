@@ -45,6 +45,20 @@ class InspectJob(TestCase):
         self.assertFalse(os.path.samefile(directory / "input.prt", self.original))
         (directory / "inspection.json").write_text(json.dumps(self.data))
 
+    def test_sections_bind_to_reopened_copy(self):
+        spec = dict(origin=[0,1,0],axis=[1,0,0],up=[0,0,1],offsets=[2])
+        row = dict(offset=2, intervals=[[0,40]], uncertain=False, reason="", error_mm=0.)
+        self.data = dict(method="uf_trace_bidirectional",units="mm",spec=spec,rows=[row],
+                         uncertain=False,max_error_mm=0.,tolerance_mm=.0001)
+        with patch.object(inspect.subprocess,"run",side_effect=self.run_copy):
+            evidence = inspect.section_job(self.root,self.key,spec)
+            self.assertEqual(evidence["section"]["rows"],[row])
+            self.assertEqual(evidence["artifact_sha256"],self.digest)
+            row["offset"] = 3
+            with self.assertRaises(ValueError):
+                inspect.section_job(self.root,self.key,spec)
+        self.assertEqual(self.original.read_bytes(),b"original")
+
     def test_reopened_expressions_must_match(self):
         from types import SimpleNamespace
         for kind in ("native_hub", "native_shaft"):

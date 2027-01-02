@@ -110,3 +110,8 @@ expect(60*60*h-n*pi*2.5**2*h)
 - guide 的 nxak_check_surface 接收 params={ "a": 曲面参数, "uv": [[0.5,0.5]] }。比较接缝时给出 a、b、edge_a、edge_b，边界为 u0、u1、v0 或 v1。必要时显式 reverse=true。只比较指定控制网的对应参数采样，奇异处可能无法判定，不代表整个区间通过。
 - 独立 shape=face_offset。params 包含已完成任务的 source_task_id、source_sha256 和 offset。offset 给出平面内部点 point、外法线 normal、沿该法线的有符号距离 distance、独立体积 before_mm3 和 after_mm3。仅在新副本改一个平面，重开核对原生 OFFSET 和结果。拒绝任意文件路径。
 - 独立 shape=heal_hole。params 包含 source_task_id、source_sha256 和 heal。heal 给出入口圆心 origin、指向出口的 axis、直径 diameter、孔深 depth、修补前后体积 before_mm3 和 after_mm3。仅删除并修补两平行平面间的完整直圆柱通孔。不要用于沉孔、盲孔、相交孔或斜切孔口。返回 heal.hole_removed 和副本重开证据。
+- surface_thicken 使用 surface 控制网、正数 thickness 和 direction（positive 沿 du×dv，negative 反向）。成功时生成一实体及隐藏的关联源片。核对厚度、材料侧、关联和独立积分体积，变形过大或偏差超限会拒绝。
+
+## 从已有实体反查剖面
+
+对已完成且摘要匹配的单实体使用 nx_background_inspect，传 task_id 和 section。例如 {"origin":[0,8,0],"axis":[1,0,0],"up":[0,0,1],"offsets":[1,2.5,4]}。服务在副本上沿 origin + offset × up + t × axis 双向追踪，返回每条采样线中材料所占的 t 区间，单位 mm。axis 和 up 须正交，自动归一化。每次 1 至 64 行。uncertain 为 true 的行不能判为空腔。误差只说明双向采样一致性，不表明采样线之间无漏项。此入口暂不接收独立片体和保留源片的加厚件。

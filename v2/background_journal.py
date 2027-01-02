@@ -36,8 +36,9 @@ def recheck(nx, session, path, output, shapes, job, digest):
             raise ValueError("unexpected result")
     finally:
         status.Dispose()
-    if job["op"] == "surface_patch":
-        report = shapes._load("surface776").verify(nx, session, job["params"])
+    if job["op"] in ("surface_patch", "surface_thicken"):
+        module = "surface776" if job["op"] == "surface_patch" else "thicken776"
+        report = shapes._load(module).verify(nx, session, job["params"])
         with (path / "reopened.json").open("x", encoding="utf8") as stream:
             json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
                            surface=report), stream, allow_nan=False)
@@ -80,7 +81,7 @@ def build(nx, session, key):
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
     if os.environ.get("NXAK_REVERIFY776"):
-        if not expected or not job or job["op"] not in ("compound", "surface_patch"):
+        if not expected or not job or job["op"] not in ("compound", "surface_patch", "surface_thicken"):
             raise ValueError("expected pinned compound request")
         return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
@@ -107,7 +108,14 @@ def build(nx, session, key):
     part = session.Parts.NewDisplay(str(output), nx.Part.Units.Millimeters)
     receipt = {"request": data}
     sheet = bool(job and job["op"] == "surface_patch")
-    if sheet:
+    thick = bool(job and job["op"] == "surface_thicken")
+    if thick:
+        if session.Parts.Work.Tag != part.Tag:
+            raise RuntimeError("different thicken work part")
+        shapes._load("surface776").apply(nx, session, job["params"]["surface"])
+        receipt["surface"] = shapes._load("thicken776").apply(nx, session, job["params"])
+        receipt["volume_mm3"] = receipt["surface"]["volume_mm3"]
+    elif sheet:
         if session.Parts.Work.Tag != part.Tag:
             raise RuntimeError("different sheet work part")
         receipt["surface"] = shapes._load("surface776").apply(nx, session, job["params"])
@@ -127,7 +135,11 @@ def build(nx, session, key):
                     json.dump(failure, stream)
             raise
     bodies = list(part.Bodies)
-    if len(bodies) != 1 or bool(bodies[0].IsSolidBody) == sheet:
+    if thick:
+        if (len(bodies) != 2 or sum(1 for b in bodies if b.IsSolidBody) != 1
+                or sum(1 for b in bodies if b.IsSheetBody and b.IsBlanked) != 1):
+            raise RuntimeError("expected one solid and its hidden source")
+    elif len(bodies) != 1 or bool(bodies[0].IsSolidBody) == sheet:
         raise RuntimeError("invalid body type or count")
     result = part.Save(
         nx.BasePart.SaveComponents.FalseValue, nx.BasePart.CloseAfterSave.FalseValue

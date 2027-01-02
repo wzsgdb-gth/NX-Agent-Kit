@@ -222,6 +222,18 @@ def main():
 
     folder, session, part, body, uf = open_copy()
     drawing = os.environ.get("NXAK_INSPECT_DRAWING")
+    if drawing == "section776":
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        try:
+            import section_probe776
+            spec = json.loads(os.environ["NXAK_SECTION776"])
+            report = section_probe776.extract(NXOpen, session, spec)
+            with (folder / "inspection.json").open("x", encoding="utf8") as out:
+                json.dump(report, out, allow_nan=False)
+            return
+        finally:
+            sys.path.pop(0)
     volume = uf.Modeling.AskMassProps3d(
         [body.Tag], 1, 1, 3, 1., 1, [0.99999] + [0.] * 10
     )[0][1] * 1000

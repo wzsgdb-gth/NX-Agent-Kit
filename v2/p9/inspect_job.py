@@ -16,7 +16,7 @@ from p9.intent import resolve_selection
 from p9.topology_schema import validate_snapshot
 
 
-def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=False):
+def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=False, section=None):
     import background as bg
 
     exe = bg.runner(root)
@@ -38,6 +38,10 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
                 env["NXAK_JOB_HOME"] = str(bg.job_home())
             env.update(NXAK_INSPECT_ID=token, NXAK_INSPECT_DIGEST=digest)
             journal = "topology_journal.py"
+            env.pop("NXAK_SECTION776", None)
+            if section is not None:
+                env["NXAK_SECTION776"] = json.dumps(section, allow_nan=False, separators=(",",":"))
+                env["NXAK_INSPECT_DRAWING"] = "section776"
             if drawing:
                 env["NXAK_INSPECT_DRAWING"] = drawing if drawing in ("angled","survey") else "1"
             if native:
@@ -57,6 +61,8 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             raise ValueError("Missing inspection result")
         with output.open("rb") as stream:
             raw = stream.read(4194305)
+        if section is not None and (len(raw) > 65536 or bg.artifact(folder, copy.name) != digest):
+            raise ValueError("invalid section evidence or changed inspection copy")
         if len(raw) > 4194304:
             raise ValueError("Inspection result too large")
         return json.loads(raw.decode("utf8"), object_pairs_hook=shapes._unique)
@@ -68,6 +74,23 @@ def _read_snapshot(root, source, digest, preview=None, *, native=False, drawing=
             folder.rmdir()
         except OSError:
             pass
+
+
+def section_job(root, task_id, section):
+    import background as bg
+    import section_probe776 as probe
+    spec = probe.validate(section)
+    result = bg.status(task_id, True)
+    if (result.get("artifact_integrity") != "matched" or result["state"] != "completed"
+            or result["shape"] in ("surface_patch", "surface_thicken")):
+        raise ValueError("expected one verified standalone solid")
+    sha = result["artifact_sha256"]
+    source = bg.folder(task_id) / ("block.prt" if result["shape"] == "box" else "model.prt")
+    report = _read_snapshot(root, source, sha, section=spec)
+    if not probe.verify_report(spec, report) or bg.status(task_id, True) != result:
+        raise ValueError("invalid section or source changed")
+    return dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched",
+                scope="sampled_material_intervals", section=report)
 
 
 def survey_job(root, task_id):
