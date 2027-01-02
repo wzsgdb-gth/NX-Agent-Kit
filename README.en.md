@@ -1,27 +1,38 @@
-<h1 align="center">NX-Agent-Kit · AI CAD for Siemens NX</h1>
+<h1 align="center">NX-Agent-Kit · Siemens NX MCP for CAD automation</h1>
 
-<p align="center"><strong>Turn mechanical drawings and natural language into editable NX parts.</strong></p>
+<p align="center"><strong>Turn engineering drawings into native Siemens NX parts with Codex or WorkBuddy.</strong></p>
 
 <p align="center">
   <a href="#install-with-your-agent"><strong>Install with your agent</strong></a> ·
   <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip"><strong>Windows v2.1.0</strong></a> ·
-  <a href="#first-run">Manual setup</a> · <a href="README.md">简体中文</a>
+  <a href="#capabilities">Capabilities</a> · <a href="#first-run">Manual setup</a> · <a href="README.md">简体中文</a>
 </p>
+
+Review the dimensions with your agent, then approve the build. Local MCP servers use NXOpen to create a `.prt` in the background and reopen it to check the geometry.
 
 [![AI modeling in Siemens NX. Read the drawing, extrude the plate, cut a bore, inspect and rebuild a new PRT](docs/showcase/nx-drawing-to-prt.gif)](docs/NX-MODELING-EXAMPLES.md)
 
-**Right volume, wrong hole position.** This illustrated replay uses measurements from two NX versions to show how a deliberate 1.118 mm offset was caught. [See the drawing, prompt and results](docs/NX-MODELING-EXAMPLES.md) · [Inspect a three-slot disc](docs/NX-MODELING-EXAMPLES.md#02--three-slot-disc-with-stepped-undercuts)
+**The volume matched. The bore was 1.118 mm off.** This illustrated replay shows a deliberate offset measured in two NX versions. [Try the plate without a drawing](docs/NX-MODELING-EXAMPLES.md#try-it-with-your-agent) · [Inspect a three-slot disc](docs/NX-MODELING-EXAMPLES.md#02--three-slot-disc-with-stepped-undercuts)
 
 | Three-slot disc | Twin-opening surface | Double-sided ribbed part |
 | :---: | :---: | :---: |
 | [![Stepped slots and center bore](docs/showcase/three-slot-disc.png)](docs/showcase/nx-three-slot-disc.png) | [![Gold control-net preview of a freeform part](docs/showcase/twin-opening.png)](docs/showcase/nx-twin-opening.png) | [![Toothed ring and center boss](docs/showcase/radial-ring.png)](docs/showcase/radial-ribs.png) |
 | [NX feature tree](docs/showcase/nx-three-slot-disc.png) | [Surface patches in NX](docs/showcase/nx-twin-opening.png) | [Ribs on the reverse](docs/showcase/radial-ribs.png) |
 
-NX-Agent-Kit connects **Codex and WorkBuddy to Siemens NX (UG)** through local MCP servers. Ask a vision agent to read an engineering drawing, flag ambiguous dimensions and propose a plan. Once approved, NXOpen can build the part in the background, save the PRT and reopen it for inspection. You can also review steps in an interactive NX session.
+## Capabilities
 
-**Try this after installation**
+| Task | What you get | What to check |
+|---|---|---|
+| [Read a drawing](v2/DRAWING771.md) | A vision agent lists dimensions and proposes modeling steps. | Resolve unclear dimensions before approval. |
+| [Check a recipe](#install-with-your-agent) | Validate parameters and estimate volume without launching NX. | Preflight alone cannot confirm a working NX license or journal runner. |
+| [Build in the background](#verify-a-test-part) | Save a native PRT and get a job ID to retrieve the result. | Check the selected NX version. C# supports 23 of 29 background recipes. |
+| [Edit features](v2/NATIVE703.md) | Work with supported sketches, mirrors and patterns. | Test changes on a copy and verify regeneration. |
+| [Inspect a saved part](docs/NX-MODELING-EXAMPLES.md) | Compare bore centers and diameters against the drawing at specified sections. | Review threads, tolerances and unmeasured details manually. |
+| [Use an open NX window](#tested-configurations) | Watch approved steps in a test part through the live bridge. | Load the matching Journal and confirm the active part before making changes. |
 
-> Model the three-slot disc from this drawing in NX. Check the outside diameter, center bore and angular spacing. List uncertain dimensions and wait for my approval. Then run the job in the background, reopen the PRT and report the measurements and file location.
+**Try this with your agent after installation** · No drawing required.
+
+> Build a 61 × 43 × 17 mm plate with one Ø16 through hole parallel to Z at X34, Y21. Use the lower-left corner of the base as the origin and extrude along +Z. Show the plan and wait for approval. Submit once in the background, keep the job ID and reopen the saved PRT. Report the measured hole center and diameter, any checks you skipped and the file path.
 
 **Requirements** · Windows x64, a licensed local NX installation and Python 3.12. Selected cases were tested on NX 1872.1500 and Designcenter 2612.1700. [Tested configurations](#tested-configurations) · [Runtime diagnostics](v2/RUNTIME774.md) · [Licensing](#licensing-and-credits)
 
