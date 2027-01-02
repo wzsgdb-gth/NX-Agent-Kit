@@ -10,8 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "v2"))
 import package_v2 as pack
 
-ENGINE = "1ee4b7da847f386914f1933dd5bb7eca4ab82c76c39c158da5cc9a7e099958ad"
-NAME = "NX-Agent-Kit-v2.0.0.zip"
+ENGINE = "434835d9bbd7b332b140e95e02bdf3ec3f648b4fc5fcf733a04f23f81367d539"
+NAME = "NX-Agent-Kit-v2.1.0.zip"
 EXTRA = (
     "docs/V2-STANDARD-0773.md", "docs/V2-AUDIT-0773.md",
     "01-安装V2.cmd", "02-检查V2.cmd", "03-社区投稿.cmd", "CONTRIBUTING.md", "CONTRIBUTORS.md",
@@ -26,8 +26,6 @@ EXTRA = (
 
 
 def _target(candidate776):
-    if not candidate776:
-        return ENGINE, NAME
     # The WorkBuddy generator and the installer must pin the same reviewed
     # engine bytes. No command line, environment or archive supplied hashes.
     import re
@@ -38,9 +36,9 @@ def _target(candidate776):
     finally:
         sys.path[:] = paths
     if (CANDIDATE_VERSION != "0.7.76" or not isinstance(CANDIDATE_ENGINE, str)
-            or not re.fullmatch("[a-f0-9]{64}", CANDIDATE_ENGINE) or CANDIDATE_ENGINE == ENGINE):
+            or not re.fullmatch("[a-f0-9]{64}", CANDIDATE_ENGINE) or CANDIDATE_ENGINE != ENGINE):
         raise ValueError("candidate engine review required")
-    return CANDIDATE_ENGINE, "NX-Agent-Kit-v2-0.7.76-candidate.zip"
+    return ENGINE, ("NX-Agent-Kit-v2-0.7.76-candidate.zip" if candidate776 else NAME)
 
 
 def build(out, *, candidate776=False):

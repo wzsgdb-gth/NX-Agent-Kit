@@ -1,6 +1,6 @@
 # NX Agent Kit 本机适配
 
-## 默认安装 V2 Beta
+## 默认安装 v2.1.0 正式版
 
 新安装按 README.md 运行根目录的 01-安装V2.cmd，包含自检。02-检查V2.cmd 可独立复查。加 --no-pause 仅安装和自检。随后用 v2/.venv/Scripts/python.exe -I -B v2/auto_setup69.py --standard 生成标准配置。用 docs/V2-STANDARD-0773.md 核对配置、任务目录和客户端实际调用。使用 v2/Start-V2.cmd 选择版本、验证并生成独立配置。多版本先核对安装标识，保留已有服务和工作件。WorkBuddy 插件见 docs/V2-WORKBUDDY.md。不要自动执行旧版的 setup.ps1、install-lite.ps1 或原版客户端配置。
 

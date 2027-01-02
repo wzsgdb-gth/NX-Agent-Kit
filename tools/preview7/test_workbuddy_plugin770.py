@@ -1,4 +1,4 @@
-"""Regression tests for the opt-in fourth local connector."""
+"""Regression tests for the v2.1.0 CLI and historical plugin interfaces."""
 import json
 from pathlib import Path
 import sys
@@ -70,6 +70,28 @@ class Plugin770(unittest.TestCase):
             self.assertNotIn(name, old[plugin.direct.full.SKILL].decode())
         self.assertIn("nx_legacy_extrude", old[plugin.direct.full.SKILL].decode())
         plugin.direct.build(self.base / "candidate", files)
+
+    def test_release_cli_uses_reviewed_776_with_or_without_preview_flag(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+        archive = self.package / "engine.zip"
+        for flags in ([], ["--candidate776"]):
+            out = self.base / ("compat" if flags else "release")
+            output = StringIO()
+            with (self.subTest(flags=flags), redirect_stdout(output),
+                  patch.object(plugin, "checked_sources") as check,
+                  patch.object(plugin, "probe", return_value={}) as probe):
+                plugin.main(["--package", str(self.package), "--archive", str(archive),
+                             "--root", str(self.root), "--out", str(out), *flags])
+                check.assert_called_once_with(self.package, archive, candidate=True)
+                self.assertEqual(json.loads(output.getvalue())["version"], "0.7.76")
+                files = probe.await_args.args[1]
+                probe.assert_awaited_once_with(out / plugin.NAME, files, self.root, candidate=True)
+                self.assertIn("nxak2-guide", json.loads(files["mcp.json"])["mcpServers"])
+                for name in ("README.md", plugin.direct.full.SKILL):
+                    self.assertIn("0.7.76 正式版插件", files[name].decode())
+                    self.assertNotIn("候选插件", files[name].decode())
 
     def test_candidate_has_no_unpinned_cli_path(self):
         from unittest.mock import patch

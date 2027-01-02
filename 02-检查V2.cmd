@@ -8,7 +8,7 @@ set "PYTHONUTF8=1"
 set "PYTHONPATH="
 set "PYTHONHOME="
 set "PYTHONDONTWRITEBYTECODE=1"
-echo NX-Agent-Kit V2 Beta ^| Check dependencies and detect UG installations
+echo NX-Agent-Kit v2.1.0 (0.7.76) ^| Check dependencies and detect UG installations
 echo Does not install packages, start UG or change client settings.
 if not exist "%~dp0v2\adapt.py" goto incomplete
 pushd "%~dp0v2" || goto incomplete

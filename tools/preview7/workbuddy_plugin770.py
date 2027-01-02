@@ -1,4 +1,4 @@
-"""Build local stable or pinned candidate WorkBuddy plugins. Never modify client settings."""
+"""Build local WorkBuddy plugins for v2.1.0. Never modify client settings."""
 import argparse
 import asyncio
 import json
@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import workbuddy_plugin767 as previous
 from workbuddy_plugin767 import NAME, MANIFEST, EXE, direct, wb, require, _check_pinned
 
+# Legacy v2.0.0 helper defaults retained for historical contract comparisons.
 VERSION = "0.7.75"
 ENGINE = "1ee4b7da847f386914f1933dd5bb7eca4ab82c76c39c158da5cc9a7e099958ad"
 SHAPES = ("box sphere cylinder cone shaft tube vpulley keyed_pulley flange plate "
@@ -35,7 +36,7 @@ def checked_sources(package, archive, *, candidate=False):
     import zipfile
     if (not isinstance(CANDIDATE_ENGINE, str) or not re.fullmatch("[0-9a-f]{64}", CANDIDATE_ENGINE)
             or CANDIDATE_ENGINE == ENGINE):
-        raise ValueError("0.7.76 candidate needs its own reviewed engine pin")
+        raise ValueError("0.7.76 needs its own reviewed engine pin")
     _check_pinned(package, archive, CANDIDATE_ENGINE)
     with zipfile.ZipFile(archive) as z:
         files = set(z.namelist())
@@ -96,7 +97,7 @@ def render(package, root, *, candidate=False):
     if marker:
         extra, end, tail = rest.partition("<!-- end-candidate776 -->")
         require(end)
-        text = begin + (marker + extra if candidate else "") + tail.partition("\n")[2]
+        text = begin + ("## 0.7.76 正式版插件" + extra if candidate else "") + tail.partition("\n")[2]
     elif candidate:
         raise ValueError("missing 0.7.76 plugin skill")
     text = text.replace("拒绝减重孔和自动保存", "可选轴向减重孔，不自动保存")
@@ -121,8 +122,8 @@ def render(package, root, *, candidate=False):
         "本机专用插件，含绝对路径，请勿上传。固定入口 nxak2-api、nxak2-runtime、nxak2-background "
         "及动态入口 nxak2-live 离线工具数为 7、45、7、7。详细步骤见 skills/nxak-v2-modeling/SKILL.md。\n").encode()
     if candidate:
-        files["README.md"] = (f"# NX Agent Kit V2 • {version} 候选插件\n\n"
-            "含本机路径，请勿上传。nxak2-api、nxak2-runtime、nxak2-background、nxak2-live、"
+        files["README.md"] = (f"# NX Agent Kit V2 • {version} 正式版插件\n\n"
+            "含本机路径，请勿上传。日常新建零件建议优先使用后台建模。nxak2-api、nxak2-runtime、nxak2-background、nxak2-live、"
             "nxak2-guide 的工具数为 7、45、7、7、4。预检不代表已建模或已实机验证。"
             "使用说明见 skills/nxak-v2-modeling/SKILL.md。\n").encode()
     return files
@@ -254,16 +255,21 @@ async def probe(folder, files, root, *, candidate=False):
     return report
 
 
-if __name__ == "__main__":
+def main(argv=None):
     cli = argparse.ArgumentParser(allow_abbrev=False)
     for key in ("package", "archive", "root", "out"):
         cli.add_argument("--" + key, type=Path, required=True)
-    cli.add_argument("--candidate776", action="store_true", help="requires a separately reviewed engine pin")
-    args = cli.parse_args()
-    checked_sources(args.package, args.archive, candidate=args.candidate776)
+    # Accept old preview invocations. Both CLI forms require the same reviewed 0.7.76 pin.
+    cli.add_argument("--candidate776", action="store_true", help=argparse.SUPPRESS)
+    args = cli.parse_args(argv)
+    checked_sources(args.package, args.archive, candidate=True)
     for base in (args.package, args.root, Path.home() / ".workbuddy"):
         require(not args.out.is_relative_to(base))
-    files = render(args.package, args.root, candidate=args.candidate776)
+    files = render(args.package, args.root, candidate=True)
     digest = direct.build(args.out, files)
     print(json.dumps(dict(version=json.loads(files[MANIFEST])["version"], sha256=digest,
-                          **asyncio.run(probe(args.out / NAME, files, args.root, candidate=args.candidate776)))))
+                          **asyncio.run(probe(args.out / NAME, files, args.root, candidate=True)))))
+
+
+if __name__ == "__main__":
+    main()

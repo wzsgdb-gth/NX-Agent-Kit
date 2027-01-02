@@ -1,6 +1,6 @@
 # NX Agent Kit · 本地适配开发预览版
 
-> 本文保留 V1 本地适配流程。新安装请先看 [V2 Beta 主页](README.md)。需要原版时请使用 [V1 归档](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v1-archive)。
+> 本文保留 V1 本地适配流程。新安装请先看 [V2 主页](README.md)。需要原版时请使用 [V1 归档](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v1-archive)。
 
 用具备终端和文件编辑权限的编程 Agent 打开本目录，发送下面这句话。
 

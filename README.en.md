@@ -1,10 +1,10 @@
-# NX-Agent-Kit v0.7.76-preview.1
+# NX-Agent-Kit v2.1.0
 
-**Preview · [Stable v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)**  Check offset bores and separate bore walls after reopening. Variable-radius blends were tested on a single straight convex edge. Review complex edge junctions manually. Independent blind tests completed: 0/50. Use a separate folder and test parts.
+**Build Siemens NX parts with Codex, WorkBuddy or another AI agent.** Connect to your local NX installation over MCP, check dimensions and generate PRT files in the background and inspect reopened copies. For interactive work, review a drawing-based plan in NX and watch it run step by step.
 
-**Build Siemens NX parts with Codex, WorkBuddy or another AI agent.** Connect to your local NX installation over MCP, check dimensions and generate verified PRT files in the background. For interactive work, review a drawing-based plan in NX and watch it run step by step.
+**New in v2.1.0** · Check bore positions against specified cross sections after reopening a part, including separate walls on a two-lug bracket. This can catch a misplaced hole even when volume matches. Approve a correction in a separate job to keep the original.
 
-**[Install with your agent](#install-with-your-agent)** · **[Download for Windows · v0.7.76-preview.1 · build 0.7.76](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v0.7.76-preview.1/NX-Agent-Kit-v2-0.7.76-candidate.zip)** · [Manual setup](#first-run) · [Optional packs](docs/V2-STANDARD-0773.md) · [Tested configurations](#tested-configurations) · [简体中文](README.md)
+**[Install with your agent](#install-with-your-agent)** · **[Download for Windows · v2.1.0 · build 0.7.76](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip)** · [Manual setup](#first-run) · [Optional packs](docs/V2-STANDARD-0773.md) · [Tested configurations](#tested-configurations) · [简体中文](README.md)
 
 > [!WARNING]
 > **WorkBuddy users should prefer background modeling.** Interactive modeling over the live bridge was very slow in local WorkBuddy tests. Generate new PRT files in the background and open them in NX for review. Reserve the live bridge for demos or work on the current part.
@@ -15,9 +15,9 @@
 
 The feature tree on the left shows how the body, wheels and holes took shape. This drawing-based example uses estimated dimensions in parts of the cockpit and a plain bore in place of the M30 thread. Check dimensions and tolerances against the drawing before machining.
 
-**The C# backend supports all 23 recipe types.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
+**The C# backend supports 23 of the 29 background recipes.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
 
-**Release v0.7.76-preview.1 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
+**Release v2.1.0 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
 
 - **Drawing to background PRT.** A vision agent reads dimensions and three views independently from the drawing. Supported plans can run after review and authorization. Examples include angled holes, sloped cuts and spherical pockets. C# compound recipes also support oriented extrusions, arc profiles and a Bézier surface defined by a 4×4 grid of control heights.
 - **Inspection and corrections.** Reopen a copy to check declared geometry and holes. Comparing outer silhouettes requires separate crops of the three views from the original PNG. Eligible through-hole or polygon corrections allow one approved rebuild while preserving the source. Check threads, tolerances and unresolved details manually. See [drawing workflow and limits](v2/DRAWING771.md).
@@ -29,11 +29,11 @@ The feature tree on the left shows how the body, wheels and holes took shape. Th
 Copy this prompt into a local agent. To install from a local copy, provide the release ZIP and its trusted checksum file or specify their folder. You may need to select an installation, approve connectors or refresh your client.
 
 ~~~text
-Install NX-Agent-Kit v0.7.76-preview.1 Standard (internal version 0.7.76) for my current agent on Windows x64.
-If I supplied NX-Agent-Kit-v2-0.7.76-candidate.zip or its folder, use only that package
+Install NX-Agent-Kit v2.1.0 Standard (internal version 0.7.76) for my current agent on Windows x64.
+If I supplied NX-Agent-Kit-v2.1.0.zip or its folder, use only that package
 and its trusted SHA256SUMS.txt. Stop if either is missing or the choice is ambiguous.
-Only when I specified no local package, download NX-Agent-Kit-v2-0.7.76-candidate.zip and
-SHA256SUMS.txt from https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v0.7.76-preview.1
+Only when I specified no local package, download NX-Agent-Kit-v2.1.0.zip and
+SHA256SUMS.txt from https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.1.0
 Match exactly one checksum entry by full ZIP filename. Use Get-FileHash -Algorithm SHA256.
 Stop on mismatch. Extract to a fresh permanent writable private ASCII path.
 Keep old installs, jobs and settings. In the folder containing 01-安装V2.cmd, read
@@ -50,8 +50,8 @@ background services. Never enable both versions together. Give manual import or 
 For Codex with a known project folder, copy v2/skills/nxak-modeling to the project's
 .agents/skills/nxak-modeling. Stop on conflicting content. Verify discovery in a new session.
 In a new session confirm nxak2_background offers nx_background_submit with shape and params.
-Confirm nxak2_drawing offers nxak_drawing_review with image_base64, batch_repair and outline_crops.
-Check that nx_background_submit accepts drawing_json and plan_digest, and nx_background_inspect supports survey.
+Confirm nxak2_drawing offers nxak_drawing_review with image_base64, batch_repair, outline_crops and projection_scan.
+Check that nx_background_submit accepts drawing_json and plan_digest, and nx_background_inspect supports survey and projection.
 If any are missing, check which installation the session loaded before submitting anything.
 Call nxak2_adapt dev_discover_nx with {"shape":"box"}. Report requested_runtime channel, reason and next_action.
 Call nxak2_preflight773 nxak_check_model with
@@ -63,11 +63,11 @@ change embedded Python or licenses, submit jobs, enable legacy adapters or run V
 
 ## First run
 
-[v0.7.76-preview.1 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v0.7.76-preview.1/SHA256SUMS.txt) · [Stable release](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)
+[v2.1.0 SHA256SUMS.txt](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/SHA256SUMS.txt) · [Roll back to v2.0.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0)
 
 Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher. You need a Python package source and a client supporting local stdio MCP. Modeling requires an NX installation and license.
 
-1. **Extract the ZIP.** Compare the SHA-256 of `NX-Agent-Kit-v2-0.7.76-candidate.zip` with its entry in the release checksum file. If they match, extract all files to a new private, writable ASCII path such as `D:\NXAK\v0.7.76-preview.1`. Keep older installs, settings and parts backed up.
+1. **Extract the ZIP.** Compare the SHA-256 of `NX-Agent-Kit-v2.1.0.zip` with its entry in the release checksum file. If they match, extract all files to a new private, writable ASCII path such as `D:\NXAK\v2.1.0`. Keep older installs, settings and parts backed up.
 2. **Generate a profile.** Run **01-安装V2.cmd**. After dependency checks, press **Y** for Standard. Choose the NX version if prompted. **C** selects Compact, **P** lets you pick packs and **N** installs dependencies only.
 3. **Connect your client.** Check Selected UG and Profile. Back up the client settings, merge the services from nxak-profile.json and open a new session. The initial nxak-capabilities.json records local checks. Verify client access with the preflight at the end of the prompt above.
 4. **Adjust the setup.** Run **02-检查V2.cmd** for diagnostics. In v2/Start-V2.cmd, option 8 regenerates Standard, 3 selects packs and 6 opens offline preview without NX.
@@ -96,7 +96,9 @@ Expect **1,200 mm³**. After completion, check the file digest and reopen the PR
 |---|---|
 | Version selection | NX 1872.1500 and Designcenter 2612.1700 were tested on one Windows machine. A profile binds to an installation. Switching windows does not change that binding. |
 | Live bridge | Read-only checks passed on both NX 1872.1500 and Designcenter 2612.1700. These checks did not exercise interactive writes. |
-| Blind drawing test | On NX 1872.1500, a frozen development build passed 10 of 10 standard and 10 of 10 complex drawings on the first attempt. This single set of 20 drawings does not establish a general success rate or measure correction performance. |
+| Blends | NX 1872 and Designcenter 2612 were tested with an R6 to R2 variable-radius blend on one straight convex edge and selected face blends. Review complex junctions manually. |
+| Follow-up benchmark | An independent set of 50 unseen drawings is planned. None have been tested yet. The earlier results below are separate. |
+| Earlier blind drawing test | On NX 1872.1500, a frozen development build passed 10 of 10 standard and 10 of 10 complex drawings on the first attempt. This single set of 20 drawings does not establish a general success rate or measure correction performance. |
 | Modeling | Isolated processes on both versions exercised polygon extrusion, a revolved tube, a box shell with one open face, a seven-groove pulley and rollback after a conflicting cut. Tests included PRT save and reopen and STEP export. |
 | Tools | Use keyed_pulley for keyways and optional axial holes, array_plate for chamfered hole arrays and vpulley for a grooved blank. Foreground writes require separate review. |
 | Clients | On NX 1872, Codex generated a three-hole plate in the background. WorkBuddy retrieved the same task and confirmed the volume and file digest. See the [V1 audit](docs/V2-AUDIT-0773.md) for limits on execution with legacy inputs. |
@@ -109,7 +111,7 @@ See the [development and validation log](https://github.com/wzsgdb-gth/NX-Agent-
 
 ## Roll back
 
-**From v0.7.76-preview.1 to stable v2.0.0** · Finish active jobs and save your parts. Disable the v0.7.76-preview.1 connectors. Restore the stable v2.0.0 installation, client settings, job directory and matching Journal. Open a fresh session and repeat the background schema check and box preflight above. Keep the v0.7.76-preview.1 folder for its job records.
+**From v2.1.0 to v2.0.0** · Finish active jobs and save your parts. Disable the v2.1.0 connectors. Restore the v2.0.0 installation, client settings, job directory and matching Journal. Open a fresh session and repeat the background schema check and box preflight above. Keep the v2.1.0 folder for its job records.
 
 **From Beta 7 to Beta 6** · Finish active tasks and save your work. Disable the Beta 7 connectors, then restore the separate [Beta 6](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.6) installation, matching client settings and original job directory. [Beta 4](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/tag/v2.0.0-beta.4) remains available.
 
