@@ -203,6 +203,25 @@ class DrawingBackground(unittest.TestCase):
         result = _measure([block, cuts[0], (3,6,(8,8,1),True)], "Z")
         self.assertAlmostEqual(result["volume_mm3"], 3200-60*math.pi)
 
+    def test_arc_stock_and_clearance(self):
+        import math
+        import drawing_verify775
+        self.doc = dict(drawing=dict(title="Arc bracket",units="mm",views=["Front"],dimensions={"h":{"mm":8,"view":"Front","source":"marked"}},assumptions=[],unresolved=[]),target=dict(size_mm=[55,30,8]),steps=[dict(stage="Base",shape="poly",mode="add",axis="Z",start=0,end="$h",points=[[0,0],[40,0],[40,30,55,15],[0,30]]),dict(stage="Hole",shape="cyl",mode="cut",axis="Z",start=-1,end=9,center=[44,15],radius=2)],hole_groups=[dict(name="Bore",axis="Z",indices=[2],centers=[[44,15]],diameter=4,tolerance_mm=.01)])
+        result = self.review()
+        self.assertTrue(result["ready"], result)
+        self.assertEqual(result["predicted"]["min_edge_margin_mm"], 9)
+        self.assertEqual(result["submit_arguments"]["params"]["steps"][1]["depth"], 8)
+        steps, _ = plan771.compile_plan(self.doc)
+        evidence = dict(body_count=1, bounds_mm=[0,0,0,55,30,8],
+                        volume_mm3=8*(1200+math.pi*(112.5-4)),
+                        holes=[dict(axis="Z",center=[44,15],diameter=4,start=0,end=8)])
+        self.assertTrue(drawing_verify775.verify(self.doc, steps, evidence)["verified"])
+        evidence["holes"][0]["start"] = .5
+        self.assertFalse(drawing_verify775.verify(self.doc, steps, evidence)["verified"])
+        self.doc["steps"][1]["center"][0] = 53
+        self.doc["hole_groups"][0]["centers"][0][0] = 53
+        self.assertFalse(self.review()["ready"])
+
     def test_mixed_fork(self):
         import csharp774
         from background_shapes import recipe

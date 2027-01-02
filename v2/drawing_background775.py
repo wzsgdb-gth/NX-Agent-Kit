@@ -253,6 +253,38 @@ def _mixed(steps):
     return dict(bounds_mm=bounds, volume_mm3=math.fsum(changes)), rows, sources
 
 
+def _outline_stock(steps):
+    """One line/arc extrusion with separated, parallel, face-entering holes."""
+    from outline776 import describe
+    _, _, _, axis, lo, hi, vertices = steps[0]
+    axis_id = "XYZ".index(axis)
+    outline = describe(vertices, [list(op[6:]) for op in steps[1:]])
+    u0, v0, u1, v1 = outline["bounds"]
+    low, high = [u0,v0], [u1,v1]
+    low.insert(axis_id, lo)
+    high.insert(axis_id, hi)
+    rows = [dict(op="section_prism", axis=axis, lo=lo, hi=hi,
+                 vertices=[list(row) for row in vertices])]
+    changes = [outline["area_mm2"]*(hi-lo)]
+    for _, _, _, _, a, b, u, v, r in steps[1:]:
+        if a > lo and b < hi:
+            raise ValueError("enclosed void cannot be drilled from either face")
+        depth = min(b,hi)-max(a,lo)
+        if depth < .05:
+            raise ValueError("insufficient depth inside stock")
+        from_top = b >= hi
+        origin, direction = [u,v], [0,0,0]
+        origin.insert(axis_id, hi if from_top else lo)
+        direction[axis_id] = -1 if from_top else 1
+        rows.append(dict(op="profile_hole", origin=origin, axis=direction,
+                         diameter=2*r, depth=depth, through=a <= lo and b >= hi))
+        changes.append(-math.pi*r*r*depth)
+    prediction = dict(bounds_mm=low+high, volume_mm3=math.fsum(changes),
+                      min_edge_margin_mm=outline["min_edge_margin_mm"],
+                      min_hole_gap_mm=outline["min_hole_gap_mm"])
+    return prediction, rows, list(range(1,len(steps)+1))
+
+
 def candidate(doc, steps, summary):
     """Only return arguments after dimensional, geometric and recipe checks."""
     from background_shapes import recipe
@@ -269,12 +301,19 @@ def candidate(doc, steps, summary):
         return dict(report, reason="clarify assumptions, estimated or unused dimensions")
     if not any(dims[k]["source"] == "marked" for k in summary["linked"]):
         return dict(report, reason="link geometry to a marked dimension")
-    if not 2 <= len(steps) <= 32:
+    import conflicts771
+    outlined = (steps[0][2] == "poly" and not conflicts771._is_box(steps[0])
+                and all(op[1:4] == ("cut", "cyl", steps[0][3]) for op in steps[1:]))
+    if outlined and not 1 <= len(steps) <= 128:
+        return dict(report, reason="outline supports 1..128 expanded steps")
+    if not outlined and not 2 <= len(steps) <= 32:
         return dict(report, reason="background compound requires 2..32 expanded steps")
     axis = steps[0][3]
     solids, rows = [], []
     try:
-        if any(s[3] != axis or (s[2] == "poly" and any(len(p) == 4 for p in s[6]))
+        if outlined:
+            predicted, rows, sources = _outline_stock(steps)
+        elif any(s[3] != axis or (s[2] == "poly" and any(len(p) == 4 for p in s[6]))
                for s in steps):
             predicted, rows, sources = _mixed(steps)
         else:

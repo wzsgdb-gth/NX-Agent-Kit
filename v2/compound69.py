@@ -69,11 +69,14 @@ def _finish(ops, name, p):
 
 
 FINAL_OPS = ("native_variable_blend", "native_face_blend", "detailed_thread")
-NATIVE_OPS = ("profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
+NATIVE_OPS = ("constrained_profile", "profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
 PYTHON_OPS = NATIVE_OPS + ("section_prism",)
 
 
-def _native(op):
+def _native(op, spec=None):
+    if op == "constrained_profile":
+        import constrained776
+        return constrained776
     if op == "profile_hole":
         import profile_ops776
         return profile_ops776
@@ -84,6 +87,9 @@ def _native(op):
         import shell_ops776
         return shell_ops776
     if op == "detailed_thread":
+        if spec and spec.get("internal") is True:
+            import internal_thread776
+            return internal_thread776
         import helix_ops776
         return helix_ops776
     if op == "native_face_blend":
@@ -105,7 +111,7 @@ def compile_plan(ops, profile_recipe, params):
         isinstance(s, dict) and s.get("op") in PYTHON_OPS for s in steps) else 32
     if (type(expected) not in (int, float) or not 0 < expected <= 1e17
             or not isinstance(steps, list) or not 1 <= len(steps) <= limit
-            or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") != "freeform"))):
+            or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") not in ("freeform", "constrained_profile", "section_prism")))):
         raise ValueError("expected a positive design volume and valid step count")
     plan, count = [], 0
     for index, step in enumerate(steps):
@@ -127,12 +133,19 @@ def compile_plan(ops, profile_recipe, params):
                 raise ValueError("expected boolean mode")
             _, _, volume = profile_recipe(op,p)
             plan.append(dict(op=op,params=p,mode=mode,volume=volume))
+        elif op == "constrained_profile":
+            if index:
+                raise ValueError("constrained sketch must be first")
+            volume = _native(op).volume(p)
+            if len(steps) == 1 and not _same(volume, expected):
+                raise ValueError("sketch volume mismatch")
+            plan.append(dict(op=op, params=p, volume=volume))
         elif index and op in NATIVE_OPS:
             if op == "native_shell" and any(row["op"] == op for row in plan):
                 raise ValueError("one shell per part")
             if op in FINAL_OPS and index != len(steps)-1:
                 raise ValueError("advanced blend or helical cut must be the final operation")
-            _native(op).validate(p)
+            _native(op, p).validate(p)
             plan.append(dict(op=op, params=p))
         elif op == "section_prism":
             import section776
@@ -140,7 +153,10 @@ def compile_plan(ops, profile_recipe, params):
             if index and mode not in ops.MODES:
                 raise ValueError("expected boolean mode")
             _fields(p, "axis lo hi vertices")
-            plan.append(dict(op=op, params=p, mode=mode, volume=section776.volume(p)))
+            volume = section776.volume(p)
+            if len(steps) == 1 and not _same(volume, expected):
+                raise ValueError("section volume mismatch")
+            plan.append(dict(op=op, params=p, mode=mode, volume=volume))
         elif op == "prism":
             mode = p.pop("mode",None) if index else None
             if index and mode not in ops.MODES:
@@ -284,7 +300,7 @@ def execute(ops, journal, nx, session, job, expected):
                 journal.check_part(nx, session, step["job"])
                 journal.solid(nx, part, step["job"])
             elif op in NATIVE_OPS:
-                _native(op).apply(nx, session, step["params"])
+                _native(op, step["params"]).apply(nx, session, step["params"])
             elif op in ("fillet", "chamfer"):
                 edges = _edge_objects(nx, uf, current, step["edges"])
                 ops.finish_edges(nx, part, edges, "blend" if op == "fillet" else op, step["size"])

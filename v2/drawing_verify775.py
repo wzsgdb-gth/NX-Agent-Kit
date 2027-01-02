@@ -36,6 +36,15 @@ def _cap(op):
 def _bounds(op):
     cap = _cap(op)
     if not cap:
+        if op[2] == "poly" and any(len(v) == 4 for v in op[6]):
+            from outline776 import describe
+            try:
+                a, b, c, d = describe(op[6])["bounds"]
+            except ValueError:
+                return conflicts771._bounds(op)
+            spans = [(a,c),(b,d)]
+            spans.insert(_AXES.index(op[3]), op[4:6])
+            return spans
         return conflicts771._bounds(op)
     (a, b, c, d), (x, y, radius) = cap
     spans = [(min(a, x-radius), max(c, x+radius)), (min(b, y-radius), max(d, y+radius))]
@@ -59,16 +68,10 @@ def _overlap(op, axis, u, v, r, box):
                 return True
             if dist+radius < r or dist > r+radius:
                 return False
-        cap = _cap(op)
-        if cap:
-            (left, bottom, right, top), (x, y, radius) = cap
-            dx = max(left-u, u-right, 0)
-            dy = max(bottom-v, v-top, 0)
-            # The stem's free end is flat; the opposite end is a half disk.
-            if (a < u-r and u+r < b and c < v-r and v+r < d and
-                    math.hypot(u-x if left < x < right else dx,
-                               v-y if bottom < y < top else dy)+r < radius):
-                return True
+        if op[2] == "poly":
+            from outline776 import describe
+            describe(op[6], [[u,v,r]])
+            return True
     raise ValueError("intersecting or unsupported wall")
 
 

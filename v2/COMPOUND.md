@@ -82,6 +82,12 @@ expect(60*60*h-n*pi*2.5**2*h)
 ## 末步原生特征与校验
 
 - native_face_blend 以 first、second 两个仍会保留在面内的三维点定位相邻平面，radius 为恒定半径，side 选 convex 或 concave。复核原生面倒圆、半径和相切关系。
-- detailed_thread 接收与 symbolic_thread 相同的字段，要求 internal=false 且显式指定 length。仅支持完整外圆柱上的单线 60° 螺旋切削，4 至 40 圈，至少留一个螺距的余量。成品体积须有独立依据，不可拿符号螺纹的毛坯体积代替。
+- detailed_thread 接收与 symbolic_thread 相同的字段，要求显式指定 length。internal=false 为外螺纹，internal=true 为内螺纹，须从完整柱面开始。仅支持单线 60° 螺旋切削，4 至 40 圈，至少留一个螺距的余量。成品体积须有独立依据，不可拿符号螺纹的毛坯体积代替。
 - 复核 helical_cut 中的 backend、approximate、measured_pitch_mm、quarter_turn_mm 和 roots_checked。2612.1700 测得 ThreadBuilder，1872.1500 测得 ThroughCurves+Subtract 近似放样切除。两版牙尾和体积可能不同。这些检验不能证明牙底圆弧、配合等级或可直接用于生产。
 - native_face_blend、native_variable_blend、detailed_thread 只能择一作为末步。校验不通过则保留本地失败记录。先检查原任务，状态未知不得自动重新提交。
+
+## 关联草图
+
+首步 constrained_profile 输入 points（从首点起按顺序给出 4 至 64 个 XY 正交拐点，自动闭合）和 height。可追加 regenerate，包含同拓扑、同首点、同方向的新 points 与 height。expected_mm3 始终按修改后的终态计算。重开核对 degrees_of_freedom=0、驱动尺寸数与关联拉伸。单独的 section_prism 或 constrained_profile 也可以构成单步计划。
+
+工程图通道可把单轮廓线弧板及平行圆孔展开为 section_prism 与 profile_hole。要求所有圆孔有独立孔组、从端面进入且不相交。几何边距为正只说明孔未穿破外轮廓，不能保证壁厚符合工艺要求。反查仍须独立核对图纸，图像和三视图未核实时不得报告已核实。
