@@ -36,7 +36,7 @@ def image_bytes(data):
     return data, fmt, sha256(data).hexdigest()
 
 
-def _jpeg_mask(data, crop):
+def _jpeg_mask(data, crop, *, full_width=False):
     """Host-only JPEG adapter. No paths, auto-rotation, rescaling or re-encoding."""
     from io import BytesIO
     try:
@@ -48,6 +48,8 @@ def _jpeg_mask(data, crop):
     l,t,r,b = crop
     with Image.open(BytesIO(data), formats=["JPEG"]) as source:
         w,h = source.size
+        if full_width and 0 <= l < r <= w:
+            l,r = 0,w
         if (max(w,h) > 8192 or w*h > 8388608 or not 0 <= l < r <= w
                 or not 0 <= t < b <= h or max(r-l,b-t) > 2048 or (r-l)*(b-t) > 2097152
                 or source.getexif().get(274,1) != 1 or source.mode not in ("RGB","L")):
@@ -284,7 +286,7 @@ def serve(image_path):
         For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
         No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
         For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
-        For a compound or sewn PNG/JPEG, projection_scan accepts crop, origin_px, px_per_mm, row_pixels, crossings, view (XY/XZ/YZ), min_width_px and clearance_px. Review projection_samples before using background inspection.
+        For a compound or sewn PNG/JPEG, projection_scan accepts crop, origin_px, px_per_mm, row_pixels, crossings, view (XY/XZ/YZ), min_width_px and clearance_px. For annotated multi-view drawings supply independent full view_span_px=[leftmost,rightmost] within crop and ignore_thin_px only for identified annotation columns. Review projection_samples before using background inspection.
         For surface_sew supply the source image, drawing title, units mm, explicit assumptions and independent section_matrix. Background only.
         For background compound drawings supply the source image, dimension refs and section_matrix.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.

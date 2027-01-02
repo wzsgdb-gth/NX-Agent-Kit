@@ -147,6 +147,15 @@ class ProjectionPNG(unittest.TestCase):
                     measured.append((point[h], occupied))
                 self.assertEqual([b for _, b in sorted(measured)], expected)
 
+    def test_missing_exterior_and_unexplained_thin_lines(self):
+        from projection776 import from_png
+        inner = dict(self.config,crop=[60,20,180,140],row_pixels=[78,80],crossings=[2,2])
+        self.assertRaises(ValueError,from_png,self.data,inner)
+        self.assertRaises(ValueError,from_png,self.data,dict(inner,view_span_px=[40,200]))
+        self.assertRaisesRegex(ValueError,"unexplained",from_png,self.data,
+                               dict(self.config,min_width_px=2))
+        self.assertRaises(ValueError,from_png,self.data,dict(self.config,ignore_thin_px=[True]))
+
     def test_threshold_and_neighboring_rows(self):
         from projection776 import from_png
 

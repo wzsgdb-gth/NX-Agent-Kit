@@ -56,7 +56,8 @@ def compare(spec, receipt):
 def from_png(data, config):
     """Extract independent occupancy proposals from registered clean outline rows."""
     import contour775
-    return _scan(data, config, contour775._drawing)
+    from functools import partial
+    return _scan(data, config, partial(contour775._drawing, reject_exif=True))
 
 
 def _scan(data, config, decoder):
@@ -65,7 +66,7 @@ def _scan(data, config, decoder):
 
     fields = {"crop","origin_px","px_per_mm","row_pixels","crossings","view",
               "min_width_px","clearance_px"}
-    if type(config) is not dict or set(config) != fields:
+    if type(config) is not dict or set(config)-{"view_span_px","ignore_thin_px"} != fields:
         raise ValueError("expected a complete pixel registration")
     def number(x):
         return type(x) in (float,int) and -1e6 <= x <= 1e6
@@ -83,11 +84,25 @@ def _scan(data, config, decoder):
             or not all(type(k) is int and k >= 2 and k%2 == 0 for k in counts)
             or sum(counts) > 32 or type(crop) is not list):
         raise ValueError("invalid registration or projection sampling budget")
+    if len(crop) != 4 or any(type(x) is not int for x in crop):
+        raise ValueError("expected integer crop")
+    l,t,r,b = crop
+    # On a single-view page check the whole scanline, including outside the crop.
+    # Multi-view pages need independently registered full horizontal view limits.
+    span = config.get("view_span_px")
+    if "view_span_px" in config and (type(span) is not list or len(span) != 2
+            or any(type(u) is not int for u in span) or not l <= span[0] < span[1] < r):
+        raise ValueError("crop must include both independently declared view extremes")
+    ignored = config.get("ignore_thin_px",[])
+    if (type(ignored) is not list or len(ignored)>32
+            or any(type(x) is not int or not l <= x < r for x in ignored)
+            or len(set(ignored)) != len(ignored)):
+        raise ValueError("expected explicit columns of thin annotation lines")
     try:
-        mask,w,h = decoder(data, crop)
+        mask,w,h = decoder(data, crop, full_width=span is None)
     except Exception as exc:
         raise ValueError("expected a supported upright image crop and installed image decoder") from exc
-    l,t,r,b = crop
+    start = 0 if span is None else l
     digest = hashlib.sha256(data).hexdigest()
     horizontal,vertical = ["XYZ".index(c) for c in view]
     axis = [0,0,0]
@@ -98,17 +113,24 @@ def _scan(data, config, decoder):
     for y,count in zip(rows,counts):
         if not t+1 <= y < b-1:
             raise ValueError("row needs two neighboring lines")
-        traces = []
+        traces, skipped = [], []
         for v in range(y-1,y+2):
             strip = mask[(v-t)*w:(v-t+1)*w]
-            if strip[0] or strip[-1]:
+            if any(strip[:l-start+1]) or any(strip[r-start-1:]):
                 raise ValueError("clipped scan line")
-            spans = []
+            spans, thin = [], []
             for ink, group in itertools.groupby(range(w),key=strip.__getitem__):
                 if ink:
                     run = list(group)
                     if len(run) >= width:
-                        spans.append([run[0]+l,run[-1]+l])
+                        spans.append([run[0]+start,run[-1]+start])
+                    elif not all(u+start in ignored for u in run):
+                        raise ValueError("unexplained thin stroke at column %d" % (run[0]+start))
+                    else:
+                        thin.extend(u+start for u in run)
+            skipped.append(thin)
+            if span and spans and (spans[0][1]<span[0] or spans[-1][0]>span[1]):
+                raise ValueError("outline outside registered view")
             if len(spans) != count:
                 raise ValueError("unexpected contour count at pixel row %d" % v)
             traces.append(spans)
@@ -123,7 +145,7 @@ def _scan(data, config, decoder):
                     if any(sum(x>hi for lo,hi in spans) != rank or
                            any(lo-1 <= x <= hi+1 for lo,hi in spans) for spans in traces):
                         continue
-                    if any(mask[(v-t)*w+u-l] for v in range(y-1,y+2) for u in range(x-1,x+2)):
+                    if any(mask[(v-t)*w+u-start] for v in range(y-1,y+2) for u in range(x-1,x+2)):
                         continue
                     samples[x] = bool(rank%2)
                     break
@@ -134,7 +156,7 @@ def _scan(data, config, decoder):
         p[vertical] = (origin[1]-y)/scale
         frame = dict(origin=p,axis=axis,up=up,offsets=[(x-origin[0])/scale for x in xs])
         specs.append(validate(dict(image_sha256=digest,frame=frame,occupied=[samples[x] for x in xs])))
-        evidence.append(dict(row_pixel=y,contours_px=traces,samples_px=xs))
+        evidence.append(dict(row_pixel=y,contours_px=traces,ignored_px=skipped,samples_px=xs))
     return dict(projection=specs, evidence=evidence, image_sha256=digest, registration=config,
                 submitted=False, whole_drawing_verified=False, requires_review=True,
                 scope="registered_image_scanlines")

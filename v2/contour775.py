@@ -18,7 +18,7 @@ def _check(condition, code):
         raise ValueError(code)
 
 
-def _decode(data):
+def _decode(data, *, reject_exif=False):
     _check(type(data) is bytes and len(data) <= 16_777_216 and
            data.startswith(b"\x89PNG\r\n\x1a\n"), "invalid_png")
     offset = 8
@@ -26,6 +26,7 @@ def _decode(data):
     ended = False
     for index in range(4096):
         size, kind = struct.unpack_from(">I4s", data, offset)
+        _check(not reject_exif or kind != b"eXIf", "orientation_metadata")
         end = offset + 8 + size
         crc, = struct.unpack_from(">I", data, end)
         _check(zlib.crc32(data[offset+4:end]) == crc, "png_crc")
@@ -75,11 +76,14 @@ def _unfilter(row, prev, step, mode):
         row[i] = (value+pred) & 255
 
 
-def _drawing(data, crop):
-    w, h, n, raw = _decode(data)
+def _drawing(data, crop, *, full_width=False, reject_exif=False):
+    w, h, n, raw = _decode(data, reject_exif=reject_exif)
     _check(type(crop) in (list, tuple) and len(crop) == 4
            and all(type(x) is int for x in crop), "invalid_crop")
     l, t, r, b = crop
+    if full_width:
+        _check(0 <= l < r <= w, "invalid_crop")
+        l, r = 0, w
     _check(0 <= l < r <= w and 0 <= t < b <= h and
            max(r-l, b-t) <= 2048 and (r-l)*(b-t) <= 2_097_152, "invalid_crop")
     stride = w*n+1
