@@ -122,7 +122,7 @@ def _positive(value):
     return type(value) in (int, float) and 0 < value <= 1e17
 
 
-def _read_status(path, task_id, tag):
+def _read_status(path, task_id, tag, core):
     info = path.lstat()
     if (not stat.S_ISREG(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400
             or info.st_nlink != 1 or not 0 < info.st_size <= 16384):
@@ -155,7 +155,7 @@ def _read_status(path, task_id, tag):
         fields.update(("step", "operation", "interim_mm3"))
         if (state in ("cancelled", "expired", "awaiting_nx_confirmation")
                 or type(data["step"]) is not int or not 1 <= data["step"] <= count
-                or not re.fullmatch("[a-z][a-z0-9_]{0,47}", data.get("operation", ""))
+                or not core.allowed_step(data.get("operation"), data["step"], count)
                 or not _positive(data.get("interim_mm3"))):
             raise ValueError("invalid progress")
     if state in ("failed", "rolled_back", "rollback_uncertain", "completed"):
@@ -239,7 +239,7 @@ class Client:
     def status(self, task_id):
         path = _receipt(task_id)
         try:
-            return _read_status(path, task_id, self.tag)
+            return _read_status(path, task_id, self.tag, self.core)
         except (OSError, ValueError, TypeError, RecursionError, OverflowError):
             return dict(state="unknown", retry_allowed=False)
 

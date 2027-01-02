@@ -69,6 +69,24 @@ class DynamicModel(TestCase):
                 self.tool("inspect")(a["task_id"])
             check.assert_called_once()
 
+    def test_section_and_survey_stay_with_original_installation(self):
+        key = self.tool("submit")(self.first["epoch"])["task_id"]
+        self.select(12)
+        frame = dict(origin=[0,2,0],axis=[1,0,0],up=[0,0,1],offsets=[1])
+        with patch("p9.inspect_job.section_job", return_value={}) as section, \
+                patch("p9.inspect_job.survey_job", return_value={}) as survey:
+            with self.assertRaises(ValueError):
+                self.tool("inspect")(key, survey=True, section=frame)
+            for params in (dict(section=frame),dict(survey=True)):
+                answer = self.tool("inspect")(key, **params)
+                self.assertEqual(answer["model_version"],"1872")
+            section.assert_called_once_with(self.home / "1872",key,frame)
+            survey.assert_called_once_with(self.home / "1872",key)
+            self.rows[0]["fingerprint"] = "e"*64
+            with self.assertRaises(ValueError):
+                self.tool("inspect")(key, section=frame)
+            section.assert_called_once()
+
     def test_no_runner_keeps_read_only(self):
         self.rows[1]["runner_present"] = False
         row = self.select(12)

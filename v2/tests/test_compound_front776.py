@@ -219,7 +219,8 @@ class Front(TestCase):
         path.write_text(json.dumps(record), encoding="ascii")
         self.assertEqual(self.client.status(task)["state"], "completed")
         for changes in (dict(binding="changed"), dict(task_id="c"*32), dict(retry_allowed=True),
-                        dict(saved=True), dict(private="private"), dict(completed_steps=1),
+                        dict(operation="prism"), dict(operation="script"), dict(operation="spring"),
+                        dict(operation="grid"), dict(saved=True), dict(private="private"), dict(completed_steps=1),
                         dict(bounds_mm=[]), dict(volume_mm3=11), dict(solid_count=True),
                         dict(feature_count=0), dict(interim_mm3=9), dict(state="anything")):
             path.write_text(json.dumps(dict(record, **changes)), encoding="ascii")

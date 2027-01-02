@@ -71,6 +71,23 @@ class Review(TestCase):
         with self.assertRaises(ValueError):
             live.review(dict(PARAMS, source="text"), bound)
 
+    def test_expanded_dispatch_parity(self):
+        import runtime774
+        compound, shapes = live._engine(live.binding())
+        self.assertEqual(set(compound.BASE_OPS), set(live._NATIVE_BASE))
+        self.assertEqual(set(compound.FINAL_OPS), set(live._NATIVE_FINAL))
+        self.assertEqual(set(compound.NATIVE_OPS),
+                         set(live._NATIVE_BASE + live._NATIVE_NEXT + live._NATIVE_FINAL))
+        self.assertEqual(set(shapes.ops.SHAPES), set(live._SOLIDS))
+        for op in runtime774.CSHARP_ONLY_STEPS + ("script", "grid", "circle"):
+            self.assertFalse(any(live.allowed_step(op, i, 3) for i in (1, 2, 3)))
+        for op in compound.PYTHON_OPS:
+            self.assertTrue(any(live.allowed_step(op, i, 3) for i in (1, 2, 3)))
+        for op in compound.FINAL_OPS:
+            self.assertFalse(live.allowed_step(op, 2, 3))
+        self.assertFalse(live.allowed_step("hole", 1, 2))
+        self.assertFalse(live.allowed_step("box", 1, 1))
+
     def test_expanded_grid(self):
         grid = dict(HOLE, op="grid",rows=1,cols=2,pitch_x=6,pitch_y=0)
         result = live.review(dict(PARAMS, steps=[BOX, grid], expected_mm3=1200-40*3.141592653589793),
@@ -150,6 +167,36 @@ class Transaction(TestCase):
         self.assertEqual([c.args[:2] for c in self.progress.call_args_list], [(1,"box"), (2,"hole")])
         self.session.UndoToMark.assert_not_called()
         self.assertFalse(Path(self.part.FullPath).exists())
+
+    def test_native_check_after_last_boolean(self):
+        steps = [dict(op="spring", params={"base": 1}), dict(op="native_shell", params={}), HOLE]
+        module = Mock()
+        module.verify.return_value = {"verified": True}
+        with patch.object(self.compound, "_native", return_value=module):
+            live._verify_final(self.compound, self.nx, self.session, steps, self.guard)
+            self.assertEqual(module.verify.call_count, 2)
+            self.assertEqual(module.verify.call_args_list[0].kwargs, {"check_volume": False})
+            self.assertEqual(module.verify.call_args_list[1].kwargs, {})
+            live._verify_final(self.compound, self.nx, self.session, steps[:1], self.guard)
+            self.assertEqual(module.verify.call_args.kwargs, {"check_volume": True})
+
+    def test_invalid_final_native_evidence_rolls_back(self):
+        # Treat the final hole as native in this fake engine only, after execution.
+        execute = self.compound.execute
+
+        def simulate(*args, **kwargs):
+            actual = execute(*args, **kwargs)
+            self.compound.NATIVE_OPS += ("hole",)
+            return actual
+
+        module = Mock()
+        module.verify.return_value = {"verified": 1}
+        with patch.object(self.compound, "execute", side_effect=simulate), \
+                patch.object(self.compound, "_native", return_value=module):
+            result = self.run_plan()
+        self.assertEqual(result["state"], "rolled_back")
+        self.assertEqual(result["step_index"], 2)
+        self.assertFalse(self.part.Bodies)
 
     def test_no_part_before_authorization(self):
         self.assertEqual(self.run_plan(dict(PARAMS,expected_mm3=100))["state"], "failed")

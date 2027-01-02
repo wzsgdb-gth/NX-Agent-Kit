@@ -132,6 +132,27 @@ def _data(params):
                      (type(item) in (int, float) and abs(item) <= 1e17), "invalid value")
 
 
+# Closed *expanded* operations. Grid and circle compile to individual holes.
+# New engine features need explicit live approval before review or display.
+_NATIVE_BASE = ("constrained_profile", "section_loft", "path_sweep", "spring")
+_NATIVE_NEXT = ("profile_hole", "symbolic_thread", "native_shell", "face_draft")
+_NATIVE_FINAL = ("native_variable_blend", "native_face_blend", "detailed_thread")
+_SOLIDS = ("box", "cylinder", "cone", "sphere")
+
+
+def allowed_step(op, index, count):
+    if type(op) is not str or not 1 <= index <= count <= 128:
+        return False
+    if count == 1:
+        return op in _NATIVE_BASE + ("section_prism",)
+    if op in _SOLIDS + ("section_prism",):
+        return True
+    if index == 1:
+        return op in _NATIVE_BASE + ("extrude", "revolve")
+    return (op in _NATIVE_NEXT + ("hole", "fillet", "chamfer")
+            or (index == count and op in _NATIVE_FINAL))
+
+
 def _prepare(params, source_binding):
     _require(type(params) is dict and set(params) == {"steps", "expected_mm3"}
              and type(params["steps"]) is list and 1 <= len(params["steps"]) <= 128,
@@ -148,6 +169,8 @@ def _prepare(params, source_binding):
     job, cuts, volume = compound.compile_plan(shapes.ops, shapes.profile_recipe, isolated)
     _require(not cuts and job["op"] == "compound" and 1 <= len(job["steps"]) <= 128,
              "unexpected compiled plan")
+    _require(all(allowed_step(step["op"], i, len(job["steps"]))
+                 for i, step in enumerate(job["steps"], 1)), "unsupported compiled operation")
     digest = hashlib.sha256(source_binding.encode("ascii")+b"\0"+encoded).hexdigest()
     summary = dict(digest=digest, operations=len(job["steps"]), expected_mm3=volume)
     return summary, compound, shapes, job
@@ -188,6 +211,26 @@ def _inventory(part):
                  (part.Bodies, part.Features, part.Curves, part.Sketches, part.Expressions, part.Points))
 
 
+def _verify_final(compound, nx, session, steps, check):
+    # Validate native intent on the final unsaved body, including features
+    # created before a later Boolean. No save/reopen evidence is implied.
+    for index, step in enumerate(steps, 1):
+        op = step["op"]
+        if op not in compound.NATIVE_OPS:
+            continue
+        try:
+            check()
+            module = compound._native(op, step["params"])
+            options = {"check_volume": len(steps) == 1} if op in compound.BASE_OPS else {}
+            proof = module.verify(nx, session, step["params"], **options)
+            _require(type(proof) is dict and proof.get("verified") is True, "missing native proof")
+            check()
+        except Exception as exc:
+            error = RuntimeError("final native check failed")
+            error.step_index = index
+            raise error from exc
+
+
 def execute(nx, session, params, reviewed_digest, task_id, binding, guard, progress):
     """Called on the NX thread after a single, matching interactive approval."""
     record = dict(state="failed", retry_allowed=False, completed_steps=0)
@@ -224,6 +267,7 @@ def execute(nx, session, params, reviewed_digest, task_id, binding, guard, progr
         actual = compound.execute(shapes.ops, shapes.journal, nx, session, job,
                                   summary["expected_mm3"], progress=notify, guard=check)
         check()
+        _verify_final(compound, nx, session, job["steps"], check)
         body, = list(part.Bodies)
         features = sum(1 for _ in part.Features)
         _require(body.IsSolidBody and features > 0 and record["completed_steps"] == summary["operations"]

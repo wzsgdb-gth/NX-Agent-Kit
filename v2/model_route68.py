@@ -106,7 +106,7 @@ class Models:
         # Reject invalid arguments before claiming an ID. Both this path and
         # the actual launcher use the same strict recipe validator.
         request = self._request(args)
-        if request.get("shape") == "native_edit":
+        if request.get("shape") in ("native_edit", "face_offset", "heal_hole"):
             background._edit_source(request["params"])
         expected = background.shapes.digest(request)
         attempt = Attempt.make(target, request, request_id)
@@ -197,11 +197,17 @@ def register(server, roots, sessions, lock, active, pending):
             return models.submit(epoch, dict(shape=shape, params=params, length=length,
                                              width=width, height=height), request_id)
 
+    # This endpoint uses the selection ledger. Never suggest dropping a
+    # drawing or program binding to make a static submission fit it.
+    description = template.__doc__.partition(" For nxak_plan_program")[0]
     nxak_model_submit.__doc__ = (
         "Require the current nxak_live_select epoch. A request_id (1..96 ASCII letters, digits, ._-; "
         "start with a letter or digit) identifies one intent in this jobs home across restarts. "
         "Without an ID, identical inputs on this installation reuse the original task. "
-        "Use a new ID only for a deliberately new job. Never replay uncertain writes. " + template.__doc__)
+        "Use a new ID only for a deliberately new job. Never replay uncertain writes. "
+        "For program_digest or drawing-bound plans use nx_background_submit instead, "
+        "after checking its installation. Never strip the binding. Automatic engine selection. "
+        "Box uses length, width, height. Other shapes use params in mm. " + description)
     server.add_tool(nxak_model_submit)
 
     @server.tool()
@@ -221,15 +227,26 @@ def register(server, roots, sessions, lock, active, pending):
             return models.read(models.ledger.lookup(task_id=task_id), True)
 
     @server.tool()
-    def nxak_model_inspect(task_id: StrictStr) -> dict[str, object]:
-        """Reopen a verified copy in a separate licensed process of the original installation."""
-        from p9.inspect_job import inspect_job
+    def nxak_model_inspect(task_id: StrictStr, survey: bool = False,
+                           section: dict[str, object] | None = None) -> dict[str, object]:
+        """Reopen a verified copy on the original installation. For a standalone solid
+        use survey=true for feature and topology evidence, or section with origin,
+        axis, up and offsets in mm for sampled material intervals. No edits.
+        """
+        from p9.inspect_job import inspect_job, section_job, survey_job
+        if survey and section is not None:
+            raise ValueError("choose either a survey or one section")
         with lock:
             item = models.ledger.lookup(task_id=task_id)
             models.read(item, True)
             target = Target.restore(item)
             target.check_installation(roots)
-            result = inspect_job(target.root, task_id)
+            if section is not None:
+                result = section_job(target.root, task_id, section)
+            elif survey:
+                result = survey_job(target.root, task_id)
+            else:
+                result = inspect_job(target.root, task_id)
             target.check_installation(roots)
             return target.describe(result)
 
