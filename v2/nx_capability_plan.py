@@ -71,7 +71,7 @@ def _missing(name, root, exe, build):
     if name in ("readonly", "preview"):
         return _bridge(root, exe, build, name == "preview")
     if name == "api":
-        return None if next(adapt.documents(root), None) else "check_nxopen_xml_or_hxx"
+        return None if adapt.has_docs(root) else "check_nxopen_xml_or_hxx"
     if name == "official-mcp":
         info = dc_mcp.describe(root)
         if not info["available"]:

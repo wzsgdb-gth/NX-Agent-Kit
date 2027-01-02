@@ -86,7 +86,7 @@ def assert_same(row):
 def implementation():
     import importlib.metadata
     files = ["adapt.py", "doctor.py", "manager.py", "manager_check.py", "serve.py",
-             "channel.py", "engineering.py", "engineering_tools.py", "catalog.py",
+             "channel.py", "engineering.py", "engineering_tools.py", "catalog.py", "reference776.py", "uf_index776.py", "py_index776.py",
              "local_check.py", "api_diagnostics.py", "recovery.py"]
     hashes = [hashlib.sha256((HERE / name).read_bytes()).hexdigest() for name in files]
     hashes.extend([sys.version, importlib.metadata.version("mcp")])

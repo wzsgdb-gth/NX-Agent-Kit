@@ -127,6 +127,18 @@ def discover(root=None, env=None):
     return sorted(choices)
 
 
+def additional_docs(root):
+    for relative in ("UGOPEN/uf.h", "UGOPEN/uf_modl.h", "UGOPEN/pythonStubs/NXOpen/__init__.pyi"):
+        path = root / relative
+        if path.is_file() and path.resolve() == path and path.stat().st_nlink == 1:
+            return True
+    return False
+
+
+def has_docs(root):
+    return bool(next(documents(root), None) or additional_docs(root))
+
+
 def describe(root, shape="box"):
     docs = {p.suffix.lower() for p in documents(root)}
     hint = _PRODUCT.fullmatch(root.name)
@@ -141,6 +153,7 @@ def describe(root, shape="box"):
         "requested_runtime": dict(runtime774.select(root, shape), shape=shape),
         "xml": ".xml" in docs,
         "hxx": ".hxx" in docs,
+        "additional_docs": additional_docs(root),
     }
 
 
@@ -234,7 +247,7 @@ def config(root=None, background=False, enable=(), probe=None, *, guide=False):
     roles = ["adapt", "runtime"]
     if guide:
         roles.append("guide")
-    if next(documents(path), None):
+    if has_docs(path):
         roles.append("api")
     for role in dict.fromkeys(enable):
         if (

@@ -13,7 +13,7 @@ MENUS = {
     "drawing": {"nxak_drawing_read", "nxak_drawing_review", "nxak_drawing_submit", "nxak_drawing_status"},
     "runtime": {"nx_status", "nx_part_info"},
     "adapt": {"dev_discover_nx", "nx_live_capabilities"},
-    "guide": {"dev_api_examples", "dev_api_errors"},
+    "guide": {"dev_api_examples", "dev_api_errors", "nxak_journal_review"},
     "api": {"dev_api_index", "dev_api_search"},
     "model": {"prepare_test_box"},
     "sketch": {"nx_create_sketch", "nx_extrude"},
@@ -41,7 +41,7 @@ def plan(report, requirements):
         )
     else:
         install = report["installations"][0]
-        if not install["xml"] and not install["hxx"]:
+        if not install["xml"] and not install["hxx"] and not install.get("additional_docs"):
             add("no_docs", "未找到本机文档，先跳过 api 服务。")
         if not install["runner"]:
             add("no_runner", "缺少 run_journal.exe，保持后台服务关闭。")
