@@ -62,6 +62,6 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 
 ### 07.76 建模边界
 
-优先后台。用 compound 首步 section_loft、path_sweep、spring 分别做平行截面放样、圆管扫掠和等节距弹簧。surface_patch 是独立开放片体，无体积，核对采样与重开证明。nxak_check_surface 仅检查给定控制网。face_offset 要求已核验的源任务与摘要，只编辑副本。参数见 COMPOUND.md。前台演示使用 drawing 的 nxak_compound_review、nxak_compound_submit、nxak_compound_status，先由用户在空闲 NX 运行 compound_front776.py，核对进程、尺寸、摘要，经 NX 确认后仅新建未保存件。状态不明时禁止重试。
+优先后台。用 compound 首步 section_loft、path_sweep、spring 分别做平行截面放样、圆管扫掠和等节距弹簧。surface_patch 是独立开放片体，无体积，核对采样与重开证明。nxak_check_surface 可检查控制网和接缝，也可用 revolve、ruled 或 coons 生成曲面方案。先核对边界方向与采样，再向后台传递返回的 submit_arguments。没有该字段时不得提交。face_offset 要求已核验的源任务与摘要，只编辑副本。参数见 COMPOUND.md。前台演示使用 drawing 的 nxak_compound_review、nxak_compound_submit、nxak_compound_status，先由用户在空闲 NX 运行 compound_front776.py，核对进程、尺寸、摘要，经 NX 确认后仅新建未保存件。状态不明时禁止重试。
 
 图纸绑定的后台实体可用 nx_background_inspect(task_id, section_matrix) 在同一副本上比对 2 至 8 组原图剖面，合计最多 64 行。先独立提取标注作为预期值，禁止把模型测量值回填为图纸答案。按 evidence_id 定位偏差，估算或不确定项需复核。通过仅代表采样区间匹配。结构化放样程序及剖面字段见 COMPOUND.md。

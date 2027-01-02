@@ -84,6 +84,37 @@ class References(TestCase):
         self.assertEqual(row["alternatives"], ["NXOpen.Demo.Tool"])
         self.assertEqual(self.index.search("UF_DEMO_old", kind="ufun")["matches"], [])
 
+    def test_same_signature_with_new_replacement_notice(self):
+        self.index.rebuild()
+        peer = self.base / "DemoB"
+        self.xml(peer, "Alpha")
+        path = peer / "NXBIN/Managed/NXOpen.xml"
+        source = path.read_text(encoding="utf8")
+        path.write_text(source.replace("Deprecated, replaced by Demo.Create",
+                        "x" * 720 + '<para>Deprecated in NX99. Use '
+                        '<see cref="M:Demo.Build(System.Double)"/> instead.</para>'
+                        '<para>Use <see cref="T:Demo.Unrelated"/> for comparison.</para>'),
+                        encoding="utf8")
+        with patch("adapt.select_build", return_value=peer):
+            report = reference776.compare(self.index, "Demo.Make", "20")
+        self.assertEqual(report["common_count"], 1)
+        self.assertEqual(report["peer_only"], [])
+        self.assertEqual(report["peer_notices"][0]["alternatives"], ["M:Demo.Build(System.Double)"])
+        self.assertIn("NX99", report["peer_notices"][0]["deprecated_notice"])
+        self.assertIn("Demo.Create", report["selected_notices"][0]["deprecated_notice"])
+
+    def test_links_are_not_implicit_migrations(self):
+        raw = b"""<doc><member name="M:Demo.Old"><remarks>
+          Deprecated. Do not use <see cref="M:Demo.Prohibited"/>
+          Deprecated. Use <seealso cref="T:Demo.Sibling"/>
+          Deprecated. Use <see cref="M:Demo.Old"/>
+          Deprecated. Use <see cref="https://example.invalid/"/>
+          Deprecated. Use <see cref="M:Demo.New">Demo.New</see> instead.
+          Deprecated. Use <see cref="M:Demo.New">Demo.New</see> instead.
+        </remarks></member></doc>"""
+        row, = reference776.dotnet(raw, "test.xml")
+        self.assertEqual(row["alternatives"], ["M:Demo.New"])
+
     def test_compare(self):
         self.index.rebuild()
         peer = self.base / "DemoB"
@@ -96,6 +127,18 @@ class References(TestCase):
         self.assertEqual(len(self.index.search("Alpha")["matches"]), 1)
         with self.assertRaises(ValueError):
             reference776.compare(self.index, "Demo.Make", "../other")
+
+    def test_outdated_alternatives_require_reindex(self):
+        self.index.rebuild()
+        con = sqlite3.connect(self.index.db)
+        try:
+            con.execute("PRAGMA user_version=0")
+        finally:
+            con.close()
+        with self.assertRaisesRegex(ValueError, "dev_api_index"):
+            self.index.search("Make")
+        self.index.rebuild()
+        self.assertEqual(len(self.index.search("Alpha")["matches"]), 1)
 
     def test_legacy_index(self):
         con = sqlite3.connect(self.index.db)

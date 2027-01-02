@@ -37,6 +37,26 @@ class SurfaceMenuTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(report["form"], "bezier")
         self.assertEqual(report["samples"], 9)
 
+    async def test_revolved_surface_plan(self):
+        spec = {"origin":[0,0,0],"axis":[0,0,1],"radial":[1,0,0],"angle_deg":225,"poles":[[10,0],[13,5],[8,12]],"degree":2,"weights":[1,0.8,1]}
+        result = await self.call(dict(revolve=spec, uv=[[0,0],[1,1]]))
+        self.assertEqual(result["submit_arguments"]["shape"],"surface_patch")
+        self.assertEqual(result["points"][0]["point_mm"],[10,0,0])
+        self.assertTrue(result["rational"])
+        self.assertEqual(result["conversion"]["arc_spans"],3)
+        with self.assertRaises(ValueError):
+            tools.nxak_check_surface(dict(revolve=spec, a=sheet()))
+
+    async def test_boundary_generators(self):
+        cases = dict(ruled={"curves":[{"degree":2,"poles":[[10,0,0],[10,10,0],[0,10,0]],"weights":[1,0.7071067811865476,1]},{"degree":2,"poles":[[12,0,15],[12,4,16],[5,12,17],[0,12,15]],"knots":[0,0,0,0.4,1,1,1]}]},
+                     coons={"u0":[[0,0,0],[0,30,0]],"u1":[[40,0,0],[40,15,4],[40,30,0]],"v0":[[0,0,0],[20,0,5],[40,0,0]],"v1":[[0,30,0],[40,30,0]]})
+        for key, spec in cases.items():
+            result = await self.call({key:spec})
+            self.assertEqual(result["submit_arguments"]["shape"], "surface_patch")
+            self.assertEqual(result["construction"],key)
+        with self.assertRaises(ValueError):
+            tools.nxak_check_surface(cases)
+
     async def test_nurbs(self):
         p = dict(poles=[[[i, j, i*j] for i in range(4)] for j in range(3)],
                  degree_u=2, knots_u=[0, 0, 0, .4, 1, 1, 1], weights=[[1, 2, 1, 1]]*3)

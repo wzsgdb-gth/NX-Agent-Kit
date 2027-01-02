@@ -81,6 +81,19 @@ class DrawingRepair(unittest.TestCase):
         self.doc["hole_groups"].append(deepcopy(self.doc["hole_groups"][0]))
         self.assertIsNone(repair.suggest(self.doc))
 
+    def test_single_repair_must_pass_background_geometry(self):
+        import json
+        import drawing_mcp771
+        self.bore["center"] = [1, 0]
+        self.doc["target"]["volume_mm3"] = 2000
+        old = deepcopy(self.doc)
+        self.assertIsNone(repair.suggest(self.doc))
+        self.assertEqual(self.doc, old)
+        session = drawing_mcp771.Session()
+        with self.assertRaisesRegex(ValueError, "deviation"):
+            session.review(json.dumps(self.doc), suggest_repair=True)
+        self.assertIsNone(session.pending)
+
     def test_review_invalidation(self):
         import json
         import drawing_mcp771

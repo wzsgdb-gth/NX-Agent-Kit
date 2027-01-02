@@ -140,3 +140,19 @@ expect(38*pi)
 ```
 
 只静态展开受限语法，不能执行任意 Python。审阅通过后向 nx_background_submit 原样传入 submit_arguments，保留 program_digest。若返回 reused，查询该任务。状态不明时禁止再次提交。
+
+## 从曲线生成开放片体
+
+把下列任一行作为 nxak_check_surface 的 params。它在本地生成控制网，支持通过 uv 额外指定采样点。检查 regular_at_samples 和 points。仅在几何符合需要且返回 submit_arguments 后，才把该字段原样传给 nx_background_submit。
+
+```jsonl
+{"revolve":{"origin":[0,0,0],"axis":[0,0,1],"radial":[1,0,0],"angle_deg":225,"poles":[[10,0],[13,5],[8,12]],"degree":2,"weights":[1,0.8,1]}}
+{"ruled":{"curves":[{"degree":2,"poles":[[10,0,0],[10,10,0],[0,10,0]],"weights":[1,0.7071067811865476,1]},{"degree":2,"poles":[[12,0,15],[12,4,16],[5,12,17],[0,12,15]],"knots":[0,0,0,0.4,1,1,1]}]}}
+{"coons":{"u0":[[0,0,0],[0,30,0]],"u1":[[40,0,0],[40,15,4],[40,30,0]],"v0":[[0,0,0],[20,0,5],[40,0,0]],"v1":[[0,30,0],[40,30,0]]}}
+```
+
+- revolve 将半径和轴向高度组成的母线绕 axis 旋转，radial 指向起始半径。按右手定则输入有符号角度，绝对值大于 0 且小于 360°。不支持触轴或封盖。U 参数在圆弧段内与角度不成正比。
+- ruled 连接同次数的两条空间曲线，统一节点后每条最多 12 个控制点。两条曲线起点相连，终点相连。若第二条方向相反，在 ruled 内指定 reverse_second 为 true。
+- coons 使用四条非有理 Bézier 边界，每条 2 至 6 个控制点。u0、u1 沿 V 增大方向，v0、v1 沿 U 增大方向。四个角必须一致。
+
+三者均交付独立 NURBS 或 Bézier 片体。原始构造曲线不作为可编辑父特征保存。采样不能排除点间缺陷，需检查后台任务的 reopened、artifact_integrity 和 surface。相邻片体的 G0/G1/G2 检查需另传两片控制网及匹配边。

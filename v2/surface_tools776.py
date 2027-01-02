@@ -15,7 +15,7 @@ def _bounded(params):
     while stack:
         value, depth = stack.pop()
         count += 1
-        if count > 1800 or depth > 5:
+        if count > 1800 or depth > (6 if "ruled" in params else 5):
             raise ValueError("surface request too large")
         if type(value) is list:
             if len(value) > 18:
@@ -90,6 +90,14 @@ def _seam(params):
 def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     """Preflight a Bezier/NURBS sheet or its G0/G1/G2 seam offline. No NX or writes.
 
+    For an open revolved sheet, use {"revolve":{"origin":[0,0,0],"axis":[0,0,1],
+    "radial":[1,0,0],"angle_deg":120,"poles":[[10,0],[12,5],[8,10]]}}.
+    Poles are [radius,height] in mm. Optional degree, weights and clamped knots.
+    For a ruled sheet use {"ruled":{"curves":[curve1,curve2],"reverse_second":false}}.
+    Each curve uses degree, XYZ poles and optional weights and knots. Equal degrees.
+    For a Coons patch use {"coons":{"u0":points,"u1":points,"v0":points,"v1":points}}.
+    Each boundary takes 2..6 Bezier control points in increasing parameter order.
+    Only regular sampled plans return submit_arguments for separate background use.
     Example params for a single sheet and UV point in mm:
     {"a":{"poles":[[[0,0,0],[1,0,0]],[[0,1,0],[1,1,1]]]},"uv":[[0.5,0.5]]}
     Example params for two matching edges:
@@ -104,6 +112,28 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     most 8 singular locations. No between-sample, solid, or execution guarantee.
     """
     _bounded(params)
+    generators = {"revolve", "ruled", "coons"} & params.keys()
+    if generators:
+        kind = next(iter(generators))
+        if set(params) - {kind, "uv"}:
+            raise ValueError("supply a single sheet generator and optional uv")
+        if kind == "ruled":
+            import ruled_sheet776
+            args = dict(shape="surface_patch", params=ruled_sheet776.patch(params[kind]))
+            conversion = dict(scope="common_knot_refinement", execution_verified=False)
+        else:
+            if kind == "revolve":
+                import revolve_sheet776 as generator
+            else:
+                import coons_sheet776 as generator
+            conversion = generator.plan(params[kind])
+            args = conversion.pop("submit_arguments")
+        report = _single(dict(a=args["params"], uv=params.get("uv", [[.5,.5]])))
+        report.update(construction=kind, conversion=conversion,
+                      sampled_only=True, model_modified=False, submitted=False, execution_verified=False)
+        if report["regular_at_samples"]:
+            report["submit_arguments"] = args
+        return report
     if "a" not in params:
         raise ValueError("missing first control net a")
     report = _seam(params) if "b" in params else _single(params)

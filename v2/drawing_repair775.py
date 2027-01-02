@@ -153,11 +153,13 @@ def _suggest(doc, batch=False):
     corrected, review = plan771.compile_plan(copy)
     if review["unused"]:
         return None
-    if batch:
-        import drawing_background775
-        checked = drawing_background775.candidate(copy, corrected, review)
-        if not checked["ready"]:
-            return None
+    # Compilation checks the hole annotation, but does not guarantee that
+    # correcting it preserves the material or the requested volume. Apply
+    # the same geometric preflight even when only one cut changes.
+    import drawing_background775
+    checked = drawing_background775.candidate(copy, corrected, review)
+    if not checked["ready"]:
+        return None
     return dict(candidate_document=copy, candidate_digest=review["digest"], changes=changes,
                 requires_review=True, submitted=False, nx_executed=False)
 

@@ -105,6 +105,10 @@ def references(root, files):
                         yield dict(name=name, kind="cpp-type-hint", source=source)
 
 
+# Bump when symbol extraction changes even if the installation does not.
+_INDEX_REVISION = 77601
+
+
 class Catalog:
     def __init__(self, root, db):
         self.root = Path(root).resolve(strict=True)
@@ -155,6 +159,7 @@ class Catalog:
             with con:
                 con.execute("BEGIN IMMEDIATE")
                 con.execute("DROP TABLE IF EXISTS symbols")
+                con.execute("PRAGMA user_version=%d" % _INDEX_REVISION)
                 con.execute("DROP TABLE IF EXISTS reference_info")
                 con.execute("CREATE TABLE reference_info (root TEXT, build TEXT)")
                 con.execute("INSERT INTO reference_info VALUES(?,?)", (str(self.root), build))
@@ -186,6 +191,8 @@ class Catalog:
                                "AND name='reference_info'").fetchone():
                 raise ValueError("legacy index; run dev_api_index")
             build = reference776.build_id(self.root)
+            if con.execute("PRAGMA user_version").fetchone()[0] != _INDEX_REVISION:
+                raise ValueError("outdated reference metadata; run dev_api_index")
             info = con.execute("SELECT root,build FROM reference_info LIMIT 1").fetchone()
             if not info or tuple(info) != (str(self.root), build):
                 raise ValueError("installation changed; rebuild index")

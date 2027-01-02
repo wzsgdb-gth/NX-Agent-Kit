@@ -136,6 +136,8 @@ nxak_journal_review = bind_review(None)
 def nxak_plan_program(source: str) -> dict[str, object]:
     """Expand a bounded modeling program offline, no Python execution or NX launch.
 
+    Look up local references via the API connector's dev_api_index, dev_api_search
+    and dev_api_detail. This planner accepts only supported emit operations.
     At most 16 KiB. Use variables, sin/cos (radians), sind/cosd (degrees),
     for i in range(n), emit("box",l=40,w=30,h=10) then more compound operations
     and final expect(volume_mm3). No imports, attributes or I/O. Review the
