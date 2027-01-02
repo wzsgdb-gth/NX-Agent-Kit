@@ -21,6 +21,8 @@ Review the dimensions with your agent, then approve the build. Local MCP servers
 
 ## Capabilities
 
+The standard toolkit connects your AI agent to NX for part modeling and inspection. For CNC toolpaths and machine-specific NC output, bring your own CAM tools, tool library and postprocessor. [Define your workflow in a Skill and connect tools through MCP](docs/EXTERNAL-SKILLS.md).
+
 | Task | What you get | What to check |
 |---|---|---|
 | [Read a drawing](v2/DRAWING771.md) | A vision agent lists dimensions and proposes modeling steps. | Resolve unclear dimensions before approval. |
@@ -103,7 +105,11 @@ Call nxak2_adapt dev_discover_nx with {"shape":"box"}. Report requested_runtime 
 Call nxak2_preflight773 nxak_check_model with
 {"shape":"box","params":{"length":20,"width":12,"height":5}}.
 Expect expected_mm3 = 1200. Report package version, service and tool counts, setup
-checks, actual client calls and unverified steps separately. Do not launch NX,
+checks, actual client calls and unverified steps separately.
+Finish with two or three sentences on what works locally and what requires extensions.
+Distinguish preflight from actual NX modeling. CNC toolpaths, postprocessing and NC output
+require separate CAM tools. Mention Skills for workflows and MCP for tool access.
+Point to docs/EXTERNAL-SKILLS.md without installing extensions. Do not launch NX,
 change embedded Python or licenses, submit jobs, enable legacy adapters or run V1 installers.
 ~~~
 

@@ -36,6 +36,9 @@ nxak_drawing_review 有 image_base64、batch_repair、outline_crops 和 projecti
 预期 expected_mm3 为 1200。若当前客户端为 Codex 且项目目录已明确，将同版 v2/skills/nxak-modeling
 复制到该项目 .agents/skills/nxak-modeling，已有不同内容时先停止并报告。核对新会话可发现 nxak-modeling。
 报告包版本、服务数、工具数，分列自检、客户端实测和未验证项。
+最后用两三句话介绍本机可用的功能和需要自己添加的功能。说明核心框架和标准建模工具的范围，
+区分参数预检与 UG 实际建模。CNC 刀路、后处理和 NC 输出需自行接入 CAM 工具，
+可用 Skill 定义流程、用 MCP 连接工具。指向 docs/EXTERNAL-SKILLS.md，不自动安装扩展。
 不要启动 UG、修改 UG 内置 Python 或许可、提交任务、启用旧兼容包或运行 V1 安装脚本。
 ~~~
 
