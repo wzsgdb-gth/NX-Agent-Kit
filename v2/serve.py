@@ -203,9 +203,10 @@ def create(role, root, db):
     elif role == "guide":
         from guide import dev_api_errors, dev_api_examples
 
-        from journal_mcp776 import bind_review
+        from journal_mcp776 import bind_review, nxak_plan_program
 
         server.add_tool(bind_review(root))
+        server.add_tool(nxak_plan_program)
         server.add_tool(dev_api_examples)
         server.add_tool(dev_api_errors)
     elif role == "copy":

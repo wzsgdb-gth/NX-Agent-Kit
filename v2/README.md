@@ -73,7 +73,7 @@ flowchart TD
 
 ### 核心服务清单
 
-[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 147 个工具，含 133 个与 V1 同名的入口及 14 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
+[逐项迁移清单](MIGRATION.md) 记录 126 个运行时声明和 7 个文档入口。serve.py 目前有 149 个工具，含 133 个与 V1 同名的入口及 16 个新入口。保留原有 runtime 配置时仍只加载 2 项。同名仅表示提供相应入口，参数、权限和执行方式可能不同。尤其是本地运动计算和受限脚本，均不能直接替代 V1 原有实现。
 
 | serve.py 参数 | 工具数 | 用途 |
 |---|---:|---|
@@ -106,7 +106,7 @@ flowchart TD
 | assembly | 5 | 装配树、工作部件字符串属性、运动集合检查 |
 | background | 7 | 14 类单件后台建模（含 keyed_pulley 和 array_plate）、状态、结果、拓扑检查、孔位对比、只读选择与副本倒角预览 |
 | compat | 10 | 限量查询、凸轮廓建模、边处理和独立复制 |
-| guide | 2 | 本地调用示例和错误排查建议 |
+| guide | 4 | 本地调用示例、错误排查、隔离编译诊断、受限程序转建模计划 |
 | scripts | 4 | 受限建模指令与任务回执 |
 | gui --root 安装目录 | 3 | Windows 窗口统计、可选 UIA 统计和确认后取消打开对话框 |
 
@@ -393,7 +393,8 @@ nx_select_topology 按边或面的包围盒中心坐标及可选边长筛选，�
 2. 同一个 sketch 进程中调用 nx_sketch_new，把 sketch_id 作为 sketch 交给 nx_sketch_add_line 顺序画闭合凸轮廓。nx_sketch_add_circle 的 radius 是半径。用 nx_sketch_close 冻结草稿，再将 sketch_id 交给 nx_extrude 或 nx_revolve。
 3. 也可直接在 compat 用 nx_legacy_extrude 或 nx_legacy_revolve 提交有序 XY 点对象数组。旋转轴以平面内的起点和方向向量表示。仅支持在无实体的毫米测试件中创建单个独立实体。用 nx_inspect 读数量，nx_edges 获取边索引和快照，供 nx_fillet 或 nx_legacy_chamfer 使用。每次编辑后更新快照。
 4. nx_legacy_hole 仅从包围盒顶部沿负 Z 切直孔，nx_pattern 仅沿主轴线性复制，nx_mirror_body 仅按主平面和偏移复制。三者需要 geometry 的 nx_measure 快照。nx_legacy_shell 需要 surface 的 nx_list_faces 快照和一个面索引。
-5. guide 的 dev_api_examples 接收方法名，例如 CreateBlockFeatureBuilder。静态查找项目内固定的 Python 文件，返回至多五条调用表达式和位置，不能证明实机可执行。dev_api_errors 仅接收脱敏后的短错误摘要，按关键词返回建议，不读取日志、不修改代码、不重发任务。
+5. guide 的 nxak_plan_program 可把受限程序展开为可复核的[组合计划](COMPOUND.md)。nxak_journal_review 提供代码审阅和可选隔离编译诊断。两者都不执行用户源码。
+6. guide 的 dev_api_examples 接收方法名，例如 CreateBlockFeatureBuilder。静态查找项目内固定的 Python 文件，返回至多五条调用表达式和位置，不能证明实机可执行。dev_api_errors 仅接收脱敏后的短错误摘要，按关键词返回建议，不读取日志、不修改代码、不重发任务。
 
 ## 第八批圆弧与标注
 

@@ -73,3 +73,19 @@ class Sections(unittest.TestCase):
         for changes in [dict(verified=[2]),dict(request_digest=""),dict(sha256="wrong"),dict(volume_mm3=volume+.01)]:
             with patch.object(shapes, "read_json",return_value=dict(proof,**changes)), self.assertRaises(ValueError):
                 background._reopened(background.Path("."),plan,req,"abc",volume)
+
+    def test_helical_readback(self):
+        spec = dict(op="detailed_thread", origin=[0,0,0], axis=[0,0,1],
+                    internal=False, length=12, major=24, minor=22.16, pitch=1.5)
+        req = data([dict(op="cylinder", d=24, h=15), spec])
+        plan, _, volume = shapes.recipe(req)
+        proof = dict(verified=[2], sha256="abc", request_digest=shapes.digest(req),
+                     volume_mm3=volume, thread=dict(backend="ThroughCurves+Subtract",
+                     measured_pitch_mm=1.5, quarter_turn_mm=.375, roots_checked=4))
+        with patch.object(shapes, "read_json", return_value=proof):
+            self.assertTrue(background._reopened(background.Path("."),plan,req,"abc",volume)["helical_cut"]["approximate"])
+            proof["thread"]["quarter_turn_mm"] = -.375
+            with self.assertRaises(ValueError):
+                background._reopened(background.Path("."),plan,req,"abc",volume)
+        with self.assertRaises(ValueError):
+            shapes.recipe(data(req["params"]["steps"]+[steps[1]]))

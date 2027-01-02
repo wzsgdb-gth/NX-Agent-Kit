@@ -39,15 +39,19 @@ def recheck(nx, session, path, output, shapes, job, digest):
     body, = compound69._active(nx, session, part.Tag, 1)
     measurement = shapes.ops.measure(nx.UF.UFSession.GetUFSession(), body)
     verified = []
+    thread = None
     for i, step in enumerate(job["steps"], 1):
         if step["op"] in compound69.NATIVE_OPS:
             proof = compound69._native(step["op"]).verify(nx, session, step["params"])
             if proof.get("verified") is not True:
                 raise ValueError("missing native evidence")
+            if step["op"] == "detailed_thread":
+                thread = {name: proof[name] for name in
+                          ("backend", "measured_pitch_mm", "quarter_turn_mm", "roots_checked")}
             verified.append(i)
     with (path / "reopened.json").open("x", encoding="utf8") as stream:
         json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
-                       verified=verified, volume_mm3=measurement["volume_mm3"]), stream, allow_nan=False)
+                       verified=verified, thread=thread, volume_mm3=measurement["volume_mm3"]), stream, allow_nan=False)
 
 
 def build(nx, session, key):

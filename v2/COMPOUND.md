@@ -58,3 +58,30 @@ python -B -S background_batch.py examples/compound-parts.json
 ```
 
 parametric 的 steps 仍限 32 步。数值支持单参数表达式 sin_deg、cos_deg、tan_deg（角度制）及 sqrt。每次按参数重新构建新件，参数表不会转成 PRT 内的关联表达式。32 KiB 中预留 1536 字节及封装空间用于结果校验。
+
+- native_variable_blend 仅限末步，以 start、end 指定两垂直平面间直线凸棱的端点，start_radius、end_radius 指定对应半径。重开复查最近的原生 BLEND 及两端截面。
+
+## 受限程序转组合计划
+
+标准版 nxak2_guide 的 nxak_plan_program 接收 source 字符串。最多 16 KiB。用变量、向量、下标、算术和固定次数循环表达重复建模。sin、cos、tan 用弧度，sind、cosd、tand 用角度。禁止导入、属性访问和文件操作。以下文本只交给计划转换器。
+
+```python
+n = 4
+h = 12
+emit("box", l=60, w=60, h=h)
+for i in range(n):
+    a = i * 360 / n
+    p = [30+18*cosd(a), 30+18*sind(a), h]
+    emit("profile_hole", origin=p, axis=[0,0,-1], diameter=5, depth=h, through=True)
+    emit("symbolic_thread", origin=p, axis=[0,0,-1], internal=True, major=6, minor=5, pitch=1)
+expect(60*60*h-n*pi*2.5**2*h)
+```
+
+核对展开的尺寸、特征顺序、目标体积和本机能力，授权建模后才把完整 submit_arguments 交给同一配置的 nx_background_submit。program_digest 绑定展开的请求。在同一安装路径和任务目录内，相同摘要复用同一任务，失败或状态未知也不会重新启动。仅轮询原任务，禁止删掉摘要重试。此模式与 drawing_json 审阅入口分开，不可替代图纸确认。计划展开不执行 Python，不授予任意 NX Journal 执行权限。
+
+## 末步原生特征与校验
+
+- native_face_blend 以 first、second 两个仍会保留在面内的三维点定位相邻平面，radius 为恒定半径，side 选 convex 或 concave。复核原生面倒圆、半径和相切关系。
+- detailed_thread 接收与 symbolic_thread 相同的字段，要求 internal=false 且显式指定 length。仅支持完整外圆柱上的单线 60° 螺旋切削，4 至 40 圈，至少留一个螺距的余量。成品体积须有独立依据，不可拿符号螺纹的毛坯体积代替。
+- 复核 helical_cut 中的 backend、approximate、measured_pitch_mm、quarter_turn_mm 和 roots_checked。2612.1700 测得 ThreadBuilder，1872.1500 测得 ThroughCurves+Subtract 近似放样切除。两版牙尾和体积可能不同。这些检验不能证明牙底圆弧、配合等级或可直接用于生产。
+- native_face_blend、native_variable_blend、detailed_thread 只能择一作为末步。校验不通过则保留本地失败记录。先检查原任务，状态未知不得自动重新提交。

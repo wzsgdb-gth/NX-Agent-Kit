@@ -216,6 +216,31 @@ class Channels(TestCase):
         self.assertEqual(result["failed_operation"], 4)
         self.assertNotIn("private_marker", json.dumps(result))
 
+    def test_python_failure_limit(self):
+        bg.write(self.path, "failed", stage="runner", channel="python", diagnostic="runner_failed")
+        note = self.path / "geometry_failure.json"
+        note.write_text(json.dumps({"step": 128}))
+        self.assertEqual(bg.status(self.key)["failed_operation"], 128)
+        note.write_text(json.dumps({"step": 129}))
+        self.assertNotIn("failed_operation", bg.status(self.key))
+
+    def test_program_reservation(self):
+        from journal_mcp776 import nxak_plan_program
+        self.dll.rename(self.dll.with_name("python37.dll"))
+        submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
+        args = nxak_plan_program("emit('box',l=10,w=10,h=10)\nemit('hole',x=5,y=5,d=2,top=10,depth=10,through=True)\nexpect(1000-10*pi)")["submit_arguments"]
+        with patch("subprocess.Popen") as popen:
+            with self.assertRaises(ValueError):
+                submit(**dict(args, program_digest="b"*64))
+            popen.assert_not_called()
+            key = submit(**args)["task_id"]
+            self.assertEqual(submit(**args)["task_id"], key)
+            (bg.folder(key)/"status.json").unlink()
+            prior = submit(**args)
+            self.assertEqual(prior["state"], "unknown")
+            self.assertFalse(prior["retry_allowed"])
+            popen.assert_called_once()
+
     def test_worker_exits_before_ack(self):
         submit = create("background", self.root, None)._tool_manager.get_tool("nx_background_submit").fn
         with patch("subprocess.Popen") as popen:

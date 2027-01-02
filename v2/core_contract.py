@@ -9,6 +9,8 @@ HERE = Path(__file__).resolve().parent
 V1_COUNT = 133
 # Explicit additions protect against accidental removal or substitution of a V2 tool.
 ADDITIONS = {
+    "nxak_plan_program": "guide",
+    "nxak_journal_review": "guide",
     "nx_part_info": "runtime",
     "prepare_test_box": "model",
     "nx_task_status": "files",

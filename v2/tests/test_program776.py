@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
+"""Host-only plan expansion. These tests neither submit jobs nor start NX."""
+import json
+import math
+from unittest import TestCase
+from unittest.mock import patch
+
+import program776 as program
+
+BASE = "emit('box',l=40,w=30,h=10)\n"
+HOLE = "emit('hole',x=8,y=8,d=4,top=10,depth=10,through=True)\n"
+END = "expect(40*30*10-pi*2**2*10)\n"
+GOOD = BASE + HOLE + END
+
+
+class Program(TestCase):
+    def reject(self, source, reason=".*"):
+        with self.subTest(source=str(source)[:60]), self.assertRaisesRegex(ValueError, reason):
+            program.compile_plan(source)
+
+    def test_holes(self):
+        plan = program.compile_plan("""# 环形孔组
+n=6
+h=10
+center=(30,30)
+emit("box",l=60,w=60,h=h)
+for i in range(n):
+    a=360*i/n
+    emit("hole",x=center[0]+15*cosd(a),y=center[1]+15*sind(a),d=4,top=h,depth=h,through=True)
+expect(60*60*h-n*pi*2**2*h)
+""")
+        self.assertEqual(len(plan["steps"]), 7)
+        self.assertEqual(plan["steps"][1]["x"], 45)
+        self.assertAlmostEqual(plan["steps"][4]["y"], 30)
+        self.assertAlmostEqual(plan["expected_mm3"], 36000 - 240*math.pi)
+        self.assertEqual(plan, json.loads(json.dumps(plan)))
+
+    def test_native_hole(self):
+        source = BASE + """p = [8, 8, 10]
+emit('profile_hole',origin=p,axis=(0,0,-1),diameter=4,depth=p[2],through=True,form='simple')
+""" + END
+        result = program.compile_plan(source)
+        self.assertEqual(result["steps"][1]["axis"], [0, 0, -1])
+        self.assertEqual(result["steps"][1]["origin"], [8, 8, 10])
+
+    def test_profile_vectors(self):
+        plan = program.compile_plan("""length=sqrt(1600)
+w=30
+rect=[[0,0],[length,0],[length,w],[0,w]]
+emit('extrude',vertices=rect,distance=10)
+""" + HOLE + END)
+        self.assertEqual(plan["steps"][0]["vertices"][2], [40, 30])
+
+    def test_range_steps_and_math(self):
+        source = BASE + """d=abs(-4)
+r=degrees(radians(45))
+v=40*30*10
+for i in range(3,0,-1):
+    x=(i+1)*5*tan(pi/4)
+    emit("hole",x=x,y=r/3,d=d,top=10,depth=10,through=True)
+    v=v-pi*d**2/4*10
+expect(v)
+"""
+        plan = program.compile_plan(source)
+        self.assertAlmostEqual(plan["steps"][1]["x"], 20)
+        self.assertAlmostEqual(plan["expected_mm3"], 12000-120*math.pi)
+
+    def test_submitted_only_to_validator(self):
+        with patch.object(program.background_shapes, "recipe") as validate:
+            plan = program.compile_plan(GOOD)
+            validate.assert_called_once_with({"shape":"compound", "params":plan})
+        self.reject(GOOD.replace("depth=10", "depth=-1"), "invalid_compound_recipe")
+        self.reject(GOOD.replace("through=True", "through=1"), "invalid_compound_recipe")
+        self.reject(GOOD.replace("hole", "unsafe"), "invalid_compound_recipe")
+        self.reject(GOOD.replace("through=True", "through=True,path='abc'"), "invalid_compound_recipe")
+
+    def test_no_dynamic_code(self):
+        for statement in ("import os", "from math import pi", "x=object.attr", "x=pi.real",
+                          "x=unknown(1)", "expect(5)", "return", "while True:\n    x=3",
+                          "pass", "def x():\n    return 0", "emit(name,x=1)", "x=[1]*3",
+                          "x=abs", "x=pi(2)", "x=[i for i in range(3)]", "a=b=3",
+                          "x=f'{1}'", "x=1j", "x=[1,2][:]", "pi=5", "emit=5", "x=[1][-1]",
+                          "x=1\nx+=1", "emit('box',**p)", "emit('box',op='sphere')",
+                          "emit('box',l=3,l=4)", "assert False", "for x in range(0):\n    pass"):
+            self.reject(statement + "\n" + GOOD)
+
+    def test_final_expect_and_order(self):
+        for source in (BASE+HOLE, END, BASE+END, HOLE+BASE+END, GOOD+END, GOOD+"x=4",
+                       BASE+HOLE+"expect(-1)", BASE+HOLE+"expect(True)", BASE+HOLE+"expect(1,2)"):
+            self.reject(source)
+
+    def test_no_arithmetic_explosion(self):
+        for expr in ("1e309", "1234567891234567891", "10**100000", "0**-1", "1/0",
+                     "1/1e-300", "100**8*100", "tand(90)", "sin(1e10)", "sqrt(-1)", "True+1"):
+            self.reject("x="+expr+"\n"+GOOD)
+
+    def test_parser_budget(self):
+        for source in (None, b"", [], {}, "", "\ud800", "\0", "#"+("值"*6000),
+                       "x="+"("*40+"1"+")"*40, "x="+"-"*1200+"1", "x="+"-"*55+"1",
+                       "x=1\n"*1300, "x=1\n"*900, "x="+"9"*512, "x=(", "x='unclosed"):
+            self.reject(source if type(source) is not str or not source else source+"\n"+GOOD)
+
+    def test_controls_and_line_endings(self):
+        self.reject(" =\n3!\x00\n" + GOOD, "control_character")
+        self.reject("#hidden\u202e\n" + GOOD, "control_character")
+        self.reject("#hidden\rimport os\r" + GOOD)
+        self.assertEqual(program.compile_plan(GOOD.replace("\n", "\r\n")), program.compile_plan(GOOD))
+
+    def test_loop_limits(self):
+        for head in ("for i in range(129)", "for i in range(0,1,0)", "for i in range(1.0)",
+                     "for i in [1,2]", "for i in range(True)", "for i in range(0)"):
+            self.reject(head+":\n    x=1\n"+GOOD)
+        self.reject("for i in range(17):\n    for j in range(17):\n        a=i*j\n"+GOOD, "loop_limit")
+        self.reject("for i in range(2):\n    i=1\n"+GOOD, "target")
+
+    def test_shared_vectors_and_expanded_budget(self):
+        init = "a=[" + "1,"*64 + "]\nb=[" + "a,"*64 + "]\n"
+        self.reject(init+"emit('box',l=[b,b,b,b,b,b,b,b])\n"+HOLE+END, "instruction_limit")
+        self.reject(init+"emit('box',l=[b,b,b])\n"+HOLE+END, "output_limit")
+        self.reject("for i in range(128):\n    "+BASE+HOLE+END, "emit_shape")
+        self.reject("a=[1]\nfor i in range(10):\n    a=[a]\nemit('box',l=a)\n"+HOLE+END, "vector_depth")

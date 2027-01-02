@@ -151,7 +151,22 @@ def _reopened(path, plan, data, sha, volume):
     shapes.verify_volume(proof["volume_mm3"], volume)
     if not compound69._same(proof["volume_mm3"], volume):
         raise ValueError("reopened volume mismatch")
-    return dict(reopened=True, verified_native_steps=indices, reopened_mm3=proof["volume_mm3"])
+    result = dict(reopened=True, verified_native_steps=indices, reopened_mm3=proof["volume_mm3"])
+    if plan["steps"][-1]["op"] == "detailed_thread":
+        details = proof.get("thread")
+        spec = plan["steps"][-1]["params"]
+        pitch = spec["pitch"]
+        direction = -1 if spec.get("hand") == "left" else 1
+        if (type(details) is not dict or set(details) != {
+                "backend", "measured_pitch_mm", "quarter_turn_mm", "roots_checked"}
+                or details["backend"] not in ("ThreadBuilder", "ThroughCurves+Subtract")
+                or type(details["roots_checked"]) is not int or details["roots_checked"] < 4
+                or any(type(details[k]) not in (int,float) for k in ("measured_pitch_mm", "quarter_turn_mm"))
+                or not abs(details["measured_pitch_mm"]/pitch-1) <= .02
+                or not abs(details["quarter_turn_mm"]/pitch-direction*.25) <= .025):
+            raise ValueError("invalid helical proof")
+        result["helical_cut"] = dict(details, approximate=details["backend"] != "ThreadBuilder")
+    return result
 
 
 def status(key, details=False):
@@ -189,7 +204,8 @@ def status(key, details=False):
         try:
             detail = shapes.read_json(path / "geometry_failure.json")
             step = detail.get("step") if isinstance(detail, dict) else None
-            if type(step) is int and 1 <= step <= 128:
+            ceiling = 128 if record.get("channel") == "python" else 64
+            if type(step) is int and 1 <= step <= ceiling:
                 result.update(failed_operation=step, retry_allowed=False)
         except (OSError, ValueError, TypeError, RecursionError):
             pass  # An optional diagnostic cannot change the recorded state.
@@ -230,7 +246,10 @@ def status(key, details=False):
         elif record.get("channel") == "python":
             result["channel"] = "python"
             if _extended(job):
-                result.update(_reopened(path, job, request, digest, expected))
+                checks = _reopened(path, job, request, digest, expected)
+                if any(record.get(name) != value for name, value in checks.items()):
+                    raise ValueError("reopen evidence changed")
+                result.update(checks)
         if job:
             shapes.verify_volume(record["volume_mm3"], expected)
             result.update(volume_mm3=record["volume_mm3"], expected_mm3=expected)
@@ -362,6 +381,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
         if _extended(plan):
             if channel != "python" or not expected_digest or not expected_runner:
                 raise ValueError("unbound verification")
+            write(path, "running", stage="receipt")
             env["NXAK_REVERIFY776"] = digest
             nx_process.run_checked([str(exe), str(job)], env=env, cwd=path, stdin=subprocess.DEVNULL,
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -437,8 +457,9 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         engine: Literal["auto", "csharp", "python"] = "auto",
         drawing_json: str = "",
         plan_digest: str = "",
+        program_digest: str = "",
     ) -> dict[str, object]:
-        """For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds profile_hole, symbolic_thread, native_shell, face_draft and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """For nxak_plan_program pass the exact submit_arguments including program_digest. A repeated identical program on the same installation returns the original task; never retry an uncertain submission. For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds profile_hole, symbolic_thread, native_shell, face_draft, native_variable_blend, native_face_blend, detailed_thread and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -477,9 +498,29 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             raise ValueError("journal runner changed")
         if sys.platform != "win32":
             raise RuntimeError("Windows runner required")
-        key = secrets.token_hex(16)
+        if program_digest:
+            if (shape != "compound" or program_digest != digest or drawing_args
+                    or before_launch is not None):
+                raise ValueError("program binding mismatch")
+            # Reserve a stable directory before staging. Concurrent or interrupted
+            # writers can only inspect this reservation; never launch twice.
+            installation = os.path.normcase(str(Path(root).resolve()))
+            key = hashlib.sha256(("nxak-program/1:"+installation+":"+digest).encode()).hexdigest()[:32]
+        else:
+            key = secrets.token_hex(16)
         path = folder(key)
-        path.mkdir(parents=True, mode=0o700)
+        try:
+            path.mkdir(parents=True, mode=0o700)
+        except FileExistsError:
+            if not program_digest:
+                raise
+            try:
+                if shapes.digest(shapes.read_json(path / "request.json")) != digest:
+                    raise ValueError("reserved request changed")
+                prior = status(key)
+            except (OSError, ValueError, TypeError, KeyError, RecursionError):
+                prior = dict(task_id=key, state="unknown", next_action="inspect_existing_reservation")
+            return dict(prior, reused=True, retry_allowed=False)
         with (path / "request.json").open("x", encoding="utf8") as f:
             json.dump(request, f, allow_nan=False)
         write(path, "queued")

@@ -55,3 +55,7 @@ description: 用 NX-Agent-Kit V2 标准版规划 UG 草图、校验参数、提�
 3. 用 dev_api_detail(qualified_name, compare_version) 对照另一套已安装的唯一数字版本。检查 selected_notices、peer_notices、alternatives、truncated 以及具体声明。检索不到时保留未知，切勿把 C 或 .NET 签名当成 Python 绑定。重载、授权、返回值及运行效果仍需实测。
 4. 标准版 nxak2_guide 的 nxak_journal_review 可预审自主生成的源码。language 取 python 或 csharp，source 最多 64 KiB。Python 可传 python_version 如 3.6。compile_check=true 请求隔离的宿主 Python 3.12 编译诊断或绑定安装版本的 C# 编译诊断，仅限已具备隔离条件的本地 Windows 环境。分别核对 status、findings、host_compile 和 admission。不得传入机密、客户源码或许可信息。
 5. 预审和编译都不授予执行权限。当前 UG 隔离尚未确认，遇到拒绝应使用已审阅的固定操作或停止，不能改用终端直接执行生成源码。
+
+### 受限建模程序
+
+重复特征可交给 nxak2_guide 的 nxak_plan_program。按 COMPOUND.md 编写 source，用 emit 添加操作，末句 expect 给出独立计算的体积。逐步核对静态展开的参数，授权后原样传递 submit_arguments（含 program_digest）至 nxak2_background 的 nx_background_submit。未知状态只查已有任务。该通道不运行源码，不能替代 drawing_json 审阅流程。native_variable_blend 仅用于末步直线凸棱两端变半径倒圆。

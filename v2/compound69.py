@@ -68,7 +68,8 @@ def _finish(ops, name, p):
     return dict(op=name, size=size, edges=edges)
 
 
-NATIVE_OPS = ("profile_hole", "symbolic_thread", "native_shell", "face_draft")
+FINAL_OPS = ("native_variable_blend", "native_face_blend", "detailed_thread")
+NATIVE_OPS = ("profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
 PYTHON_OPS = NATIVE_OPS + ("section_prism",)
 
 
@@ -82,6 +83,15 @@ def _native(op):
     if op == "native_shell":
         import shell_ops776
         return shell_ops776
+    if op == "detailed_thread":
+        import helix_ops776
+        return helix_ops776
+    if op == "native_face_blend":
+        import face_blend776
+        return face_blend776
+    if op == "native_variable_blend":
+        import blend_ops776
+        return blend_ops776
     if op == "face_draft":
         import draft_ops776
         return draft_ops776
@@ -120,6 +130,8 @@ def compile_plan(ops, profile_recipe, params):
         elif index and op in NATIVE_OPS:
             if op == "native_shell" and any(row["op"] == op for row in plan):
                 raise ValueError("one shell per part")
+            if op in FINAL_OPS and index != len(steps)-1:
+                raise ValueError("advanced blend or helical cut must be the final operation")
             _native(op).validate(p)
             plan.append(dict(op=op, params=p))
         elif op == "section_prism":
@@ -226,7 +238,11 @@ def _verify_change(step, previous, reading, tool):
     if step["op"] == "face_draft":
         # A neutral plane through the stock can preserve net volume.
         return
-    if step["op"] in ("profile_hole", "native_shell"):
+    if step["op"] == "native_face_blend":
+        if not (after < before if step["params"]["side"] == "convex" else after > before):
+            raise RuntimeError("unexpected face blend material side")
+        return
+    if step["op"] in ("profile_hole", "native_shell", "native_variable_blend", "detailed_thread"):
         if not after < before:
             raise RuntimeError("native operation did not remove material")
         return

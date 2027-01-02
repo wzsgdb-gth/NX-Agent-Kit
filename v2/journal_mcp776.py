@@ -131,3 +131,22 @@ def bind_review(root):
 
 
 nxak_journal_review = bind_review(None)
+
+
+def nxak_plan_program(source: str) -> dict[str, object]:
+    """Expand a bounded modeling program offline, no Python execution or NX launch.
+
+    At most 16 KiB. Use variables, sin/cos (radians), sind/cosd (degrees),
+    for i in range(n), emit("box",l=40,w=30,h=10) then more compound operations
+    and final expect(volume_mm3). No imports, attributes or I/O. Review the
+    expanded dimensions before passing submit_arguments to nx_background_submit.
+    """
+    import background_shapes
+    import program776
+    plan = program776.compile_plan(source)
+    request = {"shape": "compound", "params": plan}
+    digest = background_shapes.digest(request)
+    return dict(scope="static_plan_only", source_executed=False, submitted=False,
+                execution_verified=False, nx_started=False, step_count=len(plan["steps"]),
+                source_sha256=hashlib.sha256(source.encode()).hexdigest(),
+                submit_arguments=dict(request, program_digest=digest))
