@@ -59,7 +59,50 @@ def _bounds(uf, tag):
     return bounds
 
 
-def _trace(m, tag, base, axis, start, sign):
+def _seam(m, group, body, axis, cache):
+    """Require the actual incident faces and a connected fan at the hit."""
+    if len(group) > 12 or body is None:
+        return False
+    try:
+        tags = {h.HitFace for _, h in group}
+        if len(tags) != len(group) or len({_dot(h.HitNormal, axis) > 0 for _, h in group}) != 1:
+            return False
+        if "faces" not in cache:
+            faces = list(body.GetFaces())
+            cache["faces"] = {f.Tag:f for f in faces} if len(faces) <= 4096 else {}
+        owners = {}
+        for tag in tags:
+            if tag not in cache:
+                edges = list(cache["faces"][tag].GetEdges())
+                cache[tag] = {e.Tag for e in edges} if len(edges) <= 64 else set()
+            for edge in cache[tag]:
+                owners.setdefault(edge, set()).add(tag)
+        connected = {next(iter(tags))}
+        links = []
+        for edge, pair in owners.items():
+            distance = m.AskMinimumDist(edge, 0, 0, [0.,0.,0.], 1, list(group[0][1].HitPoint))[0]
+            if not math.isfinite(distance) or distance < 0:
+                return False
+            if distance <= 1.e-7:
+                if len(pair) != 2:
+                    return False  # A missing neighbor at a vertex is not a seam pair.
+                links.append(pair)
+        for _ in tags:
+            for pair in links:
+                if pair & connected:
+                    connected.update(pair)
+        if connected != tags:
+            return False
+        if len(tags) == 2:
+            return len(links) == 1
+        # At a vertex the complete set of incident hit faces must form a cycle.
+        return len(links) == len(tags) and all(
+            sum(t in link for link in links) == 2 for t in tags)
+    except Exception:
+        return False
+
+
+def _trace(m, tag, base, axis, start, sign, body, cache):
     transform = [float(i%5 == 0) for i in range(16)]
     n, hits = m.TraceARay(1, [tag], _at(base, axis, start), [sign*x for x in axis],
                           transform, _MAX_HITS+1)
@@ -81,11 +124,23 @@ def _trace(m, tag, base, axis, start, sign):
             raise _Ambiguous("tangent_or_boundary")
         residual = _sub(pt, _at(base, axis, t))
         error = max(error, math.sqrt(_dot(residual, residual)))
-        distances.append(t)
-    return sorted(distances), error
+        distances.append((t, hit))
+    groups = []
+    for t, hit in sorted(distances, key=lambda x:x[0]):
+        if not groups or t-groups[-1][0][0] > 1.e-7:
+            groups.append([])
+        groups[-1].append((t, hit))
+    seams = []
+    for idx, group in enumerate(groups):
+        if len(group) > 1:
+            if error > 1.e-7 or not _seam(m, group, body, axis, cache):
+                raise _Ambiguous("unresolved_gap")
+            seams.append((idx, frozenset(h.HitFace for _,h in group)))
+            error = max(error, group[-1][0]-group[0][0])
+    return [group[0][0] for group in groups], error, seams
 
 
-def _row(m, tag, base, axis, bounds, budget):
+def _row(m, tag, base, axis, bounds, budget, body=None, cache=None):
     # Start on opposite sides, beyond the projected body bounding box.
     low, high = 0., 0.
     for i, v in enumerate(axis):
@@ -94,9 +149,10 @@ def _row(m, tag, base, axis, bounds, budget):
         high += max(a, b)
     low -= 1.
     high += 1.
-    forward, e1 = _trace(m, tag, base, axis, low, 1)
-    reverse, e2 = _trace(m, tag, base, axis, high, -1)
-    if len(forward) != len(reverse):
+    cache = {} if cache is None else cache
+    forward, e1, s1 = _trace(m, tag, base, axis, low, 1, body, cache)
+    reverse, e2, s2 = _trace(m, tag, base, axis, high, -1, body, cache)
+    if len(forward) != len(reverse) or s1 != s2:
         raise _Ambiguous("ray_disagreement")
     error = max([e1, e2]+[abs(a-b) for a, b in zip(forward, reverse)])
     if error > _TOL:
@@ -106,6 +162,18 @@ def _row(m, tag, base, axis, bounds, budget):
     if len(forward)//2 > budget:
         raise _Ambiguous("interval_limit")
     coords = [low]+[(a+b)/2 for a, b in zip(forward, reverse)]+[high]
+    for idx, _ in s1:
+        # Independently witness the local material transition at a seam.
+        hit = coords[idx+1]
+        # NX can classify a point within its modelling tolerance as boundary.
+        # Keep the witness clear of the next crossing, even on thin walls.
+        room = min(hit-coords[idx], coords[idx+2]-hit)
+        if room <= 2*_TOL:
+            raise _Ambiguous("unresolved_gap")
+        step = min(.005, room/3)
+        for shift, state in ((-step, 1 if idx%2 else 2), (step, 2 if idx%2 else 1)):
+            if m.AskPointContainment(_at(base, axis, hit+shift), tag) != state:
+                raise _Ambiguous("containment_mismatch")
     intervals = []
     for index, (a, b) in enumerate(zip(coords, coords[1:])):
         if b-a <= 2*_TOL:
@@ -136,10 +204,11 @@ def extract(nx, session, spec):
     bounds = _bounds(uf, tag)
     rows, errors = [], []
     budget = _MAX_INTERVALS
+    cache = {}
     for offset in p["offsets"]:
         base = _at(p["origin"], p["up"], offset)
         try:
-            intervals, error = _row(uf.Modeling, tag, base, p["axis"], bounds, budget)
+            intervals, error = _row(uf.Modeling, tag, base, p["axis"], bounds, budget, bodies[0], cache)
         except _Ambiguous as exc:
             rows.append(dict(offset=offset, intervals=[], uncertain=True, reason=str(exc), error_mm=None))
         else:

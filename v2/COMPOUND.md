@@ -169,7 +169,11 @@ expect(38*pi)
 
 ## 原生缝合实体
 
-用 nxak_check_model 预检 shape 为 surface_sew 的任务。params 只包括 sheets、tolerance_mm、expected_mm3。每个片体使用 surface_patch 参数，输入 4 至 12 片，缝合容差限 0.0001 到 0.01 mm。体积须独立计算。预检核对全边配对、方向和连通性。仅接受整条边按相同或反向参数匹配，不会自动补洞、拆边或调整设计尺寸。
+用 nxak_check_model 预检 shape 为 surface_sew 的任务。params 只包括 sheets、tolerance_mm、expected_mm3。每个片体使用 surface_patch 参数，输入 4 至 32 片，合计最多 1728 个控制点，任务 JSON 还须在 32 KiB 内预留回执空间，缝合容差限 0.0001 到 0.01 mm。体积须独立计算。预检核对全边配对、方向和连通性。仅接受整条边按相同或反向参数匹配，不会自动补洞、拆边或调整设计尺寸。
+
+可先调用 guide 的 nxak_check_surface，传入 params.sew，其中 sheets 为原始控制网列表，tolerance_mm 为缝合容差。它会在每个非零节点区间分别做两阶高斯积分，给出设计估算体积和 submit_arguments。该数值独立于 NX 的实测结果，仍来自同一份设计，不能用它证明图纸解读无误、曲面连续或没有自交。
+
+如果 UG 无法保留单片四边面，先确认旧任务已终止，再在 params.sew 中显式设置 split_spans=true，沿节点提取有理 Bézier 片。工具重查边界配对、体积及输出规模。存在 T 形接缝、体积漂移或片数超限时停止。更改后的参数须重新审阅，不能重发状态不明的任务。
 
 经审阅后提交，后台使用选定 UG 的 Python 通道。在新零件上生成各片并执行原生缝合。检查重开的 surface 证明，要求一个可见实体、没有残留片体和未缝合输入、面数未变、双邻面边界连通、采样偏差及实测体积符合要求。若 UG 将相邻面合并使原面对应关系丢失，本通道会拒绝。未知执行状态仅查询原任务。
 

@@ -55,7 +55,7 @@ description: 用户在 UG 或 Siemens NX 中要求用 V2 建模、生成法兰�
 
 1. 使用 nxak2-api 的 dev_environment 核对版本，用返回的 selected_id 作为 installation_id。经同意在本机运行 dev_api_index，之后使用 dev_api_search 的 kind 区分 python、ufun、error、obsolete 等来源。dev_api_detail 可选 compare_version。查询结果只作参考，不上传专有文档或示例。
 2. 用 nxak2-guide 的 nxak_journal_review 审阅 Python 或 C# 文本。默认不编译。通过审阅不代表获准执行。编排复合实体前，先用 nxak_operation_info() 列出操作名，再传 operation 查询字段、步骤位置和可用通道。合成示例仅说明单步用法，需自行核算完整零件的设计体积并以 expect 收尾。受控程序使用 nxak_plan_program，先核对静态展开步骤和独立设计体积，再经授权原样传递含 program_digest 的 submit_arguments 给 nxak2-background 的 nx_background_submit。状态不明只查原任务。
-3. nxak_check_surface 预检控制网和接缝，或按 ruled、revolve、coons 生成片体控制网。采样不能证明整个曲面合格。单独片体 surface_patch 和矩形子面 surface_trim 没有实体验收体积。surface_thicken 需检查方向、厚度及实体体积。surface_sew 仅用于闭合实体，需提供 4–12 张四边片体 sheets、缝合容差 tolerance_mm 和独立计算的 expected_mm3。检查重开后的单一实体、未缝合数量为零、曲面偏差和体积。face_offset、heal_hole 仅对已有任务的校验副本操作，保留原件。低版本以当前后台服务实际公布的 shape 和前置条件为准。
+3. nxak_check_surface 预检控制网和接缝，或按 ruled、revolve、coons 生成片体控制网。采样不能证明整个曲面合格。单独片体 surface_patch 和矩形子面 surface_trim 没有实体验收体积。surface_thicken 需检查方向、厚度及实体体积。surface_sew 仅用于闭合实体，需提供 4–32 张四边片体 sheets（总控制点最多 1728，仍受任务大小限制）、缝合容差 tolerance_mm 和独立计算的 expected_mm3。检查重开后的单一实体、未缝合数量为零、曲面偏差和体积。face_offset、heal_hole 仅对已有任务的校验副本操作，保留原件。低版本以当前后台服务实际公布的 shape 和前置条件为准。
 4. 结果需核对摘要、几何及 reopened 证据。截面检查用 nx_background_inspect 的 section、section_expected 或 section_matrix，按工具说明选择一种。未授权时不建模，不运行任意脚本。
 5. 动态入口 nxak2-live 的 nxak_model_inspect 需传 task_id。按需选用 survey 或 section，不混用。固定后台的 section_expected、section_matrix 不可传入动态入口。
 <!-- end-candidate776 -->

@@ -147,3 +147,73 @@ class SewPreflight(TestCase):
                     p[:] = [x+z, y+z, 0]
         with self.assertRaisesRegex(ValueError, "collapsed sampled"):
             sew.validate(s)
+
+    def test_design_volume_and_translation(self):
+        for spec in (box(), curved_box(), translated(curved_box(), [3000, -2500, 130])):
+            saved = deepcopy(spec)
+            value = sew.estimate_volume(spec["sheets"], spec["tolerance_mm"])
+            self.assertIs(type(value), float)
+            self.assertAlmostEqual(value, spec["expected_mm3"])
+            self.assertEqual(saved, spec)
+            spec["sheets"][0]["poles"].reverse()
+            self.assertAlmostEqual(sew.estimate_volume(spec["sheets"], .001), value)
+        with self.assertRaisesRegex(ValueError, "mate"):
+            sew.estimate_volume(box()["sheets"][:-1], .001)
+
+    def test_exact_rational_quarter_annulus(self):
+        # Quadratic rational quarter circles of radii 2 and 5, height 7.
+        def arc(r, z):
+            return [[r, 0, z], [r, r, z], [0, r, z]]
+        weights = [[1, math.sqrt(.5), 1]]*2
+        sheets = [dict(poles=[arc(2,z), arc(5,z)], weights=weights) for z in (0,7)]
+        sheets += [dict(poles=[arc(r,0), arc(r,7)], weights=weights) for r in (2,5)]
+        sheets += [dict(poles=[[arc(r,z)[i] for r in (2,5)] for z in (0,7)]) for i in (0,2)]
+        self.assertAlmostEqual(sew.estimate_volume(sheets, .001), 7*math.pi*(25-4)/4, places=9)
+
+    def test_nonuniform_piecewise_roof(self):
+        s = box()
+        # A product of two piecewise linear tents, each unit integral 1/2.
+        s["sheets"][1] = dict(degree_u=1, degree_v=1,
+                              knots_u=[0,0,.1,1,1], knots_v=[0,0,.75,1,1],
+                              poles=[[[x,y,9 if (x,y)==(2,9) else 5] for x in (0,2,20)]
+                                     for y in (0,9,12)])
+        self.assertAlmostEqual(sew.estimate_volume(s["sheets"], .001), 1200+240*4/4)
+
+    def test_nonconvergent_weights(self):
+        s = curved_box()
+        s["sheets"][1]["weights"] = [[1,1,1],[1,100,1],[1,1,1]]
+        with self.assertRaisesRegex(ValueError, "converge"):
+            sew.estimate_volume(s["sheets"], .001)
+
+    def test_many_faces_and_limits(self):
+        # Four sides split into seven strips each, plus two unsplit end caps.
+        sheets = []
+        for i in range(7):
+            chunk = translated(box(), [20*i, 0, 0])["sheets"]
+            sheets.extend(chunk[j] for j in (0,1,2,4))
+            if i == 0:
+                sheets.append(chunk[5])
+            if i == 6:
+                sheets.append(chunk[3])
+        self.assertEqual(len(sheets), 30)
+        result = sew.validate(dict(sheets=sheets, tolerance_mm=.001, expected_mm3=8400))
+        self.assertAlmostEqual(sew.estimate_volume(result["sheets"], .001), 8400)
+        with self.assertRaisesRegex(ValueError, "4..32"):
+            sew.estimate_volume(sheets+[sheets[0]]*3, .001)
+        grid = dict(degree_u=1, degree_v=1,
+                    poles=[[[x,y,0] for x in range(12)] for y in range(12)])
+        with self.assertRaisesRegex(ValueError, "1728"):
+            sew.estimate_volume([grid]*13, .001)
+
+    def test_quadrature_work_limit(self):
+        sheets = []
+        for p in box()["sheets"]:
+            a, b = p["poles"][0]
+            c, _ = p["poles"][1]
+            net = [[[x+(y-x)*i/11+(z-x)*j/11 for x,y,z in zip(a,b,c)]
+                    for i in range(12)] for j in range(12)]
+            knots = [0]+[round(k/11, 6) for k in range(12)]+[1]
+            sheets.append(dict(degree_u=1, degree_v=1, poles=net,
+                               knots_u=knots, knots_v=knots))
+        with self.assertRaisesRegex(ValueError, "work limit"):
+            sew.estimate_volume(sheets, .001)

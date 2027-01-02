@@ -96,6 +96,86 @@ class InspectJob(TestCase):
             with self.assertRaises(ValueError):
                 inspect.section_matrix_job(self.root,self.key,expected)
 
+    def sew_drawing(self):
+        import drawing_review775 as review
+        import sew776
+        from tests.test_sew_plan776 import curved_box
+
+        params = curved_box()
+        request = dict(shape="surface_sew", params=params)
+        sections, observed = [], []
+        # The biquadratic roof has one raised central pole, +3*(1/2)^2 at its centre.
+        for i, (axis, offset, end) in enumerate((([1,0,0], 3, 20), ([0,0,1], 10, 5.75))):
+            spec = dict(origin=[0,0,2] if not i else [0,6,0], axis=axis,
+                        up=[0,1,0] if not i else [1,0,0], offsets=[offset])
+            sections.append(dict(spec=spec, image_sha256="1a"*32, tolerance_mm=.01, rows=[
+                dict(offset=offset, intervals=[[0,end]], evidence_id="S."+str(i), estimated=False)]))
+            observed.append(dict(method="uf_trace_bidirectional", units="mm", spec=spec,
+                uncertain=False, max_error_mm=0., tolerance_mm=.0001, rows=[
+                    dict(offset=offset, intervals=[[0,end]], uncertain=False, reason="", error_mm=0.)]))
+        doc = dict(drawing=dict(title="Sewn roof", units="mm", assumptions=["Interpolated roof"]),
+                   surface_sew=params, section_matrix=sections, image_sha256="1a"*32)
+        digest = review.split(doc)[1]
+        proof = dict(sew776._identity(sew776.validate(params)), expected_mm3=1280., volume_mm3=1280.,
+                     tolerance_mm=.001, max_error_mm=0., input_kind="sheet",
+                     body_preference="solid", output_multiple_sheets=False, unsewn_count=0)
+        (self.job / "model.prt").write_bytes(b"original")
+        (self.job / "request.json").write_text(json.dumps(request))
+        (self.job / "saved.json").write_text(json.dumps(dict(request=request, volume_mm3=1280., surface=proof)))
+        (self.job / "reopened.json").write_text(json.dumps(dict(
+            sha256=self.digest, request_digest=bg.shapes.digest(request), surface=proof)))
+        bg.write(self.job, "completed", shape="surface_sew", channel="python", dimensions_mm=params,
+                 artifact_sha256=self.digest, volume_mm3=1280., reopened=True, surface=proof,
+                 drawing_binding=dict(image_sha256="1a"*32, plan_digest=digest))
+        return lambda: inspect.inspect_drawing(self.root, self.key, json.dumps(doc), digest), observed
+
+    def test_sew_scope_and_sample_mismatch(self):
+        query, samples = self.sew_drawing()
+        with patch.object(inspect, "_read_snapshot", return_value=samples) as read:
+            report = query()
+            self.assertEqual(read.call_args.args[2], self.digest)
+            self.assertTrue(report["submission_bound"])
+            self.assertFalse(report["whole_drawing_verified"] or report["drawing_verified"])
+            check = report["drawing_check"]
+            self.assertTrue(check["verified"])
+            self.assertEqual(check["assumptions"], ["Interpolated roof"])
+            self.assertEqual(check["surface"]["volume_mm3"], 1280.)
+            samples[1]["rows"][0]["intervals"] = [[0,5]]
+            check = query()["drawing_check"]
+            self.assertFalse(check["verified"])
+            self.assertTrue(check["issues"])
+
+    def test_sew_requires_bound_unchanged_receipts(self):
+        query, samples = self.sew_drawing()
+        with patch.object(inspect, "_read_snapshot", return_value=samples) as read:
+            for name, field in (("status","drawing_binding"), ("status","reopened"),
+                                ("request","shape"), ("reopened","request_digest"),
+                                ("reopened","sha256"), ("reopened","surface")):
+                path = self.job / (name + ".json")
+                original = path.read_bytes()
+                forged = json.loads(original)
+                if field == "drawing_binding":
+                    del forged[field]
+                elif field == "surface":
+                    forged[field]["unsewn_count"] = 1
+                else:
+                    forged[field] = False
+                path.write_text(json.dumps(forged))
+                with self.subTest(name=name, field=field), self.assertRaises(ValueError):
+                    query()
+                path.write_bytes(original)
+            read.assert_not_called()
+
+    def test_sew_rejects_swapped_snapshot(self):
+        query, samples = self.sew_drawing()
+        with patch.object(inspect, "_read_snapshot", return_value=samples):
+            raw = inspect.section_matrix_job
+            def swap(*args):
+                report = raw(*args)
+                return dict(report, artifact_sha256="3"*64)
+            with patch.object(inspect, "section_matrix_job", side_effect=swap), self.assertRaises(ValueError):
+                query()
+
     def compound_drawing(self, **declarations):
         import drawing_review775 as review
         frames = [dict(origin=[0,y,0],axis=[1,0,0],up=[0,0,1],offsets=[2]) for y in (1,6)]

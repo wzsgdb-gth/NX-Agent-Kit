@@ -8,7 +8,7 @@ with ambiguous adjacency. Preflight cannot establish absence of intersections,
 sheet validity or the requested volume. Verify the actual sewn solid in NX.
 """
 from decimal import Decimal
-from math import factorial, fsum
+from math import cos, factorial, fsum, pi
 
 import continuity776 as geom
 import surface776 as surface
@@ -161,16 +161,126 @@ def validate(spec):
     """Normalize parameters only. No NX execution or solid acceptance."""
     if type(spec) is not dict or set(spec) != {"sheets", "tolerance_mm", "expected_mm3"}:
         raise ValueError("expected sheets, tolerance_mm and expected_mm3")
-    items = spec["sheets"]
-    if type(items) is not list or not 4 <= len(items) <= 12:
-        raise ValueError("expected 4..12 sheets")
     tolerance = surface._value(spec["tolerance_mm"], .0001, .01)
     expected = surface._value(spec["expected_mm3"], 1.e-9, 1.e17)
+    sheets = _shell(spec["sheets"], tolerance)
+    return dict(sheets=sheets, tolerance_mm=tolerance, expected_mm3=expected)
+
+
+def _shell(items, tolerance):
+    if type(items) is not list or not 4 <= len(items) <= 32:
+        raise ValueError("expected 4..32 sheets")
+    tolerance = surface._value(tolerance, .0001, .01)
     parsed = [surface.validate(p) for p in items]
+    if sum(len(row) for p in parsed for row in p["poles"]) > 1728:
+        raise ValueError("expected at most 1728 poles in total")
     sheets = _orient(parsed, tolerance)
     # Recheck the actual reversed knot vectors as floating-point data.
     # Never return a normalization that would fail or drift on revalidation.
     if sheets != parsed and _orient(sheets, tolerance) != sheets:
         raise ValueError("unstable shell orientation")
     _screen(sheets)
-    return dict(sheets=sheets, tolerance_mm=tolerance, expected_mm3=expected)
+    return sheets
+
+
+# Work is bounded independently from the number of poles. Dense knot grids
+# can otherwise consume a large amount of time even at low polynomial degree.
+_ORDERS = (10, 16)
+_MAX_EVALUATIONS = 200000
+
+
+def _gauss(n):
+    """Positive-weight Gauss-Legendre rule on (-1, 1), even n only."""
+    nodes = []
+    for i in range(n//2):
+        x = cos(pi*(i+.75)/(n+.5))
+        for _ in range(20):
+            a, b = 1., x
+            for k in range(2, n+1):
+                a, b = b, ((2*k-1)*x*b-(k-1)*a)/k
+            slope = n*(a-x*b)/(1-x*x)
+            delta = b/slope
+            if abs(delta) < 1.e-15:
+                break
+            x -= delta
+        else:
+            raise ValueError("quadrature root did not converge")
+        weight = 2/((1-x*x)*slope*slope)
+        nodes.extend(((-x, weight), (x, weight)))
+    return sorted(nodes)
+
+
+def _spans(knots):
+    return [(a, b) for a, b in zip(knots, knots[1:]) if a < b]
+
+
+def _stations(p, axis, spans, rule):
+    # Cache basis values and analytic first derivatives by univariate station.
+    knots, degree = p["knots_"+axis], p["degree_"+axis]
+    for a, b in spans:
+        stations = []
+        for node, weight in rule:
+            basis = geom._basis(knots, degree, a+(node+1)*(b-a)/2, False)
+            active = [(i, value, deriv) for i, (value, deriv, _) in enumerate(basis)
+                      if value or deriv]
+            stations.append((weight*(b-a)/2, active))
+        yield stations
+
+
+def _project(data, basis, derivative):
+    return tuple(fsum(data[term[0]][d]*term[derivative] for term in basis)
+                 for d in range(4))
+
+
+def _flux(h, hu, hv):
+    # For a homogeneous numerator H=(X,Y,Z,W), S=H.xyz/W. Differentiate
+    # the quotient explicitly. Translation was applied before weighting.
+    w = h[3]
+    if not w > 0:
+        raise ValueError("singular homogeneous surface")
+    point = [x/w for x in h[:3]]
+    du = [(hu[k]-hu[3]*point[k])/w for k in range(3)]
+    dv = [(hv[k]-hv[3]*point[k])/w for k in range(3)]
+    return geom._dot(point, geom._cross(du, dv))/3
+
+
+def _integrals(p, net, spans_u, spans_v, rule):
+    vs = list(_stations(p, "v", spans_v, rule))
+    for us in _stations(p, "u", spans_u, rule):
+        # Contract in U once per station, then reuse for all V spans.
+        columns = [(wu, [_project(row, u, 1) for row in net],
+                    [_project(row, u, 2) for row in net]) for wu, u in us]
+        for stations in vs:
+            yield fsum(wu*wv*_flux(_project(h, v, 1), _project(hu, v, 1), _project(h, v, 2))
+                       for wu, h, hu in columns for wv, v in stations)
+
+
+def estimate_volume(sheets, tolerance_mm):
+    """Estimate positive design volume in mm^3 via divergence of S/3.
+
+    Compares two quadrature orders on each knot cell. Order agreement is
+    neither an error bound nor proof of no self-intersections. It does not
+    account for NX sewing adjustments or replace an independent measurement.
+    """
+    patches = _shell(sheets, tolerance_mm)
+    cells = [(p, _spans(p["knots_u"]), _spans(p["knots_v"])) for p in patches]
+    if sum(len(u)*len(v) for _, u, v in cells)*sum(n*n for n in _ORDERS) > _MAX_EVALUATIONS:
+        raise ValueError("volume integration work limit exceeded")
+    points = [pt for p in patches for row in p["poles"] for pt in row]
+    base = [(min(axis)+max(axis))/2 for axis in zip(*points)]
+    rules = [_gauss(n) for n in _ORDERS]
+    terms, differences = [], []
+    for p, u, v in cells:
+        net = [[tuple((x-y)*w for x, y in zip(pt, base))+(w,)
+                for pt, w in zip(row, weights)]
+               for row, weights in zip(p["poles"], p["weights"])]
+        low, high = (_integrals(p, net, u, v, rule) for rule in rules)
+        for a, b in zip(low, high):
+            terms.append(b)
+            differences.append(abs(b-a))
+    volume = abs(fsum(terms))
+    if not 1.e-9 <= volume <= 1.e17:
+        raise ValueError("invalid estimated volume")
+    if fsum(differences) > 1.e-8*volume or fsum(map(abs, terms)) > 1.e6*volume:
+        raise ValueError("volume integration did not converge or is ill-conditioned")
+    return volume

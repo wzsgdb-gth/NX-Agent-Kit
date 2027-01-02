@@ -119,3 +119,163 @@ class Review(unittest.TestCase):
             doc["drawing"]["dimensions"].append(dim("extra", value, [2, field]))
             with self.assertRaises(ValueError):
                 compile_review(doc)
+
+
+class SewnReview(unittest.TestCase):
+    """Synthetic image binding and independent sampled sections, no NX calls."""
+
+    def setUp(self):
+        import base64
+        import json
+        import struct
+        import zlib
+        import drawing_mcp771
+        from tests.test_sew_plan776 import curved_box
+
+        def chunk(name, data):
+            return (struct.pack(">I", len(data))+name+data+
+                    struct.pack(">I", zlib.crc32(name+data)))
+
+        # A real PNG byte stream, not evidence of automated interpretation.
+        self.image = (b"\x89PNG\r\n\x1a\n" +
+                      chunk(b"IHDR", struct.pack(">IIBBBBB", 20, 12, 8, 0, 0, 0, 0)) +
+                      chunk(b"IDAT", zlib.compress((b"\0"+b"\xff"*20)*12)) +
+                      chunk(b"IEND", b""))
+        self.encoded = base64.b64encode(self.image).decode("ascii")
+        self.sha = hashlib.sha256(self.image).hexdigest()
+        self.assumptions = ["Quadratic cap interpolated between sections", "Unmarked radii omitted"]
+        self.doc = dict(drawing=dict(title="Cap", units="mm", assumptions=list(self.assumptions)),
+                        section_matrix=document()["section_matrix"], image_sha256=self.sha,
+                        surface_sew=curved_box())
+        for section in self.doc["section_matrix"]:
+            section["image_sha256"] = self.sha
+        self.session = drawing_mcp771.Session()
+        self.raw = json.dumps(self.doc)
+
+    def test_sewn_review_preserves_assumptions_and_binds_backend(self):
+        import background
+        import json
+        from drawing_review775 import _sewn
+        steps, summary, candidate = _sewn(self.doc)
+        self.assertEqual(steps, [])
+        self.assertEqual(summary["assumptions"], self.assumptions)
+        self.assertTrue(candidate["ready"])
+        self.assertEqual(candidate["scope"], "estimated_surface_and_sections")
+        self.assertFalse(candidate["drawing_verified"] or candidate["execution_verified"] or candidate["submitted"])
+        summary["assumptions"].clear()
+        candidate["submit_arguments"]["params"]["sheets"].clear()
+        self.assertEqual(json.loads(self.raw), self.doc)
+        report = self.session.review(self.raw, image_base64=self.encoded)
+        self.assertTrue(report["image_bound"] and report["reviewed"] and report["background_only"])
+        self.assertFalse(report["submitted"] or report["nx_executed"] or report["whole_drawing_verified"])
+        self.assertEqual(report["assumptions"], self.assumptions)
+        self.assertEqual((report["sheet_count"], report["section_count"]), (6, 2))
+        self.assertAlmostEqual(report["estimated_mm3"], 1280)
+        self.assertEqual(json.loads(report["drawing_json"]), self.doc)
+        self.assertNotIn(self.encoded, json.dumps(report))
+        args = report["background"]["submit_arguments"]
+        self.assertEqual(args, dict(shape="surface_sew", params=self.doc["surface_sew"]))
+        binding, actual = background.bind_drawing(args, report["drawing_json"], report["digest"])
+        self.assertEqual(actual, args)
+        self.assertEqual(binding, dict(image_sha256=self.sha, plan_digest=report["digest"]))
+        self.assertEqual(report["digest"], report["background"]["plan_digest"])
+        modified = deepcopy(args)
+        modified["params"]["tolerance_mm"] = .002
+        with self.assertRaises(ValueError):
+            background.bind_drawing(modified, self.raw, report["digest"])
+        self.doc["drawing"]["assumptions"].reverse()
+        changed = json.dumps(self.doc)
+        second = self.session.review(changed, image_base64=self.encoded)
+        self.assertNotEqual(second["digest"], report["digest"])
+        with self.assertRaises(ValueError):
+            background.bind_drawing(args, changed, report["digest"])
+
+    def test_sewn_requires_source_and_no_live_ticket_even_for_startup_image(self):
+        import drawing_mcp771
+        import json
+        with self.assertRaises(ValueError):
+            self.session.review(self.raw)
+        self.session.image = drawing_mcp771.image_bytes(self.image)
+        self.session.pending = ("stale",)
+        self.session.prepared = ("stale",)
+        report = self.session.review(self.raw)
+        self.assertTrue(report["background_only"])
+        self.assertIsNone(self.session.pending)
+        self.assertIsNone(self.session.prepared)
+        with self.assertRaises(ValueError):
+            self.session.prepare(report["digest"], 123)
+        with self.assertRaises(ValueError):
+            self.session.submit(report["digest"])
+        with self.assertRaises(ValueError):
+            self.session.review(self.raw, image_base64=self.encoded)
+        foreign = hashlib.sha256(b"another attachment").hexdigest()
+        self.doc["image_sha256"] = foreign
+        for section in self.doc["section_matrix"]:
+            section["image_sha256"] = foreign
+        with self.assertRaises(ValueError):
+            self.session.review(json.dumps(self.doc))
+
+    def test_sewn_strict_review_rejects_unverified_claims(self):
+        import json
+        other = hashlib.sha256(b"second source").hexdigest()
+        for path, value in (
+                (["drawing", "assumptions"], []), (["drawing", "assumptions"], [" "]),
+                (["drawing", "assumptions"], ["yes"]*33), (["drawing", "assumptions"], [False]),
+                (["drawing", "units"], "cm"), (["drawing", "verified"], True),
+                (["surface_sew", "expected_mm3"], 1200),
+                (["section_matrix", 1, "image_sha256"], other),
+                (["section_matrix", 0, "rows", 0, "estimated"], True),
+                (["section_matrix", 0, "rows", 0, "intervals"], []),
+                (["section_matrix", 1, "spec", "origin", 1], 2),
+                (["compound"], document()["compound"]), (["reference_views"], {})):
+            doc = deepcopy(self.doc)
+            dest = doc
+            for key in path[:-1]:
+                dest = dest[key]
+            dest[path[-1]] = value
+            with self.subTest(path=path, value=value), self.assertRaises(ValueError):
+                self.session.review(json.dumps(doc), batch_repair=True, image_base64=self.encoded)
+        for section in self.doc["section_matrix"]:
+            section["image_sha256"] = other
+        with self.assertRaises(ValueError):
+            self.session.review(json.dumps(self.doc), image_base64=self.encoded)
+        self.assertIsNone(self.session.pending)
+
+    def test_sewn_rejects_nested_params_before_copy(self):
+        import json
+        for key in (None, "sheets"):
+            doc = deepcopy(self.doc)
+            target = doc if key is None else doc["surface_sew"]
+            field = key or "surface_sew"
+            for _ in range(600):
+                target[field] = [target[field]]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                self.session.review(json.dumps(doc), image_base64=self.encoded)
+
+    def test_sewn_padding_cannot_replace_unique_material_lines(self):
+        import json
+
+        def section(offsets, reverse=False):
+            spec = dict(origin=[20 if reverse else 0,0,2], axis=[-1 if reverse else 1,0,0],
+                        up=[0,1,0], offsets=offsets)
+            rows = [dict(offset=y, evidence_id="line."+str(y), estimated=False,
+                         intervals=[[0,20]] if y < 12 else []) for y in offsets]
+            return dict(spec=spec, image_sha256=self.sha, tolerance_mm=.01, rows=rows)
+
+        for a, b in (([3], [3,30]), ([3,4], [3,30]), ([3,30], [3,4])):
+            self.doc["section_matrix"] = [section(a), section(b, True)]
+            with self.subTest(a=a, b=b), self.assertRaisesRegex(ValueError, "unique nonempty"):
+                self.session.review(json.dumps(self.doc), image_base64=self.encoded)
+        self.doc["section_matrix"] = [section([3,4]), section([3,6,30], True)]
+        report = self.session.review(json.dumps(self.doc), image_base64=self.encoded)
+        self.assertTrue(report["background"]["ready"])
+
+    def test_sewn_inline_source_digest_injected_into_normalized_document(self):
+        import json
+        import background
+        del self.doc["image_sha256"]
+        report = self.session.review(json.dumps(self.doc), image_base64=self.encoded)
+        self.assertEqual(json.loads(report["drawing_json"])["image_sha256"], self.sha)
+        args = report["background"]["submit_arguments"]
+        binding, _ = background.bind_drawing(args, report["drawing_json"], report["digest"])
+        self.assertEqual(binding["image_sha256"], self.sha)

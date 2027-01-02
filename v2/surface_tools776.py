@@ -10,15 +10,18 @@ def _bounded(params):
     """Check size and depth without serializing an untrusted object."""
     if type(params) is not dict:
         raise ValueError("expected surface parameters")
+    sew = set(params) == {"sew"}
+    max_depth = 7 if sew else (6 if {"ruled", "bridge"} & params.keys() else 5)
+    max_nodes = 12000 if sew else 1800
     count = 0
     stack = [(params, 0)]
     while stack:
         value, depth = stack.pop()
         count += 1
-        if count > 1800 or depth > (6 if {"ruled", "bridge"} & params.keys() else 5):
+        if count > max_nodes or depth > max_depth:
             raise ValueError("surface request too large")
         if type(value) is list:
-            if len(value) > 18:
+            if len(value) > (32 if sew and depth == 2 else 18):
                 raise ValueError("oversized surface array")
             stack.extend((v, depth+1) for v in value)
         elif type(value) is dict:
@@ -87,9 +90,79 @@ def _seam(params):
     return result
 
 
+def _bezier_cells(sheets):
+    """Insert every internal knot to full span multiplicity in homogeneous space."""
+    import trim776
+    from sew_plan776 import _spans
+
+    cells = []
+    for sheet in sheets:
+        p = surface776.validate(sheet)
+        us, vs = _spans(p["knots_u"]), _spans(p["knots_v"])
+        if len(cells)+len(us)*len(vs) > 32:
+            raise ValueError("Bezier split exceeds 32 sheets")
+        for v in vs:
+            for u in us:
+                cell = trim776._net(dict(surface=p, u=u, v=v))
+                if (len(cell["poles"]) != p["degree_v"]+1
+                        or len(cell["poles"][0]) != p["degree_u"]+1):
+                    raise ValueError("incomplete Bezier extraction")
+                # Defaults recreate exactly these clamped degrees and knots.
+                compact = dict(poles=cell["poles"])
+                if any(w != 1. for row in cell["weights"] for w in row):
+                    compact["weights"] = cell["weights"]
+                if surface776.validate(compact) != cell:
+                    raise ValueError("Bezier knot or weight mismatch")
+                # Independent UV remap sanity check, not a proof of regularity.
+                for a, b in ((0.,0.), (1.,0.), (1.,1.), (0.,1.), (.25,.75), (.5,.5), (.75,.25)):
+                    source = surface776._evaluate(p, u[0]+a*(u[1]-u[0]), v[0]+b*(v[1]-v[0]))
+                    if surface776._distance(source, surface776._evaluate(cell, a, b)) > 1.e-8:
+                        raise ValueError("Bezier extraction changed surface geometry")
+                cells.append(compact)
+    return cells
+
+
+def _sew(spec):
+    from copy import deepcopy
+    import background_shapes
+    import sew_plan776
+
+    if type(spec) is not dict or set(spec)-{"split_spans"} != {"sheets", "tolerance_mm"}:
+        raise ValueError("sew expects sheets, tolerance_mm and optional split_spans")
+    split = spec.get("split_spans", False)
+    if type(split) is not bool:
+        raise ValueError("split_spans must be boolean")
+    tol = spec["tolerance_mm"]
+    original = spec["sheets"]
+    source_volume = volume = sew_plan776.estimate_volume(original, tol)
+    if split:
+        sheets = _bezier_cells(original)
+        # Repeat the full-edge proof and integration on the actual output.
+        # An unsplit neighboring edge (a T-junction) fails closed here.
+        volume = sew_plan776.estimate_volume(sheets, tol)
+        if not math.isclose(volume, source_volume, rel_tol=1.e-8, abs_tol=0.):
+            raise ValueError("Bezier split volume mismatch")
+    else:
+        sheets = deepcopy(original)
+    args = dict(shape="surface_sew", params=dict(sheets=sheets, tolerance_mm=tol, expected_mm3=volume))
+    background_shapes.recipe(args)
+    return dict(mode="sew", scope="plan_volume_estimate", estimated_mm3=volume,
+                split_spans=split, source_estimated_mm3=source_volume, source_sheet_count=len(original),
+                sheet_count=len(sheets), submit_arguments=args,
+                sampled_only=True, model_modified=False, submitted=False, execution_verified=False,
+                limitations=["design_estimate_only", "no_self_intersection_check",
+                             "no_NX_sewing_or_measurement", "not_whole_part_verification"])
+
+
 def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     """Preflight a Bezier/NURBS sheet or its G0/G1/G2 seam offline. No NX or writes.
 
+    For a closed shell use {"sew":{"sheets":[patch1,patch2,...],"tolerance_mm":0.001}}.
+    Supply 4..32 patches (<=1728 poles total) and 0.0001..0.01 mm sewing tolerance.
+    Optional sew.split_spans=true extracts exact rational Bezier spans.
+    Rejects T-junctions, over 32 output sheets, volume drift and oversized jobs.
+    Returns surface_sew arguments with a quadrature estimate for expected_mm3.
+    No self-intersection, measured volume or whole-part verification.
     For an open revolved sheet, use {"revolve":{"origin":[0,0,0],"axis":[0,0,1],
     "radial":[1,0,0],"angle_deg":120,"poles":[[10,0],[12,5],[8,10]]}}.
     Poles are [radius,height] in mm. Optional degree, weights and clamped knots.
@@ -114,6 +187,10 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     most 8 singular locations. No between-sample, solid, or execution guarantee.
     """
     _bounded(params)
+    if "sew" in params:
+        if set(params) != {"sew"}:
+            raise ValueError("sew must be supplied alone")
+        return _sew(params["sew"])
     generators = {"revolve", "ruled", "coons", "bridge"} & params.keys()
     if generators:
         kind = next(iter(generators))

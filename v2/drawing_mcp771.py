@@ -69,12 +69,14 @@ class Session:
                 raise ValueError("attach the SHA-256 returned with the selected drawing")
             if outline_crops is not None and ("angled" not in doc or not image or image[1] != "png"):
                 raise ValueError("outline_crops requires an angled plan and a selected PNG")
-            if "compound" in doc and not image:
+            if ("compound" in doc or "surface_sew" in doc) and not image:
                 raise ValueError("supply the source image for a compound drawing review")
             model, digest = drawing_review775.split(doc)
             try:
                 steps, summary, background = drawing_review775.compile_background(model, digest)
             except ValueError as error:
+                if "surface_sew" in model:
+                    raise
                 if (suggest_repair or batch_repair) and "compound" in model:
                     import radial_repair776
                     repair = radial_repair776.suggest(model)
@@ -117,7 +119,7 @@ class Session:
                                 repair=repair, submitted=False, nx_executed=False)
                 summary["plan_projection"] = projection
             # Only a startup-selected image can authorize live review of a digest-bearing plan.
-            live_allowed = ("compound" not in doc and not image_base64 and ("image_sha256" not in doc or self.image is not None)
+            live_allowed = ("compound" not in doc and "surface_sew" not in doc and not image_base64 and ("image_sha256" not in doc or self.image is not None)
                             and "angled" not in doc and "reference_views" not in doc)
             if live_allowed:
                 self.pending = (digest, time.monotonic()+900, plan771.canonical(doc))
@@ -126,7 +128,7 @@ class Session:
                 normalized = json.dumps(doc, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                 drawing_review775.parse_document(normalized)
                 summary["drawing_json"] = normalized
-            if "compound" in model:
+            if "compound" in model or "surface_sew" in model:
                 return dict(summary, background=background, reviewed=True, image_bound=True,
                             background_only=True, nx_executed=False, submitted=False,
                             section_count=len(model["section_matrix"]), whole_drawing_verified=False)
@@ -255,6 +257,7 @@ def serve(image_path):
         For a user-provided attachment, optional raw image_base64 (PNG/JPEG, <=8 MiB) binds this review only.
         No paths or URLs. Use returned drawing_json and digest for background submission. Never replace --image.
         For an angled plan with a bound PNG, outline_crops gives top/front/right [left,top,right,bottom] pixels.
+        For surface_sew supply the source image, drawing title, units mm, explicit assumptions and independent section_matrix. Background only.
         For background compound drawings supply the source image, dimension refs and section_matrix.
         Use reference_views for independent drawing checks. Angled plans and reference_views are background only.
         Set suggest_repair=true for one correction or batch_repair=true for independently marked hole groups. Re-review any returned candidate_document.

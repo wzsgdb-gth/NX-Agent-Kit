@@ -32,6 +32,49 @@ class Sew:
         return []
 
 
+class SewReceiptBudget(unittest.TestCase):
+    def test_valid_geometry_must_leave_room_for_saved_receipt(self):
+        import json
+        import background_shapes as shapes
+        from model_extensions773 import nxak_check_model
+        from tests.test_sew_plan776 import box
+
+        spec = box()
+        request = dict(shape="surface_sew", params=spec)
+        self.assertEqual(shapes.recipe(request)[2], 1200)
+        self.assertEqual(nxak_check_model(**request)["expected_mm3"], 1200)
+
+        # Same six planar faces, now represented by dense degree-four grids.
+        # Use explicit unit weights on five faces, implicit units on the sixth.
+        for index, sheet in enumerate(spec["sheets"]):
+            a, b = sheet["poles"][0]
+            c = sheet["poles"][1][0]
+
+            def point(i, j):
+                return [round(x+(y-x)*i/11+(z-x)*j/11, 11) for x,y,z in zip(a,b,c)]
+
+            sheet.update(poles=[[point(i,j) for i in range(12)] for j in range(12)],
+                         degree_u=4, degree_v=4)
+            if index < 5:
+                sheet["weights"] = [[1]*12 for _ in range(12)]
+
+        normalized = sew.validate(spec)
+        self.assertEqual(len(normalized["sheets"]), 6)
+        self.assertEqual(len(shapes.digest(request)), 64)
+        # Synthetic receipt accounting only. The ordinary JSON encoder, not
+        # compact transport bytes, determines the on-disk reader's limit.
+        proof = dict(sew._identity(normalized), volume_mm3=1200., expected_mm3=1200.,
+                     tolerance_mm=.001, max_error_mm=0., input_kind="sheet",
+                     body_preference="solid", output_multiple_sheets=False, unsewn_count=0)
+        saved = dict(request=request, surface=sew.check_report(spec, proof), volume_mm3=1200.)
+        self.assertLessEqual(len(json.dumps(request).encode("utf8")), 32768)
+        self.assertGreater(len(json.dumps(saved).encode("utf8")), 32768)
+        with self.assertRaisesRegex(ValueError, "oversized job"):
+            shapes.recipe(request)
+        with self.assertRaisesRegex(ValueError, "oversized job"):
+            nxak_check_model(**request)
+
+
 class SewChecks(unittest.TestCase):
     def setUp(self):
         self.spec = cube()

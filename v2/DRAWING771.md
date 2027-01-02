@@ -180,3 +180,10 @@ $python = '.\.venv\Scripts\python.exe'
 - 含上述声明时，nx_background_inspect 从隔离副本测量面和边，再核对抽样剖面。检查 drawing_check.radial_groups 和 drawing_check.levels（按声明返回）。任一失败都不能宣称通过。孔心及直径、平面位置与指令的偏差还受 0.002 mm 限制。结果仅覆盖已声明项目，不证明整图、孔深、真实牙型或表面质量。
 - 查看各孔的 diameter_source。declared_dimension 表示已审阅尺寸直接引用该步的 d，报告附 dimension_id 和 declared_mm。plan_only 仅表示与指令比较，不能据此认定孔径符合原图。分布圆直径与孔径必须分别核对。
 - 铣平面须在面内取样，沿实测外法向两侧各探测 0.005 mm，确认向心侧保留材料。分成两片的平面须分别通过。缺少法向证据时保持未确认，旧回执可用原任务号重新只读检查，无需重建。
+
+## 曲面实体的图纸审阅
+
+1. 先从原图独立记录剖面和材料区间。未标注的截面过渡、外形拟合及连续性要求须保留为假设。不能把插值结果作为剖面目标。
+2. 用 nxak_check_surface 的 sew 模式取得 submit_arguments。只将其中 params 对象放在文档顶层的 surface_sew。其余三个顶层字段为 image_sha256、drawing 和 section_matrix。drawing 只接收 title、units（mm）及 assumptions（1 至 32 条非空假设或范围说明）。矩阵采用上文格式，所有行必须有原图依据。
+3. 将原图和文档交给 nxak_drawing_review。仅在 background.ready 时提交一次返回的参数，并携带原文档及 plan_digest。重开后用同一后台连接器调用 nx_background_inspect，传 task_id、drawing_json 和 plan_digest。未绑定的历史任务不能追认。
+4. 查看 drawing_check.surface、section_matrix 和 assumptions。只有重开及抽样剖面属于本项验收。整图状态仍为 false。相邻面可能在接缝处产生多个命中，需确认同一实际共享边或完整顶点环、正反命中面一致、局部内外材料一致。薄壁与无法判定的射线保留为 uncertain。

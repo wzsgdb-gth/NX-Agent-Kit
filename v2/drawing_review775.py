@@ -18,14 +18,15 @@ def parse_document(raw):
         doc = json.loads(raw, object_pairs_hook=plan771.unique, parse_constant=plan771._invalid)
     except RecursionError:
         raise ValueError("document too deep") from None
-    if type(doc) is not dict or "compound" not in doc:
+    if type(doc) is not dict or not ({"compound","surface_sew"} & doc.keys()):
         raise ValueError("non-compound drawing exceeds 26000 bytes")
     return doc
 
 
 def split(doc):
-    if "compound" in doc:
-        if set(doc) != {"compound", "image_sha256", "drawing", "section_matrix"}:
+    if "compound" in doc or "surface_sew" in doc:
+        kind = "compound" if "compound" in doc else "surface_sew"
+        if set(doc) != {kind, "image_sha256", "drawing", "section_matrix"}:
             raise ValueError("compound drawings require dimensions, image and independent sections only")
         try:
             raw = json.dumps(doc, sort_keys=True, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
@@ -42,8 +43,63 @@ def split(doc):
     return model, digest
 
 
+def _sewn(model):
+    from copy import deepcopy
+    import re
+    import background_shapes
+    import section_matrix776
+    import section_probe776
+    import sew_plan776
+    source = model["image_sha256"]
+    d = model["drawing"]
+    if (not isinstance(source, str) or not re.fullmatch("[0-9a-f]{64}", source)
+            or len(set(source)) < 2 or source == sha256(b"").hexdigest()
+            or type(d) is not dict or set(d) != {"title", "units", "assumptions"}
+            or d["units"] != "mm" or type(d["assumptions"]) is not list
+            or not 1 <= len(d["assumptions"]) <= 32
+            or not all(type(x) is str and x.strip() and x.isprintable() and len(x) <= 160
+                       for x in [d["title"]] + d["assumptions"])):
+        raise ValueError("expected source, title and explicit surface assumptions in mm")
+    matrix = model["section_matrix"]
+    section_matrix776.validate_expectations(matrix)
+    # Count each unoriented line once per frame. Padding repeated material
+    # samples with different empty rays cannot establish independent evidence.
+    owners = {}
+    material = []
+    for index, case in enumerate(matrix):
+        if (case["image_sha256"] != source
+                or any(row["estimated"] is not False for row in case["rows"])):
+            raise ValueError("independent sections on the same source required")
+        frame = section_probe776.validate(case["spec"])
+        material.append(set())
+        for line, row in zip(section_matrix776._lines(frame), case["rows"]):
+            owners.setdefault(line, set()).add(index)
+            if row["intervals"]:
+                material[-1].add(line)
+    if any(not any(len(owners[line]) == 1 for line in group) for group in material):
+        raise ValueError("each section requires a unique nonempty material line")
+    p = model["surface_sew"]
+    if type(p) is not dict:
+        raise ValueError("expected surface_sew parameters")
+    # Check the bounded recipe structure before recursively copying user input.
+    try:
+        background_shapes.recipe(dict(shape="surface_sew", params=p))
+    except RecursionError:
+        raise ValueError("surface_sew document too deep") from None
+    args = dict(shape="surface_sew", params=deepcopy(p))
+    volume = sew_plan776.estimate_volume(p["sheets"], p["tolerance_mm"])
+    if not math.isclose(volume, p["expected_mm3"], rel_tol=1.e-8):
+        raise ValueError("surface volume differs from the integrated design")
+    return [], dict(title=d["title"], image_sha256=source, assumptions=list(d["assumptions"]),
+                    sheet_count=len(p["sheets"]), estimated_mm3=volume), dict(
+                        ready=True, submit_arguments=args, scope="estimated_surface_and_sections",
+                        submitted=False, execution_verified=False, drawing_verified=False)
+
+
 def compile_background(model, digest):
-    if "compound" in model:
+    if "surface_sew" in model:
+        steps, summary, candidate = _sewn(model)
+    elif "compound" in model:
         import compound_drawing776
         import background_shapes
         steps, summary, candidate = compound_drawing776.compile_review(model)

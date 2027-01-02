@@ -98,3 +98,118 @@ class SurfaceMenuTests(unittest.IsolatedAsyncioTestCase):
                         dict(a=dict(sheet(), path="/file"))):
             with self.subTest(request=request), self.assertRaises(ValueError):
                 tools.nxak_check_surface(request)
+
+    async def test_sew_estimate_and_recipe(self):
+        import background_shapes
+        from tests.test_sew_plan776 import curved_box
+        spec = curved_box()
+        expected = spec.pop("expected_mm3")
+        result = await self.call(dict(sew=spec))
+        self.assertEqual(result["mode"], "sew")
+        self.assertEqual(result["scope"], "plan_volume_estimate")
+        self.assertIn("not_whole_part_verification", result["limitations"])
+        self.assertEqual(result["sheet_count"], 6)
+        self.assertAlmostEqual(result["estimated_mm3"], expected)
+        args = result["submit_arguments"]
+        self.assertEqual(args["shape"], "surface_sew")
+        self.assertEqual(args["params"], dict(spec, expected_mm3=result["estimated_mm3"]))
+        self.assertAlmostEqual(background_shapes.recipe(args)[2], expected)
+
+    async def test_sew_many_sheets(self):
+        from tests.test_sew_plan776 import box, translated
+        nets = []
+        for i in range(5):
+            sides = translated(box(), [20*i, 0, 0])["sheets"]
+            nets.extend(sides[j] for j in (0,1,2,4))
+            if i == 0:
+                nets.append(sides[5])
+            if i == 4:
+                nets.append(sides[3])
+        result = await self.call(dict(sew=dict(sheets=nets, tolerance_mm=.001)))
+        self.assertEqual(result["sheet_count"], 22)
+        self.assertAlmostEqual(result["estimated_mm3"], 6000)
+
+    def test_sew_strict_mode_and_backend_rejection(self):
+        from unittest.mock import patch
+        from tests.test_sew_plan776 import box
+        spec = box()
+        spec.pop("expected_mm3")
+        for request in (dict(sew=spec, uv=[[0, 0]]), dict(sew=dict(spec, expected_mm3=1200)),
+                        dict(sew=dict(spec, tolerance_mm=True)), dict(sew=dict(spec, sheets=[sheet()]*33)),
+                        dict(sew=dict(spec, sheets=spec["sheets"][:-1])), dict(sew={})):
+            with self.subTest(request=request), self.assertRaises(ValueError):
+                tools.nxak_check_surface(request)
+        with patch("background_shapes.recipe", side_effect=ValueError("worker limit")):
+            with self.assertRaisesRegex(ValueError, "worker limit"):
+                tools.nxak_check_surface(dict(sew=spec))
+
+    @staticmethod
+    def _subdivided_box(count=2):
+        from tests.test_sew_plan776 import box
+        nets = []
+        for sheet_data in box()["sheets"]:
+            a, b = sheet_data["poles"][0]
+            c = sheet_data["poles"][1][0]
+            # Greville abscissae for uniform, clamped quadratic splines.
+            stations = [0]+[(i+.5)/count for i in range(count)]+[1]
+            poles = [[[x+(y-x)*u+(z-x)*v for x,y,z in zip(a,b,c)]
+                      for u in stations] for v in stations]
+            nets.append(dict(degree_u=2, degree_v=2, poles=poles))
+        return dict(sheets=nets, tolerance_mm=.001, split_spans=True)
+
+    async def test_sew_split_rational_uv_spans(self):
+        from copy import deepcopy
+        import surface776
+        spec = self._subdivided_box()
+        top = spec["sheets"][1]
+        top["weights"] = [[1.]*4 for _ in range(4)]
+        top["weights"][1][2] = 1.25
+        top["poles"][1][2][2] += 1.
+        before = deepcopy(spec)
+        result = await self.call(dict(sew=spec))
+        self.assertEqual(spec, before)
+        self.assertTrue(result["split_spans"])
+        self.assertEqual((result["source_sheet_count"], result["sheet_count"]), (6,24))
+        self.assertAlmostEqual(result["estimated_mm3"], result["source_estimated_mm3"], places=8)
+        self.assertGreater(result["estimated_mm3"], 1200.)
+        args = result["submit_arguments"]["params"]
+        self.assertEqual(set(args), {"sheets", "tolerance_mm", "expected_mm3"})
+        self.assertEqual(args["expected_mm3"], result["estimated_mm3"])
+        for i, cell in enumerate(args["sheets"][4:8]):
+            self.assertEqual([len(row) for row in cell["poles"]], [3,3,3])
+            u, v = .23, .61
+            xyz = surface776.point(cell, u, v)
+            want = surface776.point(top, (u+i%2)/2, (v+i//2)/2)
+            for value, expected in zip(xyz, want):
+                self.assertAlmostEqual(value, expected, places=9)
+
+    def test_sew_split_t_junction_and_limits(self):
+        from tests.test_sew_plan776 import box
+        spec = self._subdivided_box()
+        spec["sheets"][1] = box()["sheets"][1]
+        self.assertEqual(tools.nxak_check_surface(dict(sew=dict(spec, split_spans=False)))["sheet_count"], 6)
+        with self.assertRaisesRegex(ValueError, "mate"):
+            tools.nxak_check_surface(dict(sew=spec))
+        with self.assertRaisesRegex(ValueError, "32 sheets"):
+            tools.nxak_check_surface(dict(sew=self._subdivided_box(4)))
+        for flag in (1, "true", None):
+            with self.assertRaises(ValueError):
+                tools.nxak_check_surface(dict(sew=dict(spec, split_spans=flag)))
+
+    def test_sew_split_rejects_drift(self):
+        from unittest.mock import patch
+        import trim776
+        spec = self._subdivided_box()
+        with patch("sew_plan776.estimate_volume", side_effect=[1200., 1201.]):
+            with self.assertRaisesRegex(ValueError, "volume mismatch"):
+                tools.nxak_check_surface(dict(sew=spec))
+        original = trim776._net
+
+        def shifted(params):
+            cell = original(params)
+            cell["poles"][1][1][2] += .01
+            return cell
+
+        with patch("trim776._net", side_effect=shifted):
+            with self.assertRaisesRegex(ValueError, "changed surface"):
+                tools.nxak_check_surface(dict(sew=spec))

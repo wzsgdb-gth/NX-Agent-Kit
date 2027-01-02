@@ -218,6 +218,51 @@ def _inspect_compound(root, task_id, model, result, plan_digest):
                 whole_drawing_verified=False, submitted=False, retry_allowed=False)
 
 
+def _inspect_sew(root, task_id, model, result, plan_digest):
+    """Check the reopened sewn solid and bound samples, not the interpolated skin."""
+    import background as bg
+    import compound69
+    import sew776
+
+    binding = dict(plan_digest=plan_digest, image_sha256=model["image_sha256"])
+    params = model["surface_sew"]
+    request_sha = shapes.digest(dict(shape="surface_sew", params=params))
+    request_file = bg.folder(task_id) / "request.json"
+    if (result.get("task_id") != task_id or result.get("drawing_binding") != binding
+            or result.get("channel") != "python" or result.get("reopened") is not True
+            or shapes.digest(shapes.read_json(request_file)) != request_sha):
+        raise ValueError("sew inspection requires original bound request and reopen evidence")
+    # bg.status(details=True) has verified saved.json and reopened.json against
+    # this request and the actual PRT bytes. Check the returned report as well.
+    proof = sew776.check_report(params, result.get("surface"))
+    expected = params["expected_mm3"]
+    measured = proof["volume_mm3"]
+    shapes.verify_volume(result.get("volume_mm3"), expected)
+    if result.get("expected_mm3") != expected or not compound69._same(measured, result["volume_mm3"]):
+        raise ValueError("sew drawing volume mismatch")
+    sha = result["artifact_sha256"]
+    original = json.dumps(result, sort_keys=True, allow_nan=False)
+    matrix = section_matrix_job(root, task_id, model["section_matrix"])
+    if (matrix["task_id"] != task_id or matrix["artifact_sha256"] != sha
+            or matrix["image_sha256"] != binding["image_sha256"] or matrix["plan_digest"] != plan_digest
+            or json.dumps(bg.status(task_id, True), sort_keys=True, allow_nan=False) != original
+            or shapes.digest(shapes.read_json(request_file)) != request_sha):
+        raise ValueError("sew drawing identity changed during inspection")
+    ok = matrix["verified"] is True and matrix["status"] == "verified" and matrix["uncertain"] is False
+    scope = "reopened_sew_and_sampled_sections"
+    check = dict(ok=ok, verified=ok, scope=scope, section_matrix=matrix,
+                 issues=[] if ok else [dict(code="section_matrix_" + matrix["status"])],
+                 surface=proof, assumptions=list(model["drawing"]["assumptions"]),
+                 image_verified=False, whole_drawing_verified=False,
+                 reference_views=dict(verified=False, reason="no_independent_views"))
+    return dict(task_id=task_id, artifact_sha256=sha, artifact_integrity="matched", **binding,
+                scope=scope, submission_bound=True, source_scope="declared_digest",
+                drawing_check=check, drawing_verified=False, whole_drawing_verified=False,
+                measurements=dict(volume_mm3=measured, expected_mm3=expected,
+                                  volume_source="reopened_receipt"),
+                submitted=False, retry_allowed=False)
+
+
 def inspect_drawing(root, task_id, drawing_json, plan_digest):
     """Verify only the exact background request compiled from this reviewed plan."""
     import background as bg
@@ -243,6 +288,8 @@ def inspect_drawing(root, task_id, drawing_json, plan_digest):
     request = candidate["submit_arguments"]
     if shapes.digest(request) != shapes.digest(dict(shape=result["shape"], params=result["dimensions_mm"])):
         raise ValueError("task parameters differ from reviewed drawing")
+    if "surface_sew" in model:
+        return _inspect_sew(root, task_id, model, result, plan_digest)
     if "compound" in model:
         return _inspect_compound(root, task_id, model, result, plan_digest)
     source = bg.folder(task_id) / "model.prt"
