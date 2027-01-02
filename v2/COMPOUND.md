@@ -109,3 +109,4 @@ expect(60*60*h-n*pi*2.5**2*h)
 - 独立 shape=surface_patch。params.poles 是 XYZ 控制网，外层沿 V、内层沿 U，各方向 2 至 12 点。可选同尺寸正权重 weights、次数 degree_u 和 degree_v（1 至 5）、归一化夹持节点 knots_u 和 knots_v。省略次数及节点时按 Bézier 处理。只生成一张开放 BREP 片体，没有体积。核对 surface.samples、max_error_mm、self_intersection 和 reopened。
 - guide 的 nxak_check_surface 接收 params={ "a": 曲面参数, "uv": [[0.5,0.5]] }。比较接缝时给出 a、b、edge_a、edge_b，边界为 u0、u1、v0 或 v1。必要时显式 reverse=true。只比较指定控制网的对应参数采样，奇异处可能无法判定，不代表整个区间通过。
 - 独立 shape=face_offset。params 包含已完成任务的 source_task_id、source_sha256 和 offset。offset 给出平面内部点 point、外法线 normal、沿该法线的有符号距离 distance、独立体积 before_mm3 和 after_mm3。仅在新副本改一个平面，重开核对原生 OFFSET 和结果。拒绝任意文件路径。
+- 独立 shape=heal_hole。params 包含 source_task_id、source_sha256 和 heal。heal 给出入口圆心 origin、指向出口的 axis、直径 diameter、孔深 depth、修补前后体积 before_mm3 和 after_mm3。仅删除并修补两平行平面间的完整直圆柱通孔。不要用于沉孔、盲孔、相交孔或斜切孔口。返回 heal.hole_removed 和副本重开证据。

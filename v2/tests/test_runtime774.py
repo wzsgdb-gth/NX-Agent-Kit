@@ -29,9 +29,9 @@ class RuntimeRouting(TestCase):
         from typing import get_args
         from background import Shape
         import edit703
-        self.assertCountEqual((*runtime.CSHARP_SHAPES, "surface_patch", "face_offset"), get_args(Shape))
+        self.assertCountEqual((*runtime.CSHARP_SHAPES, "surface_patch", "face_offset", "heal_hole"), get_args(Shape))
         self.assertCountEqual(runtime.MANAGED_NATIVE, edit703.KINDS)
-        self.assertCountEqual(runtime._BY_SHAPE, set(get_args(Shape)) - {"native_edit", "surface_patch", "face_offset"})
+        self.assertCountEqual(runtime._BY_SHAPE, set(get_args(Shape)) - {"native_edit", "surface_patch", "face_offset", "heal_hole"})
         self.assertEqual(sum(map(len, runtime._JOURNALS.values())), len(runtime._BY_SHAPE))
         self.assertEqual(runtime._installed(), (list(runtime.CSHARP_SHAPES), list(runtime.MANAGED_NATIVE), []))
         with self.assertRaises(ValueError):

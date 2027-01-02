@@ -91,15 +91,16 @@ def build(nx, session, key):
         or session.Parts.Work is not None
     ):
         raise ValueError("expected a new isolated job")
-    if data.get("shape") in ("native_edit", "face_offset"):
+    if data.get("shape") in ("native_edit", "face_offset", "heal_hole"):
         phase = os.environ["NXAK_EDIT_PHASE"]
         volume = shapes._load("edit703").run(nx, session, path, shapes, data, phase,
                                              os.environ["NXAK_EDIT_SHA"])
         if phase == "verify":
             with (path / "saved.json").open("x", encoding="utf8") as f:
-                if data["shape"] == "face_offset":
+                if data["shape"] in ("face_offset", "heal_hole"):
+                    field = "heal" if data["shape"] == "heal_hole" else "offset"
                     json.dump(dict(request=data, volume_mm3=volume["volume_mm3"],
-                                   offset=volume, edited_sha256=os.environ["NXAK_EDIT_SHA"]), f, allow_nan=False)
+                                   edited_sha256=os.environ["NXAK_EDIT_SHA"], **{field:volume}), f, allow_nan=False)
                 else:
                     json.dump({"request": data, "volume_mm3": volume}, f, allow_nan=False)
         return

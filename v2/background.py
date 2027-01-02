@@ -44,6 +44,7 @@ Shape = Literal[
     "native_edit",
     "surface_patch",
     "face_offset",
+    "heal_hole",
 ]
 
 _home = None
@@ -143,10 +144,23 @@ def _extended(plan):
                 any(row["op"] in compound69.PYTHON_OPS for row in plan["steps"]))
 
 
-def _offset_proof(params, receipt, digest):
+def _direct_proof(params, receipt, digest):
     import edit703
     import math
-    p = edit703.offset_spec(params)
+    if "heal" in params:
+        p = edit703.direct_spec(params, "heal")
+        proof = receipt["heal"]
+        if (receipt["edited_sha256"] != digest or digest == params["source_sha256"]
+                or set(proof) != {"verified","native_type","hole_removed","depth","diameter","volume_mm3","after_mm3"}
+                or proof["native_type"] != "DELETE FACE" or proof["verified"] is not True
+                or proof["hole_removed"] is not True
+                or any(type(proof[k]) not in (int,float) or proof[k] != p[k] for k in ("depth","diameter"))
+                or any(type(proof[k]) not in (int,float) or proof[k] != receipt["volume_mm3"]
+                       for k in ("volume_mm3","after_mm3"))
+                or not math.isclose(proof["volume_mm3"], p["after_mm3"], rel_tol=1e-6)):
+            raise ValueError("invalid reopened hole repair")
+        return dict(reopened=True, heal=proof)
+    p = edit703.direct_spec(params, "offset")
     proof = receipt["offset"]
     point = [x+n*p["distance"] for x,n in zip(p["point"],p["normal"])]
     if (receipt["edited_sha256"] != digest or digest == params["source_sha256"]
@@ -291,12 +305,12 @@ def status(key, details=False):
                 if any(record.get(name) != value for name, value in checks.items()):
                     raise ValueError("reopen evidence changed")
                 result.update(checks)
-        if shape == "face_offset":
+        if shape in ("face_offset", "heal_hole"):
             if record.get("channel") != "python" or "artifact_sha256" not in record:
-                raise ValueError("missing face offset verification")
-            checks = _offset_proof(params, receipt, digest)
+                raise ValueError("missing copy verification")
+            checks = _direct_proof(params, receipt, digest)
             if any(record.get(k) != v for k,v in checks.items()):
-                raise ValueError("offset evidence changed")
+                raise ValueError("copy evidence changed")
             result.update(checks)
         if shape == "surface_patch":
             if record.get("channel") != "python" or "artifact_sha256" not in record or "volume_mm3" in record:
@@ -325,8 +339,8 @@ def write(path, state, **kwargs):
 
 def _edit_source(params):
     import edit703
-    if "offset" in params:
-        return edit703.offset_original(sys.modules[__name__], params)
+    if "offset" in params or "heal" in params:
+        return edit703.direct_original(sys.modules[__name__], params)
     return edit703.original(sys.modules[__name__], params)
 
 
@@ -398,7 +412,7 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
                         or os.path.lexists(path / "model.prt")):
                     raise ValueError("source, runner or edited copy changed")
                 copy.rename(path / "model.prt")
-        elif expected_digest and submitted.get("shape") in ("native_edit", "face_offset"):
+        elif expected_digest and submitted.get("shape") in ("native_edit", "face_offset", "heal_hole"):
             _edit_worker(path, exe, job, env, expected_runner, submitted["params"])
         else:
             nx_process.run_checked(
@@ -438,8 +452,8 @@ def worker(root, key, expected_digest=None, expected_runner=None, engine="auto",
             _check_csharp(receipt, volume)
             csharp774.native_proof(data, receipt, digest)
             details["volume_mm3"] = receipt["volume_mm3"]
-        if data.get("shape") == "face_offset":
-            details.update(_offset_proof(data["params"], receipt, digest))
+        if data.get("shape") in ("face_offset", "heal_hole"):
+            details.update(_direct_proof(data["params"], receipt, digest))
         if sheet or _extended(plan):
             if channel != "python" or not expected_digest or not expected_runner:
                 raise ValueError("unbound verification")
@@ -522,7 +536,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
         plan_digest: str = "",
         program_digest: str = "",
     ) -> dict[str, object]:
-        """face_offset edits an isolated copy. Supply source_task_id, source_sha256 and offset with point inside a plane, outward normal, signed distance, before_mm3 and after_mm3. surface_patch creates one open sheet. Provide poles as rows along V with XYZ columns along U, optional weights, degree_u, degree_v, knots_u, knots_v. See COMPOUND.md. For nxak_plan_program pass the exact submit_arguments including program_digest. A repeated identical program on the same installation returns the original task; never retry an uncertain submission. For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds constrained_profile, section_loft, spring or path_sweep (first or alone), profile_hole, symbolic_thread, native_shell, face_draft, native_variable_blend, native_face_blend, detailed_thread and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
+        """heal_hole fills one cylindrical through hole on a copy. Supply source_task_id, source_sha256 and heal with origin, axis toward exit, diameter, depth, before_mm3, after_mm3. face_offset edits an isolated copy. Supply source_task_id, source_sha256 and offset with point inside a plane, outward normal, signed distance, before_mm3 and after_mm3. surface_patch creates one open sheet. Provide poles as rows along V with XYZ columns along U, optional weights, degree_u, degree_v, knots_u, knots_v. See COMPOUND.md. For nxak_plan_program pass the exact submit_arguments including program_digest. A repeated identical program on the same installation returns the original task; never retry an uncertain submission. For reviewed drawings pass both drawing_json (including image_sha256) and plan_digest with the exact reviewed recipe. Only digests are recorded. Use a separate licensed NX process. Leave engine=auto for local runtime selection. Check dev_discover_nx(shape) for C# support before choosing an explicit engine. Box uses length/width/height (40/30/20). Otherwise params in mm: sphere d, cylinder d/h, cone d1/d2/h, shaft segments [{d,l}], tube od/id/h, flange od/id/h/pcd/hole_d/count, vpulley outer_d/bore/grooves/angle/depth/pitch/margin. X-axis keyed_pulley requires pitch_d/bore/grooves/angle/hub_d/hub_w/key_w/key_h, optionally light_holes (2..32), light_r (pattern radius) and light_d (diameter) together. Centered array_plate uses l/w/h/rows/cols/pitch_x/pitch_y/hole_d/chamfer (top 45-degree setback), optional corner_r for four vertical edges. Use 2..32 total holes, zero pitch on singleton axes. Profile shapes: plate l/w/h/holes, extrude vertices/distance/optional holes, revolve vertices/axis_start/axis_end/angle, arc_extrude center/radius/start_deg/end_deg/closure/distance. XY pairs, holes [x,y,d], angles in degrees. Check dev_discover_nx for C# recipe availability. C# native_edit only edits verified copies of native_hub, native_shaft, native_sketch, native_bearing, native_pattern and native_nodes. Use native_nodes for feature-tree patterns and mirrors. compound takes steps (2..32 or single freeform, first a solid, then boolean, hole, array or edge operations). C# supports prism(origin,u,normal,vertices,distance), arc_extrude and first-step freeform(length,width,4x4 heights) and an independent positive expected_mm3. Python adds constrained_profile, section_loft, spring or path_sweep (first or alone), profile_hole, symbolic_thread, native_shell, face_draft, native_variable_blend, native_face_blend, detailed_thread and section_prism (up to 128 expanded steps, independent expected_mm3 and PRT reopen required). See COMPOUND.md. parametric takes variables, steps and expected_mm3, with optional derived and constraints. Use $name references, $pi and JSON arithmetic arrays such as ["mul","$width",2]. Rebuild a separate solid for each variant. See examples/parametric-parts.json. native_hub creates an editable NX stepped hub. Supply od, plate, hub, rise, bore in mm. Its overall height follows plate + rise. native_shaft uses decreasing diameters d1,d2,d3, segment lengths l1,l2,l3, through bore diameter bore, bottom counterbore diameter recess and depth. native_sketch uses length/width/height. native_bearing uses length/width/foot/span/web/boss/bore/bolt. native_pattern uses length/width/height/pitch/margin/d for six mirrored holes. native_nodes uses the same inputs with native pattern and mirror features. native_edit edits a fresh copy only. Supply source_task_id, source_sha256, kind, base (original dimensions), changes (numeric inputs). No filenames. Never retry an uncertain submission."""
         if shape == "box":
             if params is not None:
                 raise ValueError("box uses length, width and height")
@@ -540,7 +554,7 @@ def register(server, root, *, expected_runner=None, before_launch=None):
             binding, request = bind_drawing(request, drawing_json, plan_digest)
             drawing_args = ["--drawing=" + binding["plan_digest"] + ":" + binding["image_sha256"]]
         shapes.recipe(request)
-        if shape in ("native_edit", "face_offset"):
+        if shape in ("native_edit", "face_offset", "heal_hole"):
             _edit_source(params)
         digest = shapes.digest(request)
         if shape in ("compound","parametric"):

@@ -27,10 +27,10 @@ class PlaneOffset(TestCase):
         result = dict(verified=True,native_type="OFFSET",point=[60.,30.,23.],normal=[0.,0.,1.],
                       distance_mm=3.,volume_mm3=165600.,after_mm3=165600.)
         receipt = dict(offset=result,edited_sha256="b"*64,volume_mm3=165600.)
-        self.assertTrue(bg._offset_proof(params,receipt,"b"*64)["reopened"])
+        self.assertTrue(bg._direct_proof(params,receipt,"b"*64)["reopened"])
         for changed in (dict(point=[60.,30.,20.]),dict(verified=1),dict(distance_mm=-3),dict(native_type="BLEND")):
             with self.assertRaises(ValueError):
-                bg._offset_proof(params,dict(receipt,offset=dict(result,**changed)),"b"*64)
+                bg._direct_proof(params,dict(receipt,offset=dict(result,**changed)),"b"*64)
 
     def test_contract(self):
         for change in [dict(distance=0), dict(distance=-1), dict(point=[0, True, 1]),

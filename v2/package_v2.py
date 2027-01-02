@@ -450,6 +450,8 @@ V2_FILES = [
     "tests/test_journal_policy776.py",
     "journal_policy776.py",
     "journal_mcp776.py",
+    "delete_face776.py",
+    "tests/test_delete_face776.py",
     "surface776.py",
     "tests/test_surface776.py",
     "surface_tools776.py",

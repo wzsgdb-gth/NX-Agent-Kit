@@ -26,19 +26,28 @@ def validate(recipe, params):
     return kind, final
 
 
-def offset_spec(params):
-    if type(params) is not dict or set(params) != {"source_task_id", "source_sha256", "offset"}:
-        raise ValueError("expected a pinned source and one face offset")
+def direct_module(field):
+    if field == "heal":
+        import delete_face776
+        return delete_face776
+    if field == "offset":
+        import direct_edit776
+        return direct_edit776
+    raise ValueError("unsupported copy operation")
+
+
+def direct_spec(params, field):
+    if type(params) is not dict or set(params) != {"source_task_id", "source_sha256", field}:
+        raise ValueError("expected a pinned source and one copy operation")
     for key, size in (("source_task_id", 32), ("source_sha256", 64)):
         value = params[key]
         if type(value) is not str or len(value) != size or not re.fullmatch("[a-f0-9]+", value):
             raise ValueError("invalid source identity")
-    import direct_edit776
-    return direct_edit776.validate(params["offset"])
+    return direct_module(field).validate(params[field])
 
 
-def offset_original(bg, params):
-    p = offset_spec(params)
+def direct_original(bg, params):
+    p = direct_spec(params, "heal" if "heal" in params else "offset")
     key = params["source_task_id"]
     source = bg.status(key, True)
     if (source.get("artifact_integrity") != "matched" or source.get("shape") == "surface_patch"
@@ -140,9 +149,9 @@ def check_values(shapes, kind, p, rows):
 
 def run(nx, session, path, shapes, data, phase, sha):
     params = data["params"]
-    direct = data.get("shape") == "face_offset"
+    direct = {"face_offset":"offset", "heal_hole":"heal"}.get(data.get("shape"))
     if direct:
-        offset_spec(params)
+        direct_spec(params, direct)
     else:
         kind, final = validate(shapes.recipe, params)
     copy = path / "editing.prt"
@@ -162,10 +171,10 @@ def run(nx, session, path, shapes, data, phase, sha):
     finally:
         status.Dispose()
     if direct:
-        import direct_edit776
+        module = direct_module(direct)
         if phase == "verify":
-            return direct_edit776.verify(nx, session, params["offset"])
-        result = direct_edit776.apply(nx, session, params["offset"])
+            return module.verify(nx, session, params[direct])
+        result = module.apply(nx, session, params[direct])
         _save(nx, part)
         return result
     if phase == "verify":

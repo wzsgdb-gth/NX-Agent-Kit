@@ -262,8 +262,8 @@ def recipe(data):
         raise ValueError("NX Python 3.5 supports only box, sphere, cylinder and cone")
     if _LEGACY and k not in PROFILES + ("sphere", "cylinder", "cone", "shaft", "tube", "flange", "array_plate"):
         raise ValueError("NX Python 3.6 supports only basic and reviewed composite solids")
-    if k == "face_offset":
-        spec = _load("edit703").offset_spec(p)
+    if k in ("face_offset", "heal_hole"):
+        spec = _load("edit703").direct_spec(p, "heal" if k == "heal_hole" else "offset")
         return {"op": k, "params": p}, [], spec["after_mm3"]
     if k == "surface_patch":
         _load("surface776").validate(p)
