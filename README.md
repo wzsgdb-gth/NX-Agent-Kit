@@ -1,5 +1,7 @@
 <h1 align="center">NX-Agent-Kit · AI 驱动 UG 建模</h1>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-wzsgdb-gth-nx-agent-kit-8230b599/badge.svg)](https://www.tensorblock.co/mcp/servers/github-wzsgdb-gth-nx-agent-kit-8230b599)
+
 <p align="center"><strong>用自然语言和工程图，在 Siemens NX 里生成可编辑的 PRT 零件。</strong></p>
 
 <p align="center">

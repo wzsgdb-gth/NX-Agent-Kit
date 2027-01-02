@@ -1,5 +1,7 @@
 <h1 align="center">NX-Agent-Kit · Siemens NX MCP for CAD automation</h1>
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-wzsgdb-gth-nx-agent-kit-8230b599/badge.svg)](https://www.tensorblock.co/mcp/servers/github-wzsgdb-gth-nx-agent-kit-8230b599)
+
 <p align="center"><strong>Turn engineering drawings into native Siemens NX parts with Codex or WorkBuddy.</strong></p>
 
 <p align="center">
