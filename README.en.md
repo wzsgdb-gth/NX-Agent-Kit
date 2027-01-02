@@ -1,28 +1,59 @@
-# NX-Agent-Kit v2.1.0
+<h1 align="center">NX-Agent-Kit · AI CAD for Siemens NX</h1>
 
-**Build Siemens NX parts with Codex, WorkBuddy or another AI agent.** Connect to your local NX installation over MCP, check dimensions and generate PRT files in the background and inspect reopened copies. For interactive work, review a drawing-based plan in NX and watch it run step by step.
+<p align="center"><strong>Turn mechanical drawings and natural language into editable NX parts.</strong></p>
 
-**New in v2.1.0** · Check bore positions against specified cross sections after reopening a part, including separate walls on a two-lug bracket. This can catch a misplaced hole even when volume matches. Approve a correction in a separate job to keep the original.
+<p align="center">
+  <a href="#install-with-your-agent"><strong>Install with your agent</strong></a> ·
+  <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip"><strong>Windows v2.1.0</strong></a> ·
+  <a href="#first-run">Manual setup</a> · <a href="README.md">简体中文</a>
+</p>
 
-**[Install with your agent](#install-with-your-agent)** · **[Download for Windows · v2.1.0 · build 0.7.76](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip)** · [Manual setup](#first-run) · [Optional packs](docs/V2-STANDARD-0773.md) · [Tested configurations](#tested-configurations) · [简体中文](README.md)
+| Three-slot disc | Twin-opening surface | Double-sided ribbed part |
+| :---: | :---: | :---: |
+| [![Stepped slots and center bore](docs/showcase/three-slot-disc.png)](docs/showcase/nx-three-slot-disc.png) | [![Gold control-net preview of a freeform part](docs/showcase/twin-opening.png)](docs/showcase/nx-twin-opening.png) | [![Toothed ring and center boss](docs/showcase/radial-ring.png)](docs/showcase/radial-ribs.png) |
+| [NX feature tree](docs/showcase/nx-three-slot-disc.png) | [Surface patches in NX](docs/showcase/nx-twin-opening.png) | [Ribs on the reverse](docs/showcase/radial-ribs.png) |
 
-> [!WARNING]
-> **WorkBuddy users should prefer background modeling.** Interactive modeling over the live bridge was very slow in local WorkBuddy tests. Generate new PRT files in the background and open them in NX for review. Reserve the live bridge for demos or work on the current part.
+NX-Agent-Kit connects **Codex and WorkBuddy to Siemens NX (UG)** through local MCP servers. Ask a vision agent to read an engineering drawing, flag ambiguous dimensions and propose a plan. Once approved, NXOpen can build the part in the background, save the PRT and reopen it for inspection. You can also review steps in an interactive NX session.
 
-![Kart-shaped part in NX with extrusions, cylinders, unions and subtractions in the feature tree](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
+**Try this after installation**
 
-**Interactive modeling in NX · Kart-shaped part**
+> Model the three-slot disc from this drawing in NX. Check the outside diameter, center bore and angular spacing. List uncertain dimensions and wait for my approval. Then run the job in the background, reopen the PRT and report the measurements and file location.
 
-The feature tree on the left shows how the body, wheels and holes took shape. This drawing-based example uses estimated dimensions in parts of the cockpit and a plain bore in place of the M30 thread. Check dimensions and tolerances against the drawing before machining.
+**Requirements** · Windows x64, a licensed local NX installation and Python 3.12. Selected cases were tested on NX 1872.1500 and Designcenter 2612.1700. [Tested configurations](#tested-configurations) · [Runtime diagnostics](v2/RUNTIME774.md) · [Licensing](#licensing-and-credits)
 
-**The C# backend supports 23 of the 29 background recipes.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
+> [!TIP]
+> **Prefer background modeling in WorkBuddy.** In local tests, step-by-step execution over the live bridge was slow. Open the resulting PRT in NX for inspection.
 
-**Release v2.1.0 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
+<details>
+<summary><strong>View NX screenshots and case limitations</strong></summary>
 
-- **Drawing to background PRT.** A vision agent reads dimensions and three views independently from the drawing. Supported plans can run after review and authorization. Examples include angled holes, sloped cuts and spherical pockets. C# compound recipes also support oriented extrusions, arc profiles and a Bézier surface defined by a 4×4 grid of control heights.
-- **Inspection and corrections.** Reopen a copy to check declared geometry and holes. Comparing outer silhouettes requires separate crops of the three views from the original PNG. Eligible through-hole or polygon corrections allow one approved rebuild while preserving the source. Check threads, tolerances and unresolved details manually. See [drawing workflow and limits](v2/DRAWING771.md).
+### Three-slot disc
 
-**Standard profile recommended.** On installations with local documentation and an NX journal runner, we tested 8 services and 44 tools (counts vary by environment), including in-memory sketches, parameter checks and drawing tools. See [optional modeling packs](docs/V2-STANDARD-0773.md) and [V1 compatibility limits](docs/V2-AUDIT-0773.md).
+![Extrusions and Boolean features in Siemens NX](docs/showcase/nx-three-slot-disc.png)
+
+The disc measures 80 mm across and 20 mm thick, with an 18 mm bore and slots spaced 120° apart. Section checks can identify an offset bore even if volume matches.
+
+### Twin-opening surface
+
+![Surface patch boundaries in NX 1872](docs/showcase/nx-twin-opening.png)
+
+The gold image above is a control-net preview. The NX screenshot shows the patch boundaries. Check seams and local contours manually.
+
+### Double-sided CNC exercise
+
+| Ribs and posts | Ring and shoulders |
+| :---: | :---: |
+| ![Underside with radial ribs](docs/showcase/radial-ribs.png) | ![Toothed ring and bosses](docs/showcase/radial-ring.png) |
+
+Only part of this example was verified. The drawing left the teeth, rear divisions and some steps unclear. Confirm them before machining.
+
+### Interactive modeling in NX
+
+![Kart-shaped part and feature tree in Siemens NX](docs/showcase/kart-nx.png)
+
+The cockpit uses some estimated dimensions and the M30 thread is represented by a plain bore. Check dimensions, threads and tolerances manually.
+
+</details>
 
 ## Install with your agent
 
@@ -81,6 +112,19 @@ Use Windows x64 and Python 3.12 with Tcl/Tk, preferably with the Python launcher
 Standard includes the [drawing service](v2/DRAWING771.md). Interactive execution still requires the matching Journal. Compact and the separate [WorkBuddy plugin](docs/V2-WORKBUDDY.md) require manual drawing service setup. Review the plan in NX before creating an unsaved part. A verified undo permits one equivalent retry per step, up to three per part. Stop on uncertain results. See [native features](v2/NATIVE703.md) and [optional plugins](v2/PLUGINS.md).
 
 > Licenses vary by component. [Listed sources](LICENSE-SCOPE.json) on main follow the [personal and small-scale license](LICENSE-PERSONAL.md). The original Beta 1 retains its release terms.
+
+## Modeling and inspection
+
+**New in v2.1.0** · Check bore positions against specified cross sections after reopening a part, including separate walls on a two-lug bracket. This can catch a misplaced hole even when volume matches. Approve a correction in a separate job to keep the original.
+
+**The C# backend supports 23 of the 29 background recipes.** Check embedded Python and NXOpen .NET availability for the requested shape. NX 12.0.2.9 has not been verified on a real installation. See [runtime diagnostics](v2/RUNTIME774.md).
+
+**Release v2.1.0 uses internal version 0.7.76.** You can review a drawing, generate a part in the background and inspect a reopened copy before approving a correction.
+
+- **Drawing to background PRT.** A vision agent reads dimensions and three views independently from the drawing. Supported plans can run after review and authorization. Examples include angled holes, sloped cuts and spherical pockets. C# compound recipes also support oriented extrusions, arc profiles and a Bézier surface defined by a 4×4 grid of control heights.
+- **Inspection and corrections.** Reopen a copy to check declared geometry and holes. Comparing outer silhouettes requires separate crops of the three views from the original PNG. Eligible through-hole or polygon corrections allow one approved rebuild while preserving the source. Check threads, tolerances and unresolved details manually. See [drawing workflow and limits](v2/DRAWING771.md).
+
+**Standard profile recommended.** On installations with local documentation and an NX journal runner, we tested 8 services and 44 tools (counts vary by environment), including in-memory sketches, parameter checks and drawing tools. See [optional modeling packs](docs/V2-STANDARD-0773.md) and [V1 compatibility limits](docs/V2-AUDIT-0773.md).
 
 ## Verify a test part
 

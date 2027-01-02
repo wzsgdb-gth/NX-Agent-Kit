@@ -1,28 +1,60 @@
-# NX-Agent-Kit v2.1.0 正式版
+<h1 align="center">NX-Agent-Kit · AI 驱动 UG 建模</h1>
 
-**用 Codex、WorkBuddy 等 AI Agent 在 Siemens NX（UG）里建模。** 给 Agent 一张工程图或一组尺寸，先核对它读出的标注和建模计划。确认后，Agent 可通过本机 MCP 选择 NX 版本，在后台生成 PRT，重开副本检查孔位与几何。要操作当前工作件，可在 UG 前台审阅并分步执行。
+<p align="center"><strong>用自然语言和工程图，在 Siemens NX 里生成可编辑的 PRT 零件。</strong></p>
 
-**v2.1.0 新增**　重开零件后，Agent 可用截面核对孔中心偏移，并分别检查双耳支架两侧孔壁。即使体积符合预期，也能在已声明的截面上发现偏孔。确认修正方案后另建任务，保留原件。
+<p align="center">
+  <a href="#一键安装提示词"><strong>复制一键安装提示词</strong></a>　·　
+  <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip"><strong>下载 Windows 版 v2.1.0</strong></a>　·　
+  <a href="#第一次使用">手动安装</a>　·　
+  <a href="README.en.md">English</a>
+</p>
 
-**[一键安装提示词](#一键安装提示词)** · **[下载 Windows 版 · v2.1.0](https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip)** · [手动安装](#第一次使用) · [选装与排障](docs/V2-STANDARD-0773.md) · [实测范围](#实测范围) · [English](README.en.md)
+| 三槽圆盘 | 双孔变截面曲面件 | 双面放射筋盘体 |
+| :---: | :---: | :---: |
+| [![UG 三槽圆盘，中心孔与三组阶梯槽](docs/showcase/three-slot-disc.png)](docs/showcase/nx-three-slot-disc.png) | [![双孔曲面件的金色控制网预览](docs/showcase/twin-opening.png)](docs/showcase/nx-twin-opening.png) | [![CNC 练习件的外圈齿形与中心凸台](docs/showcase/radial-ring.png)](docs/showcase/radial-ribs.png) |
+| [在 NX 中查看特征树](docs/showcase/nx-three-slot-disc.png) | [对照 NX 曲面分片](docs/showcase/nx-twin-opening.png) | [翻看另一面的筋板](docs/showcase/radial-ribs.png) |
 
-> [!WARNING]
-> **仅限 WorkBuddy 用户，建议优先使用后台建模。** 本机实测通过实时桥在 UG 前台分步建模很慢。日常新建零件建议在后台生成 PRT，再用 UG 打开检查。需要现场演示或操作当前工作件时再考虑前台建模。
+NX-Agent-Kit 是连接 **Codex、WorkBuddy 与 Siemens NX（UG）** 的本地 MCP 工具包。你可以让 AI 读机械工程图、列出尺寸疑点，确认方案后再通过 NXOpen 后台建模，保存并重开 PRT 核对几何。需要看操作过程时，可以在 UG 前台确认并分步执行。
 
-![NX 中的卡丁车造型零件，左侧模型历史记录显示拉伸、圆柱、合并和减去等特征](https://raw.githubusercontent.com/wzsgdb-gth/NX-Agent-Kit/main/docs/showcase/kart-nx.png)
+**第一次试用，可以这样说**
 
-**前台建模实录 · 卡丁车造型零件**
+> 按这张图在 UG 里建一个三槽圆盘。先核对外径、中心孔和三组槽的夹角。看不清的尺寸列出来，等我确认后再后台建模。保存后重开 PRT，报告实测值和文件位置。
 
-左侧特征树记录了车身拉伸、轮毂成形和开孔等操作。这个示例按工程图分步构建，座舱局部尺寸采用估算，M30 螺纹简化为光孔。加工前仍需对照原图复核尺寸和公差。
+**运行条件**　Windows x64、本机 UG 及可用许可、Python 3.12。已在 NX 1872.1500 与 Designcenter 2612.1700 上验证部分案例。[实测范围](#实测范围) · [版本适配](v2/RUNTIME774.md) · [MCP 安装排障](docs/V2-STANDARD-0773.md) · [使用许可](#许可与来源)
 
-**运行环境诊断与 C# 后台建模**　 Agent 可按零件类型检查 UG 内置 Python 和 NXOpen .NET 组件。后台共提供 29 种配方，其中 C# 通道覆盖 23 种，包含参数化草图、镜像、阵列和已验证零件的副本修改。NX 12.0.2.9 尚未完成实机验证，详见[低版本适配说明](v2/RUNTIME774.md)。
+> [!TIP]
+> **WorkBuddy 用户优先选后台建模。** 实测通过实时桥在 UG 前台分步操作较慢。日常新建零件可先在后台生成 PRT，再用 UG 打开检查。
 
-**图纸建模案例 · 三孔板**　在 NX 1872.1500 上，Codex 通过项目级建模 Skill 和标准服务审阅单张 PNG，按已核对的计划在后台生成零件。重开后，图纸声明和三视图核对通过，体积约为 38,243.92 mm³。这个案例验证了从审阅到反查的流程，独立读图测试见下方实测范围。
+<details>
+<summary><strong>展开看 NX 实机截图、建模步骤与已知限制</strong></summary>
 
-- **从图纸到后台 PRT**　视觉 Agent 从原图独立读出尺寸和三视图，审阅通过后可按授权提交支持的计划。可处理部分斜孔、斜切和球窝。C# 组合建模另支持空间拉伸、圆弧轮廓和用 4×4 控制高度定义的 Bézier 曲面。
-- **核对与纠错**　可重开副本核对声明的孔位和几何。原 PNG 三视图外轮廓需单独裁图比对。限符合条件的通孔或多边形轮廓，用户审批后可重建一次，保留原件。螺纹、公差和未标明的结构仍需人工核对。见[图纸流程与限制](v2/DRAWING771.md)。
+### 三槽圆盘 · 从尺寸到特征树
 
-**默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、44 个工具（随环境而异），包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
+![NX 原生特征树中的圆柱、拉伸、合并与减去操作](docs/showcase/nx-three-slot-disc.png)
+
+这个练习件的外径为 80 mm，厚 20 mm，中心孔直径 18 mm，三组槽间隔 120°。左侧特征树展示了拉伸和布尔运算。重开后除了测量尺寸，还可以用指定截面检查孔位偏移。即使体积相同，孔中心也可能不同。
+
+### 双孔变截面曲面件 · 从预览到 UG
+
+![NX 1872 打开的双孔变截面曲面件，显示曲面边界](docs/showcase/nx-twin-opening.png)
+
+上方金色效果图来自曲面控制网，这里是 NX 中的实际曲面分片。复杂曲面仍需检查接缝与局部轮廓。
+
+### 双面放射筋盘体 · 同一零件的两面
+
+| 放射筋与定位柱 | 外圈齿形与内台阶 |
+| :---: | :---: |
+| ![放射筋盘体的筋板面](docs/showcase/radial-ribs.png) | ![放射筋盘体的齿圈面](docs/showcase/radial-ring.png) |
+
+这件 CNC 练习件仅完成部分核验。原图中的外圈齿形、背面分瓣和局部台阶标注较模糊，不能据此直接加工。
+
+### 卡丁车造型件 · 前台分步建模
+
+![UG 前台建模的卡丁车造型件与特征历史](docs/showcase/kart-nx.png)
+
+车身、轮毂与开孔由多个特征构成。座舱局部采用估算尺寸，M30 螺纹简化为光孔。加工前需人工复核尺寸、螺纹和公差。
+
+</details>
 
 ## 一键安装提示词
 
@@ -81,6 +113,19 @@ nxak_drawing_review 有 image_base64、batch_repair、outline_crops 和 projecti
 - **可选组件**　[WorkBuddy 插件](docs/V2-WORKBUDDY.md)和[插件宿主](v2/PLUGINS.md)单独配置。精简配置与 WorkBuddy 插件均不自动注册图纸服务。另见[核心范围](docs/CORE-INDEPENDENCE-0769.md)。
 
 > 本仓库采用分组件许可。当前主线的[清单内源码](LICENSE-SCOPE.json)适用[个人与小规模使用许可](LICENSE-PERSONAL.md)。旧版 Beta 1 仍按发布时的许可使用。
+
+## 建模能力与检查方法
+
+**v2.1.0 新增**　重开零件后，Agent 可用截面核对孔中心偏移，并分别检查双耳支架两侧孔壁。即使体积符合预期，也能在已声明的截面上发现偏孔。确认修正方案后另建任务，保留原件。
+
+**运行环境诊断与 C# 后台建模**　 Agent 可按零件类型检查 UG 内置 Python 和 NXOpen .NET 组件。后台共提供 29 种配方，其中 C# 通道覆盖 23 种，包含参数化草图、镜像、阵列和已验证零件的副本修改。NX 12.0.2.9 尚未完成实机验证，详见[低版本适配说明](v2/RUNTIME774.md)。
+
+**图纸建模案例 · 三孔板**　在 NX 1872.1500 上，Codex 通过项目级建模 Skill 和标准服务审阅单张 PNG，按已核对的计划在后台生成零件。重开后，图纸声明和三视图核对通过，体积约为 38,243.92 mm³。这个案例验证了从审阅到反查的流程，独立读图测试见下方实测范围。
+
+- **从图纸到后台 PRT**　视觉 Agent 从原图独立读出尺寸和三视图，审阅通过后可按授权提交支持的计划。可处理部分斜孔、斜切和球窝。C# 组合建模另支持空间拉伸、圆弧轮廓和用 4×4 控制高度定义的 Bézier 曲面。
+- **核对与纠错**　可重开副本核对声明的孔位和几何。原 PNG 三视图外轮廓需单独裁图比对。限符合条件的通孔或多边形轮廓，用户审批后可重建一次，保留原件。螺纹、公差和未标明的结构仍需人工核对。见[图纸流程与限制](v2/DRAWING771.md)。
+
+**默认推荐标准版。** 在具备本地文档和后台运行器的测试环境中，标准配置提供 8 个服务、44 个工具（随环境而异），包含内存草图、参数预检和图纸服务。可[按需选装建模扩展](docs/V2-STANDARD-0773.md)或查看 [V1 兼容范围](docs/V2-AUDIT-0773.md)。
 
 ## 用一块测试件验证
 
