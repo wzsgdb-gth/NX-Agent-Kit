@@ -424,3 +424,56 @@ def verify_refinement(frames, groups):
     if any(n != len(g) for n, g in zip(used, groups)):
         raise ValueError("unexpected refinement report")
     return results
+
+
+def guard_frames(frame):
+    """Sample the open gaps between successive edge brackets, in offset order."""
+    p = validate(frame)
+    xs = p["offsets"]
+    if not 4 <= len(xs) <= 64 or len(xs) % 4 or any(a >= b for a, b in zip(xs, xs[1:])):
+        raise ValueError("expected 2..32 even, ordered projection edge pairs")
+    points = []
+    for a, b in zip(xs[1::2], xs[2::2]):
+        q, m, r = (a + (b-a)*f for f in (.25, .5, .75))
+        if not a < q < m < r < b:
+            raise ValueError("insufficient resolution between projection brackets")
+        points.extend((q, m, r))
+    return [dict(p, offsets=points[i:i+_MAX_ROWS]) for i in range(0, len(points), _MAX_ROWS)]
+
+
+def guarded_refine(frames, measure):
+    """Collect the original bounded edge probes plus independent gap samples."""
+    if type(frames) is not list or not 2 <= len(frames) <= 8:
+        raise ValueError("expected 2..8 guarded frames")
+    plans = [guard_frames(frame) for frame in frames]
+    edges = refine(frames, measure)
+    groups = []
+    for edge, plan in zip(edges, plans):
+        guards = []
+        for frame in plan:
+            report = measure({k: list(v) for k, v in frame.items()})
+            verify_report(frame, report)
+            guards.append(report)
+        groups.append(dict(edges=edge, guards=guards))
+    return groups
+
+
+def verify_guarded(frames, groups):
+    """Replay all probes, preserving ambiguous gap rows for the caller."""
+    if (type(frames) is not list or type(groups) is not list
+            or not 2 <= len(groups) == len(frames) <= 8
+            or any(type(g) is not dict or set(g) != {"edges", "guards"} for g in groups)):
+        raise ValueError("invalid guarded refinement groups")
+    plans = [guard_frames(frame) for frame in frames]
+    edges = verify_refinement(frames, [g["edges"] for g in groups])
+    rows = []
+    for group, plan in zip(groups, plans):
+        guards = group["guards"]
+        if type(guards) is not list or len(guards) != len(plan):
+            raise ValueError("missing or extra guard reports")
+        samples = []
+        for frame, report in zip(plan, guards):
+            verify_report(frame, report)
+            samples.extend(report["rows"])
+        rows.append(samples)
+    return edges, rows

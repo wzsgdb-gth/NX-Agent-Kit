@@ -46,7 +46,7 @@ class InspectJob(TestCase):
         (directory / "inspection.json").write_text(json.dumps(self.data))
 
     def test_projection_boundary_replay_on_three_planes(self):
-        from section_probe776 import refine
+        from section_probe776 import guarded_refine
         import background_shapes
         import projection776
         frames = [
@@ -56,15 +56,21 @@ class InspectJob(TestCase):
                         bands_mm=[[-.1,.1],[9.9,10.1]]) for f in frames]
         bg.write(self.job,"completed",shape="box",dimensions_mm=self.dimensions,
                  artifact_sha256=self.digest,drawing_binding=dict(image_sha256="1"*64,plan_digest="2"*64))
+        anomaly = None
         def fake(frame):
             rows = [dict(offset=x,intervals=[[0.,4.]] if 0 < x < 10 else [],
                          uncertain=False,reason="",error_mm=0.) for x in frame["offsets"]]
+            for r in rows:
+                if anomaly and r["offset"] == 5.5:
+                    r["intervals"] = []
+                    if anomaly == "unknown":
+                        r.update(uncertain=True,reason="unresolved_gap",error_mm=None)
             return dict(method="uf_trace_bidirectional",units="mm",spec=frame,rows=rows,
-                        uncertain=False,max_error_mm=0.,tolerance_mm=.0001)
+                        uncertain=any(r["uncertain"] for r in rows),max_error_mm=0.,tolerance_mm=.0001)
         def measure(cmd,**kw):
             actual=json.loads(kw["env"]["NXAK_SECTION776"])["refine_projection"]
             self.assertEqual(actual,frames)
-            self.data=refine(actual,fake)
+            self.data=guarded_refine(actual,fake)
             self.run_copy(cmd,**kw)
         with patch.object(inspect.subprocess,"run",side_effect=measure) as launch:
             with self.assertRaises(ValueError):
@@ -97,6 +103,16 @@ class InspectJob(TestCase):
             checked=inspect.projection_job(self.root,self.key,targets,raw,digest)
             self.assertTrue(checked["verified"] and checked["reference_bound"])
             self.assertFalse(checked["transitions_unique_verified"])
+            self.assertEqual(checked["guard_counts"],dict(verified=9, mismatch=0, uncertain=0))
+            for anomaly, status in (("hole","mismatch"),("unknown","uncertain")):
+                changed = inspect.projection_job(self.root,self.key,targets,raw,digest)
+                self.assertEqual(changed["counts"]["verified"],6)
+                self.assertEqual(changed["guard_counts"][status],3)
+                self.assertEqual(changed["status"],status)
+                self.assertFalse(changed["verified"] or changed["hypotheses"])
+                self.assertTrue(all(item["status"]==status for item in changed["reports"]))
+            anomaly = None
+            calls += 2
             targets[0]["bands_mm"]=[[1.4,1.6],[11.4,11.6]]
             with self.assertRaisesRegex(ValueError,"projection differs"):
                 inspect.projection_job(self.root,self.key,targets,raw,digest)
@@ -104,7 +120,7 @@ class InspectJob(TestCase):
             shifted=inspect.projection_job(self.root,self.key,targets)
             self.assertEqual(shifted["counts"]["mismatch"],2)
             self.assertNotEqual(out["projection_sha256"],shifted["projection_sha256"])
-            self.data[-1].pop()
+            self.data[-1]["guards"].pop()
             launch.side_effect=self.run_copy
             with self.assertRaises(ValueError):
                 inspect.projection_job(self.root,self.key,targets)

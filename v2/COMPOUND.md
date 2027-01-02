@@ -159,7 +159,9 @@ crop 为左上含、右下不含的原图像素边界。origin_px 对应模型�
 
 一次传 2 至 8 行，合计最多 64 条不同射线。axis 为沿 X、Y 或 Z 的单位视线，正负均可。每个样点位于 origin + offset × up，单位 mm。occupied 按 offsets 顺序填写，整条视线穿过材料为 true，完全空白为 false。空白仅指没有测到材料区间，不能排除相切。盲孔底有材料，孔深另用剖面核对。报告按行给出偏差，uncertain 表示无法判断。只检验所给位置，不识别输入像素或推断完整轮廓。
 
-轮廓细分回执中，每行 diagnostics.probe_count 统计实际采样位置数。exceptions 按边列出出现异常的采样过程，edge 从 1 开始，probes 按测量顺序列出偏移、材料状态和原因。material 为 null 表示未知。unresolved 为 false 表示独立的双侧采样已夹住过渡，原异常点依然未知。bracket_width_mm 是最后保留的区间宽度，不能当作加工公差。
+相邻轮廓之间，在前一对采样的右端点与下一对的左端点之间另查四分之一、中点和四分之三处的材料状态。guard_counts 与边界 counts 分开计数，逐行明细见 guards。任一额外位置不符或无法判断都会阻止通过，并暂停平移建议。仍可能漏掉采样之间的细小特征。
+
+轮廓细分回执中，每行 diagnostics.probe_count 统计边界采样位置数。exceptions 按边列出出现异常的采样过程，edge 从 1 开始，probes 按测量顺序列出偏移、材料状态和原因。material 为 null 表示未知。unresolved 为 false 表示独立的双侧采样已夹住过渡，原异常点依然未知。bracket_width_mm 是最后保留的区间宽度，不能当作加工公差。
 
 仅向 nx_background_inspect 传 task_id 和 section_matrix。数组中每项与上面的 section_expected 格式相同，使用同一张原图、同一单位。选 2 至 8 个不同截面，合计不超过 64 行。沿孔轴和横穿孔中心各取一组，避开与边界重合的采样线。先从图纸记录材料区间和依据，再提交检测。
 

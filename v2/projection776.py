@@ -320,3 +320,27 @@ def registration_hint(checks):
                                   view_axis=list(view), measured_minus_drawing_mm=[lo, hi],
                                   auto_apply=False))
     return hints
+
+
+def compare_guards(spec, rows):
+    """Compare preverified, flattened probe rows in the gaps between edge brackets."""
+    target = validate_edges(spec)
+    frame = target["frame"]
+    offsets = [x for batch in probe.guard_frames(frame) for x in batch["offsets"]]
+    if (type(rows) is not list or len(rows) != len(offsets)
+            or len(offsets) != 3*(len(target["bands_mm"])-1)):
+        raise ValueError("expected three ordered guard rays per gap")
+    counts = dict(verified=0, mismatch=0, uncertain=0)
+    checks = []
+    for i, (offset, hit) in enumerate(zip(offsets, rows)):
+        if (type(hit) is not dict or not _mm(hit.get("offset")) or hit["offset"] != offset
+                or type(hit.get("uncertain")) is not bool or type(hit.get("intervals")) is not list
+                or type(hit.get("reason")) is not str):
+            raise ValueError("invalid or out-of-order guard ray")
+        expected = target["occupied"][2*(i//3)+1]
+        actual = None if hit["uncertain"] else bool(hit["intervals"])
+        status = "uncertain" if actual is None else "verified" if actual is expected else "mismatch"
+        counts[status] += 1
+        checks.append(dict(offset_mm=offset, expected=expected, actual=actual,
+                           reason=hit["reason"], status=status))
+    return dict(counts=counts, rows=checks)

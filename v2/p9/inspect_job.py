@@ -145,25 +145,36 @@ def projection_job(root, task_id, projection, drawing_json="", plan_digest=""):
         raise ValueError("mixed or missing projection receipts")
     if edges:
         import section_probe776 as probe
-        observations = probe.verify_refinement(frames, [r["section"] for r in receipts])
+        observations, guards = probe.verify_guarded(frames, [r["section"] for r in receipts])
         checks = [dict(projection776.compare_edges(s, obs), frame=s["frame"],
-                       transitions=obs, diagnostics=_edge_diagnostics(s["frame"], obs, r["section"]))
-                  for s, obs, r in zip(specs, observations, receipts)]
+                       transitions=obs, diagnostics=_edge_diagnostics(s["frame"], obs, r["section"]["edges"]),
+                       guards=projection776.compare_guards(s, rows))
+                  for s, obs, r, rows in zip(specs, observations, receipts, guards)]
+        for check in checks:
+            gc = check["guards"]["counts"]
+            if gc["mismatch"]:
+                check["status"] = "mismatch"
+            elif gc["uncertain"] and check["status"] == "verified":
+                check["status"] = "uncertain"
     else:
         checks = [projection776.compare(s, r) for s, r in zip(specs, receipts)]
     counts = {key: sum(c["counts"][key] for c in checks)
               for key in ("verified", "uncertain", "mismatch")}
     if sum(counts.values()) != (len(lines)//2 if edges else len(lines)):
         raise ValueError("incomplete projection comparison")
-    status = "mismatch" if counts["mismatch"] else "uncertain" if counts["uncertain"] else "verified"
+    guard_counts = {k: sum(c["guards"]["counts"][k] for c in checks) for k in counts} if edges else {}
+    guard_ok = not edges or not (guard_counts["uncertain"] or guard_counts["mismatch"])
+    unresolved = bool(counts["uncertain"] or guard_counts.get("uncertain"))
+    status = ("mismatch" if counts["mismatch"] or guard_counts.get("mismatch")
+              else "uncertain" if unresolved else "verified")
     return dict(task_id=task_id, artifact_sha256=receipts[0]["artifact_sha256"],
                 drawing_binding=receipts[0]["drawing_binding"], artifact_integrity="matched",
                 scope="sampled_projection_edges" if edges else "sampled_projection_occupancy",
                 projection_sha256=expected_sha, counts=counts, reports=checks,
                 reference_bound=bound, transitions_unique_verified=False,
-                hypotheses=projection776.registration_hint(checks) if edges else [],
+                guard_counts=guard_counts, hypotheses=projection776.registration_hint(checks) if edges and guard_ok else [],
                 status="sampled_match" if edges and not bound and status=="verified" else status,
-                verified=status=="verified" and (not edges or bound), uncertain=bool(counts["uncertain"]),
+                verified=status=="verified" and (not edges or bound), uncertain=unresolved,
                 whole_drawing_verified=False, image_verified=False, submitted=False,
                 auto_submit_allowed=False, retry_allowed=False)
 

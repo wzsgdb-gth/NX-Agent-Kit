@@ -388,6 +388,94 @@ class RefinementTests(TestCase):
         self.assertTrue(all(len(r["rows"]) <= 64 for g in groups for r in g))
         self.assertEqual(len(probe.verify_refinement(frames, groups)[0]), 31)
 
+    def test_guard_frames_interleave_interior_and_exterior_samples(self):
+        frame = spec(offsets=[-9, -7, -3, -2, 6, 7, 9, 20])
+        saved = deepcopy(frame)
+        batches = list(probe.guard_frames(frame))
+        self.assertEqual(len(batches), 1)
+        self.assertEqual(probe.validate(batches[0]), probe.validate(dict(frame,
+            offsets=[-6., -5., -4., 0., 2., 4., 7.5, 8., 8.5])))
+        self.assertEqual(frame, saved)
+        for offsets in ([1, 2], [1, 2, 3], list(range(6)), list(range(68)), [0, 1., 1.0000000000000002, 2],
+                        [0, 1, 1, 5], [1, 4, 3, 5], [2, 1, 3, 5]):
+            with self.subTest(offsets=offsets), self.assertRaises(ValueError):
+                list(probe.guard_frames(spec(offsets=offsets)))
+
+    def test_guard_frames_full_budget_and_strict_order(self):
+        for n in (2, 4, 22, 24, 30, 32):
+            frame = spec(offsets=list(range(2*n)))
+            batches = list(probe.guard_frames(frame))
+            expected = [i+t for i in range(1, 2*n-1, 2) for t in (.25, .5, .75)]
+            self.assertTrue(all(1 <= len(batch["offsets"]) <= 64 for batch in batches))
+            self.assertEqual([x for batch in batches for x in batch["offsets"]], expected)
+            if n == 32:
+                self.assertEqual([len(b["offsets"]) for b in batches], [64, 29])
+                self.assertEqual(len(expected), 93)
+
+    def test_guarded_replay_preserves_edges_and_indeterminate_guards(self):
+        frames = [dict(frame, offsets=[-2, 0, 1, 3]) for frame in self.frames]
+        self.unknown = {(0, .5)}
+        plain = probe.refine(frames, self.measure)
+        groups = probe.guarded_refine(frames, self.measure)
+        before = deepcopy(groups)
+        self.assertEqual([group["edges"] for group in groups], plain)
+        self.assertTrue(all(set(group) == {"edges", "guards"} for group in groups))
+        observations, rows = probe.verify_guarded(frames, groups)
+        self.assertEqual(observations, probe.verify_refinement(frames, plain))
+        self.assertEqual(rows, [g["guards"][0]["rows"] for g in groups])
+        self.assertEqual([r["offset"] for r in rows[0]], [.25, .5, .75])
+        self.assertTrue(rows[0][1]["uncertain"])
+        self.assertEqual(rows[0][1]["reason"], "unresolved_gap")
+        self.assertFalse(rows[1][1]["uncertain"])
+        self.assertEqual(groups, before)
+
+    def test_guarded_largest_combined_request_rejects_mixed_or_missing_batches(self):
+        frames = [spec(offsets=list(range(60))), spec(offsets=[60, 61, 62, 63])]
+        groups = probe.guarded_refine(frames, self.measure)
+        edges, rows = probe.verify_guarded(frames, groups)
+        self.assertEqual([len(x) for x in edges], [30, 2])
+        self.assertEqual([len(x) for x in rows], [87, 3])
+        self.assertEqual(rows[0], [r for g in groups[0]["guards"] for r in g["rows"]])
+        for key in ("edges", "guards"):
+            for mode in ("missing", "empty", "short", "extra", "swapped"):
+                with self.subTest(key=key, mode=mode):
+                    bad = deepcopy(groups)
+                    if mode == "missing":
+                        del bad[0][key]
+                    elif mode == "empty":
+                        bad[0][key] = []
+                    elif mode == "short":
+                        bad[0][key].pop()
+                    elif mode == "extra":
+                        bad[0][key].append(bad[0][key][-1])
+                    else:
+                        bad[0][key], bad[1][key] = bad[1][key], bad[0][key]
+                    with self.assertRaises(ValueError):
+                        probe.verify_guarded(frames, bad)
+        for mode in ("extra_key", "reverse", "offset", "axis", "reason", "summary"):
+            with self.subTest(mode=mode):
+                bad = deepcopy(groups)
+                report = bad[0]["guards"][-1]
+                if mode == "extra_key":
+                    bad[0]["verified"] = True
+                elif mode == "reverse":
+                    bad[0]["guards"].reverse()
+                elif mode == "offset":
+                    # Internally consistent, but measured on a different guard ray.
+                    report["spec"]["offsets"][-1] += .01
+                    report["rows"][-1]["offset"] += .01
+                elif mode == "axis":
+                    report["spec"]["axis"] = [-1., 0., 0.]
+                elif mode == "reason":
+                    report["rows"][-1]["reason"] = "fake"
+                else:
+                    report["max_error_mm"] = .00001
+                with self.assertRaises(ValueError):
+                    probe.verify_guarded(frames, bad)
+        for invalid in (None, groups[:1], groups + [groups[0]], [None, groups[1]]):
+            with self.assertRaises(ValueError):
+                probe.verify_guarded(frames, invalid)
+
 
 class RayNormalScale(TestCase):
     def trace(self, normal):

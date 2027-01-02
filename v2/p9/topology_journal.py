@@ -398,7 +398,7 @@ def main():
                 raise ValueError("section frames too large")
             spec = json.loads(raw)
             if isinstance(spec, dict) and set(spec) == {"refine_projection"}:
-                report = section_probe776.refine(
+                report = section_probe776.guarded_refine(
                     spec["refine_projection"],
                     lambda frame: section_probe776.extract(NXOpen, session, frame))
             elif isinstance(spec, list):
