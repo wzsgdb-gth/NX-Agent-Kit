@@ -59,4 +59,5 @@ description: 用户在 UG 或 Siemens NX 中要求用 V2 建模、生成法兰�
 4. 结果需核对摘要、几何及 reopened 证据。截面检查用 nx_background_inspect 的 section、section_expected 或 section_matrix，按工具说明选择一种。未授权时不建模，不运行任意脚本。
 5. 动态入口 nxak2-live 的 nxak_model_inspect 需传 task_id。按需选用 survey 或 section，不混用。固定后台的 section_expected、section_matrix、projection 不可传入动态入口。
 6. 对已绑定图纸的任务，用 nxak2-background 的 nx_background_inspect 单传 task_id 和 projection 抽查正交投影。使用原图独立记录的 image_sha256、frame 和 occupied，2 至 8 行共不超过 64 个点。核查完整外轮廓和内孔，不能从实体反填预期。自动取样需要另有带 projection_scan 的标准版 nxak_drawing_review，缺少时请说明。抽查不代表整图合格。
+7. 带边界的 projection 需要每组提供 bands_mm。新任务可在标准图纸服务用 projection_scan.views 登记 XY、XZ、YZ 扫描，保留返回的 drawing_json 和 digest，并随原配方提交。测量时给 nx_background_inspect 传原任务号、原 drawing_json、plan_digest 和 edge_projection 作为 projection。只有 reference_bound 为真且 verified 为真才可报告预先登记的抽样边界符合。未登记的旧任务仅作诊断，hypotheses 不能直接执行。
 <!-- end-candidate776 -->
