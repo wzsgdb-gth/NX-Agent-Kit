@@ -6,7 +6,7 @@
   <a href="#一键安装提示词"><strong>复制一键安装提示词</strong></a>　·　
   <a href="https://github.com/wzsgdb-gth/NX-Agent-Kit/releases/download/v2.1.0/NX-Agent-Kit-v2.1.0.zip"><strong>下载 Windows 版 v2.1.0</strong></a>　·　
   <a href="#第一次使用">手动安装</a>　·　
-  <a href="README.en.md">English</a>
+  <a href="README.en.md"><strong>English</strong></a> · <a href="README.en.md#capabilities">Capabilities</a>
 </p>
 
 [![AI 操作 UG 建模演示。根据尺寸拉伸、打孔、重开核对偏孔并另建修正件](docs/showcase/nx-drawing-to-prt.gif)](docs/NX-MODELING-EXAMPLES.md)
