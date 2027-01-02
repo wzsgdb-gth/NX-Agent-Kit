@@ -69,11 +69,18 @@ def _finish(ops, name, p):
 
 
 FINAL_OPS = ("native_variable_blend", "native_face_blend", "detailed_thread")
-NATIVE_OPS = ("constrained_profile", "profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
+BASE_OPS = ("constrained_profile", "section_loft", "path_sweep")
+NATIVE_OPS = BASE_OPS + ("profile_hole", "symbolic_thread", "native_shell", "face_draft") + FINAL_OPS
 PYTHON_OPS = NATIVE_OPS + ("section_prism",)
 
 
 def _native(op, spec=None):
+    if op == "section_loft":
+        import loft776
+        return loft776
+    if op == "path_sweep":
+        import path_sweep776
+        return path_sweep776
     if op == "constrained_profile":
         import constrained776
         return constrained776
@@ -111,7 +118,7 @@ def compile_plan(ops, profile_recipe, params):
         isinstance(s, dict) and s.get("op") in PYTHON_OPS for s in steps) else 32
     if (type(expected) not in (int, float) or not 0 < expected <= 1e17
             or not isinstance(steps, list) or not 1 <= len(steps) <= limit
-            or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") not in ("freeform", "constrained_profile", "section_prism")))):
+            or (len(steps) == 1 and (not isinstance(steps[0],dict) or steps[0].get("op") not in BASE_OPS + ("freeform", "section_prism")))):
         raise ValueError("expected a positive design volume and valid step count")
     plan, count = [], 0
     for index, step in enumerate(steps):
@@ -133,12 +140,12 @@ def compile_plan(ops, profile_recipe, params):
                 raise ValueError("expected boolean mode")
             _, _, volume = profile_recipe(op,p)
             plan.append(dict(op=op,params=p,mode=mode,volume=volume))
-        elif op == "constrained_profile":
+        elif op in BASE_OPS:
             if index:
-                raise ValueError("constrained sketch must be first")
+                raise ValueError("native base must be first")
             volume = _native(op).volume(p)
             if len(steps) == 1 and not _same(volume, expected):
-                raise ValueError("sketch volume mismatch")
+                raise ValueError("native base volume mismatch")
             plan.append(dict(op=op, params=p, volume=volume))
         elif index and op in NATIVE_OPS:
             if op == "native_shell" and any(row["op"] == op for row in plan):
@@ -287,13 +294,21 @@ def _verify_change(step, previous, reading, tool):
         raise RuntimeError("invalid intersection")
 
 
-def execute(ops, journal, nx, session, job, expected):
+def measure_body(ops, uf, body, job):
+    if job["steps"][0]["op"] in ("section_loft", "path_sweep"):
+        return ops.measure(uf, body, precision=0.99999999)
+    return ops.measure(uf, body)
+
+
+def execute(ops, journal, nx, session, job, expected, progress=None, guard=None):
     part = session.Parts.Work
     target = part.Tag
     _active(nx, session, target, 0)
     uf = nx.UF.UFSession.GetUFSession()
     for index, step in enumerate(job["steps"]):
         try:
+            if guard is not None:
+                guard()
             op = step["op"]
             tool = None
             if op in ("extrude", "revolve"):
@@ -311,15 +326,21 @@ def execute(ops, journal, nx, session, job, expected):
                 else:
                     ops.create(nx, part, "cylinder" if op == "hole" else op, step["params"])
                 if index:
+                    if guard is not None:
+                        guard()
                     pair = _active(nx, session, target, 2)
                     tool = _combine(ops, nx, part, uf, current, step, pair)
             current, = _active(nx, session, target, 1)
-            reading = ops.measure(uf, current)
+            reading = measure_body(ops, uf, current, job)
             if index:
                 _verify_change(step, previous, reading, tool)
             elif not _same(reading["volume_mm3"], step["volume"]):
                 raise RuntimeError("invalid base volume")
             previous = reading
+            if progress is not None:
+                progress(index + 1, op, reading["volume_mm3"])
+            if guard is not None:
+                guard()
         except Exception as exc:
             error = RuntimeError("compound step %d failed" % (index + 1))
             error.step_index = index + 1

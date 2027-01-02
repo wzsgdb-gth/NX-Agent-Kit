@@ -181,6 +181,8 @@ def serve(image_path):
         """Read the matching live receipt. Inspect repairs and step_index. Only completed counts as success."""
         return agent.status(task_id)
 
+    import compound_front776
+    compound_front776.register(mcp)
     mcp.run(transport="stdio")
 
 

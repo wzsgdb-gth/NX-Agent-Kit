@@ -91,3 +91,14 @@ expect(60*60*h-n*pi*2.5**2*h)
 首步 constrained_profile 输入 points（从首点起按顺序给出 4 至 64 个 XY 正交拐点，自动闭合）和 height。可追加 regenerate，包含同拓扑、同首点、同方向的新 points 与 height。expected_mm3 始终按修改后的终态计算。重开核对 degrees_of_freedom=0、驱动尺寸数与关联拉伸。单独的 section_prism 或 constrained_profile 也可以构成单步计划。
 
 工程图通道可把单轮廓线弧板及平行圆孔展开为 section_prism 与 profile_hole。要求所有圆孔有独立孔组、从端面进入且不相交。几何边距为正只说明孔未穿破外轮廓，不能保证壁厚符合工艺要求。反查仍须独立核对图纸，图像和三视图未核实时不得报告已核实。
+
+## 多截面放样与路径扫掠
+
+以下两种特征可单独创建或作为第一步。长度单位为 mm，设计体积须根据独立尺寸计算。后台保存后使用独立进程重开核验。
+
+- section_loft 以 axis 指定 X、Y 或 Z，sections 为按 at 递增的 2 至 16 个平行截面。每个截面给出二维 center 和 radius，或给出逆时针凸多边形 vertices。多边形顶点数及对应顺序必须一致。相邻截面间按直线过渡，跨段不保证相切。
+- path_sweep 使用 2 至 32 个三维折点 points，按内角顺序输入 bend_radii，指定外径 od 和内径 id。实心杆取 id=0。圆弧与直线相切，限开放路径、固定圆截面。设计体积等于截面积乘修圆后的中心线长度。
+
+## 前台单次审阅
+
+优先使用后台。需演示时，在空闲 NX 中用 Alt+F8 运行本包 compound_front776.py。在同一个 drawing 连接器调用 nxak_compound_review，传入与后台 Python compound 一致的 params。核对 live_ready、pid、摘要和体积后，仅向 nxak_compound_submit 传回 digest、task_id 和 pid 一次。在 NX 确认新建未保存测试件，期间不要切换工作件。调用 nxak_compound_status 查看原任务。等待确认不等于完成，未知状态或撤销不确定时禁止重试。前台不保存、不导出，也没有后台的跨进程重开证明。

@@ -179,11 +179,11 @@ def bodies(part):
     return result
 
 
-def measure(uf, body):
+def measure(uf, body, *, precision=0.9999):
     bounds = list(uf.ModlGeneral.AskBoundingBox(body.Tag))
     # UF units 3 use centimetres. Convert area and volume to mm² and mm³.
     values = uf.Modeling.AskMassProps3d(
-        [body.Tag], 1, 1, 3, 1.0, 1, [0.9999] + [0.0] * 10
+        [body.Tag], 1, 1, 3, 1.0, 1, [precision] + [0.0] * 10
     )[0]
     area, volume = values[0] * 100.0, values[1] * 1000.0
     if (

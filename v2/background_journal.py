@@ -37,15 +37,16 @@ def recheck(nx, session, path, output, shapes, job, digest):
     finally:
         status.Dispose()
     body, = compound69._active(nx, session, part.Tag, 1)
-    measurement = shapes.ops.measure(nx.UF.UFSession.GetUFSession(), body)
+    measurement = compound69.measure_body(shapes.ops, nx.UF.UFSession.GetUFSession(), body, job)
     verified = []
     thread = sketch = None
     for i, step in enumerate(job["steps"], 1):
         if step["op"] in compound69.NATIVE_OPS:
             module = compound69._native(step["op"], step["params"])
-            if step["op"] == "constrained_profile":
+            if step["op"] in compound69.BASE_OPS:
                 proof = module.verify(nx, session, step["params"], check_volume=len(job["steps"]) == 1)
-                sketch = dict(dof=proof["degrees_of_freedom"], dimensions=len(proof["dimensions"]))
+                if step["op"] == "constrained_profile":
+                    sketch = dict(dof=proof["degrees_of_freedom"], dimensions=len(proof["dimensions"]))
             else:
                 proof = module.verify(nx, session, step["params"])
             if proof.get("verified") is not True:
