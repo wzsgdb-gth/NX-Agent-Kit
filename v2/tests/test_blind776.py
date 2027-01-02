@@ -50,7 +50,8 @@ class Bookkeeping(TestCase):
         for group, expected in zip(b.TARGETS, [10, 14, 8, 7, 4]):
             n, target = b.TARGETS[group]
             for k in (expected-1, expected):
-                rows = {i:[dict(passed=i<k, elapsed_ms=1, dimensions_hit=0, dimensions_total=1)]
+                rows = {i:[dict(passed=i<k, elapsed_ms=1, state="completed",
+                                reasons=[] if i<k else ["dimensions"], dimensions_hit=0, dimensions_total=1)]
                         for i in range(n)}
                 self.assertEqual(b._summary(rows, target)["threshold_met"], k == expected)
 
@@ -144,6 +145,48 @@ class Bookkeeping(TestCase):
         for group in ("edit", "surface"):
             with self.assertRaises(ValueError):
                 b._grade(group, key, dict(attempts=[row]))
+
+    def test_every_attempt_counted_including_recovered_failures_and_time(self):
+        # Pure accounting only. Do not create witness evidence or read a key.
+        spec = dict(volume_mm3=[1, 2], dimensions={"d001_mm":[0, 1]},
+                    checks=sorted(b.REQUIRED | {"surface_deviation", "original_preserved"}))
+        key = dict(cases=dict.fromkeys(b.CASES, spec))
+        ok = dict(state="completed", elapsed_ms=3, volume_mm3=1,
+                  dimensions={"d001_mm":0.5}, checks=dict.fromkeys(spec["checks"], True))
+        cases = {case: dict(attempts=[ok]) for case in b.CASES}
+        cases["basic01"]["attempts"] = [
+            dict(record("first"), elapsed_ms=5),
+            dict(ok, elapsed_ms=7, volume_mm3=3, dimensions={}), ok]
+        cases["complex01"]["attempts"] = [
+            dict(record("retry"), elapsed_ms=11),
+            dict(record("last"), elapsed_ms=13, reason="timeout")]
+        cases["surface01"]["attempts"] = [
+            dict(record("stop"), elapsed_ms=17, state="uncertain", reason="unknown_state")]
+        cases[b.REGRESSIONS[0]]["attempts"] = [dict(record("regression"), elapsed_ms=200)]
+        result = b._report(cases, key, None, None, None)
+        blind = result["blind"]
+        self.assertEqual((blind["first_rate"], blind["final_rate"]), (47/50, 48/50))
+        self.assertEqual((blind["first_dimension_rate"], blind["final_dimension_rate"]), (47/50, 48/50))
+        self.assertEqual((blind["retried_cases"], blind["recovered"]), (2, 1))
+        self.assertEqual([r["attempts"] for r in blind["by_round"]], [50, 2, 1])
+        self.assertEqual([r["failures"] for r in blind["by_round"]], [3, 2, 0])
+        self.assertEqual(blind["all_attempts"]["failure_states"],
+                         {"failed": 3, "uncertain": 1, "completed": 1})
+        self.assertEqual(blind["automatic_attempts"]["reasons"],
+                         {"dimensions":1, "volume":1, "timeout":1})
+        self.assertEqual(blind["final_attempts"]["reasons"], {"timeout":1, "unknown_state":1})
+        self.assertEqual(blind["first_ms"], 47*3+5+11+17)
+        self.assertEqual(blind["automatic_attempts"]["elapsed_ms"], 7+3+13)
+        self.assertEqual(blind["elapsed_ms"], blind["first_ms"]+23)
+        self.assertEqual(blind["all_attempts"]["failed_ms"], 5+7+11+13+17)
+        self.assertEqual([r["cumulative_ms"] for r in result["cases"]["basic01"]], [5, 12, 15])
+        self.assertTrue(result["all_blind_thresholds_met"])
+        self.assertFalse(result["regressions_passed"])
+        self.assertFalse(result["release_authorized"])
+        cases["complex02"]["attempts"] = [record("complex02")]
+        repeated = b._report(cases, key, None, None, None)
+        self.assertEqual(repeated["blind"]["final_rate"], 47/50)
+        self.assertFalse(repeated["all_blind_thresholds_met"])
 
     def test_empty_inputs_and_placeholders(self):
         for fake in (digest(""), "0"*64, "f"*64, "XYZ", None):

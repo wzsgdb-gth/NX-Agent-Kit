@@ -59,7 +59,7 @@ def nxak_check_model(
         "box", "sphere", "cylinder", "cone", "shaft", "tube", "vpulley",
         "keyed_pulley", "flange", "plate", "array_plate", "extrude", "revolve",
         "arc_extrude", "compound", "parametric", "native_hub", "native_shaft",
-        "native_sketch", "native_bearing", "native_pattern", "native_nodes", "native_edit", "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim",
+        "native_sketch", "native_bearing", "native_pattern", "native_nodes", "native_edit", "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew",
     ],
     params: dict[str, object],
 ) -> dict[str, object]:

@@ -5,8 +5,8 @@ The host reads syntax only. No user bytecode, object lookup, imports, callbacks
 or requested paths. Numbers are in mm, sin/cos/tan take radians, sind/cosd/tand
 take degrees. expect() supplies a design target, never a measurement.
 String-key records are restricted to loft sections, draft faces and shell
-wall probes. Their values are numeric, not further records. Only literal
-[] for native_shell openings may be empty. Records are never callable.
+wall probes and constrained sketch regeneration. Their values are numeric, not further records. Only literal
+[] is allowed for shell openings, straight sweep bends or optional extrusion holes. Records are never callable.
 """
 import ast
 import io
@@ -30,7 +30,8 @@ _RECORDS = {
     ("face_draft", "faces"): (frozenset(("point", "normal")),),
     ("native_shell", "walls"): (frozenset(("origin", "axis")),),
 }
-_LAYOUTS = frozenset(layout for layouts in _RECORDS.values() for layout in layouts)
+_REGEN = frozenset(("points","height"))
+_LAYOUTS = frozenset(layout for layouts in _RECORDS.values() for layout in layouts) | {_REGEN}
 
 
 def _check(ok, reason, node=None):
@@ -151,10 +152,11 @@ class _Plan:
         result = {}
         for name, item in zip(names, node.values):
             value = self.value(item)
-            if name in ("radius", "at"):
+            if name in ("radius", "at", "height"):
                 _number(value, item)
-            elif name == "vertices":
-                _check(type(value) is tuple and 3 <= len(value) <= 32, "record_vertices", item)
+            elif name in ("vertices", "points"):
+                low, high = (3,32) if name == "vertices" else (4,64)
+                _check(type(value) is tuple and low <= len(value) <= high, "record_vertices", item)
                 for point in value:
                     self.tick(item)
                     self.point(point, 2, item)
@@ -222,7 +224,12 @@ class _Plan:
                 row[kw.arg] = item.value
             else:
                 field = (op.value, kw.arg)
-                if field == ("native_shell", "openings") and isinstance(item, ast.List) and not item.elts:
+                if field == ("constrained_profile", "regenerate"):
+                    value = self.value(item)
+                    _check(type(value) is dict and frozenset(value) == _REGEN, "record_context", item)
+                    row[kw.arg] = self.materialize(value, item, depth=1, layouts=(_REGEN,))
+                elif (field in (("native_shell", "openings"), ("path_sweep", "bend_radii"), ("extrude", "holes"))
+                      and isinstance(item, ast.List) and not item.elts):
                     self.tick(item)
                     row[kw.arg] = []
                 else:

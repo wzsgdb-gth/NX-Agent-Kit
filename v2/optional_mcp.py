@@ -38,6 +38,7 @@ def schema_error(role, tools):
     elif role == "guide":
         required = {
             "nxak_plan_program": dict(source="string"),
+            "nxak_operation_info": dict(operation="string"),
             "nxak_check_surface": dict(params="object"),
             "nxak_journal_review": dict(language="string", source="string"),
         }

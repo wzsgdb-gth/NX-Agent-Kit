@@ -146,7 +146,7 @@ async def _check(client, role, args, live):
         "api": ("dev_environment", {}),
         "runtime": ("nx_status", {}),
         "drawing": ("nxak_drawing_read", {}),
-        "guide": ("dev_api_errors", {"query": "offline"}),
+        "guide": ("nxak_operation_info", {"operation": "profile_hole"}),
         "preflight773": ("nxak_check_model", {"shape": "box", "params": {"length": 20, "width": 12, "height": 5}}),
     }
     if role in PACK_MENUS:
@@ -166,7 +166,11 @@ async def _check(client, role, args, live):
         valid = Path(data.get("installation", "")) == Path(args[3])
         result["index_exists"] = data.get("index_exists") is True
     elif role == "guide":
-        valid = data.get("automatic_retry") is False
+        valid = (isinstance(data, dict) and data.get("scope") == "compound_fields"
+                 and data.get("operation") == "profile_hole"
+                 and data.get("required") == ["origin", "axis", "diameter", "depth", "through"]
+                 and data.get("synthetic_example") is True and data.get("execution_verified") is False
+                 and data.get("submitted") is False and data.get("model_modified") is False)
     elif role == "runtime":
         valid = data.get("connected") is True
     elif role == "drawing":

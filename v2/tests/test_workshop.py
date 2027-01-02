@@ -648,6 +648,7 @@ class Workshop(TestCase):
                 "nx_background_preview_chamfer",
                 "nxak_journal_review",
                 "nxak_check_surface",
+                "nxak_operation_info",
                 "nxak_plan_program",
             },
         )

@@ -17,6 +17,12 @@ custodian retains originals, answers, observations and out-of-band hash anchors.
    before reading answers.json. Key ranges are inclusive, mm or degrees for
    dimensions, mm^3 for volume. Missing dimensions count against accuracy.
 
+Accounting uses the full cohort for first/final rates. Each elapsed_ms
+covers a single attempt through inspection. Totals are summed task time,
+not parallel wall time. Failure counts count attempts once, but an attempt
+can contribute to several reason codes. Round summaries never replace the
+fixed denominators. The external witness must verify timing and omissions.
+
 File schema (keys listed on each line, no extra keys). All hashes are
 lowercase SHA-256 hex. IDs map to individual objects under "cases".
   inventory: answers_sha256, cases
@@ -44,6 +50,7 @@ novelty review, timestamping and direct NX inspection remain mandatory. No
 model, image, private path, free text, credential or network is needed here.
 """
 import argparse
+from collections import Counter
 import hashlib
 import json
 import os
@@ -244,6 +251,7 @@ def _grade(group, key, record):
     if group == "surface":
         _check("surface_deviation" in checks)
     results = []
+    cumulative_ms = 0
     for row in record["attempts"]:
         _check(not results or not results[-1]["passed"], "attempt_after_pass")
         measured = row.get("dimensions", {})
@@ -258,9 +266,21 @@ def _grade(group, key, record):
                 failed.append("dimensions")
             if not low <= row["volume_mm3"] <= high:
                 failed.append("volume")
+        cumulative_ms += row["elapsed_ms"]
         results.append(dict(passed=not failed, reasons=failed, elapsed_ms=row["elapsed_ms"],
+                            attempt=len(results)+1, mode="automatic" if results else "initial",
+                            state=row["state"], cumulative_ms=cumulative_ms,
                             dimensions_hit=hits, dimensions_total=len(dims)))
     return results
+
+
+def _attempt_totals(attempts):
+    failed = [a for a in attempts if not a["passed"]]
+    return dict(attempts=len(attempts), failures=len(failed),
+                elapsed_ms=sum(a["elapsed_ms"] for a in attempts),
+                failed_ms=sum(a["elapsed_ms"] for a in failed),
+                failure_states=dict(Counter(a["state"] for a in failed)),
+                reasons=dict(Counter(reason for a in failed for reason in a["reasons"])))
 
 
 def _summary(cases, target=None):
@@ -268,12 +288,21 @@ def _summary(cases, target=None):
     first = sum(row[0]["passed"] for row in rows)
     final = sum(row[-1]["passed"] for row in rows)
     dims = sum(row[0]["dimensions_total"] for row in rows)
+    attempts = [a for r in rows for a in r]
+    automatic = [a for r in rows for a in r[1:]]
     return dict(total=len(rows), first=first, final=final, recovered=final-first,
+                retried_cases=sum(len(r)>1 for r in rows),
+                first_failures=len(rows)-first, final_failures=len(rows)-final,
+                all_attempts=_attempt_totals(attempts),
+                automatic_attempts=_attempt_totals(automatic),
+                final_attempts=_attempt_totals([r[-1] for r in rows]),
+                by_round=[_attempt_totals([r[i] for r in rows if len(r)>i])
+                          for i in range(max(map(len, rows)))],
                 first_rate=first/len(rows), final_rate=final/len(rows),
                 first_dimension_rate=sum(r[0]["dimensions_hit"] for r in rows)/dims,
                 final_dimension_rate=sum(r[-1]["dimensions_hit"] for r in rows)/dims,
                 first_ms=sum(r[0]["elapsed_ms"] for r in rows),
-                elapsed_ms=sum(a["elapsed_ms"] for r in rows for a in r),
+                elapsed_ms=sum(a["elapsed_ms"] for a in attempts),
                 target_percent=target, threshold_met=final*100 >= target*len(rows) if target else None)
 
 
@@ -310,6 +339,8 @@ def _report(cases, key, anchor, locked, witness):
     return dict(scope="offline_witnessed_accounting", release_authorized=False,
                 provenance_verified_by_tool=False, seal=anchor, lock=locked, witness=witness,
                 groups=groups, blind=_summary(blind), cases=blind,
+                all_blind_thresholds_met=all(g["threshold_met"] for g in groups.values()),
+                regressions_passed=all(graded[k][-1]["passed"] for k in REGRESSIONS),
                 regressions={k: graded[k] for k in REGRESSIONS})
 
 

@@ -265,6 +265,9 @@ def recipe(data):
     if k in ("face_offset", "heal_hole"):
         spec = _load("edit703").direct_spec(p, "heal" if k == "heal_hole" else "offset")
         return {"op": k, "params": p}, [], spec["after_mm3"]
+    if k == "surface_sew":
+        spec = _load("sew_plan776").validate(p)
+        return {"op": k, "params": p}, [], spec["expected_mm3"]
     if k == "surface_trim":
         _load("trim776").extract(p)
         return {"op": k, "params": p}, [], None

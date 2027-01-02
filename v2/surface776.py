@@ -115,7 +115,13 @@ def _sheet(part, m):
     bodies = list(part.Bodies)
     if len(bodies) != 1 or not bodies[0].IsSheetBody or bodies[0].IsSolidBody:
         raise ValueError("expected one sheet body")
-    faces = list(bodies[0].GetFaces())
+    return _sheet_face(bodies[0], m)
+
+
+def _sheet_face(body, m):
+    if not body.IsSheetBody or body.IsSolidBody:
+        raise ValueError("expected a sheet")
+    faces = list(body.GetFaces())
     if len(faces) != 1 or len(faces[0].GetEdges()) != 4:
         raise ValueError("expected one four-sided open face")
     tag = faces[0].Tag
@@ -207,22 +213,36 @@ def apply(nx, session, spec):
     part, uf = _context(nx, session)
     if list(part.Bodies) or list(part.Features):
         raise ValueError("expected an empty part")
+    mark = session.SetUndoMark(nx.Session.MarkVisibility.Invisible, "NXAK B-surface")
+    try:
+        _create_checked(nx, session, p)
+        report = verify(nx, session, p)
+    except Exception:
+        session.UndoToMark(mark, None)
+        raise
+    finally:
+        session.DeleteUndoMark(mark, None)
+    return report
+
+
+def _create_checked(nx, session, p):
+    """Create one verified sheet under the caller's undo mark."""
+    part, uf = _context(nx, session)
+    previous = {body.Tag for body in part.Bodies}
     grid = p["poles"]
     packed = []
     for row, weights in zip(grid, p["weights"]):
         for (x, y, z), w in zip(row, weights):
             packed.extend((x*w, y*w, z*w, w))
-    mark = session.SetUndoMark(nx.Session.MarkVisibility.Invisible, "NXAK B-surface")
-    try:
-        tag, knots_fixed, poles_fixed = uf.ModlGeneral.CreateBsurf(
-            len(grid[0]), len(grid), p["degree_u"]+1, p["degree_v"]+1,
-            p["knots_u"], p["knots_v"], packed)
-        if not tag or knots_fixed or poles_fixed or session.Parts.Work.Tag != part.Tag:
-            raise ValueError("NX rejected or modified the requested surface")
-        report = verify(nx, session, p)
-    except Exception:
-        session.UndoToMark(mark, None)
-        session.DeleteUndoMark(mark, None)
-        raise
-    session.DeleteUndoMark(mark, None)
-    return report
+    tag, knots_fixed, poles_fixed = uf.ModlGeneral.CreateBsurf(
+        len(grid[0]), len(grid), p["degree_u"]+1, p["degree_v"]+1,
+        p["knots_u"], p["knots_v"], packed)
+    if not tag or knots_fixed or poles_fixed or session.Parts.Work.Tag != part.Tag:
+        raise ValueError("NX rejected or modified the requested surface")
+    bodies = {body.Tag: body for body in part.Bodies}
+    if not previous < bodies.keys() or len(bodies) != len(previous)+1:
+        raise ValueError("expected a single additional sheet")
+    body = bodies[next(iter(bodies.keys()-previous))]
+    face = _sheet_face(body, uf.Modeling)
+    _inspect(uf.Modeling, face, p)
+    return body

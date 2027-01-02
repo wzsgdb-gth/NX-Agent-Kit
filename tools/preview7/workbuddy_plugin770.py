@@ -20,9 +20,11 @@ LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
 CANDIDATE_VERSION = "0.7.76"
 # Set only after reviewing the complete, frozen engine. Never take a hash
 # from argv, environment, the supplied archive or a sibling checksum file.
-CANDIDATE_ENGINE = "c132e6878b85a652f4ee21d0b055de54a61073555b1b0774cd70b91252e0d979"
-CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim"]
-GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface")
+# Historical rehearsal only (1e0c5cd, engine e5b4bb5, 28 shapes / 3 guide tools):
+# c132e6878b85a652f4ee21d0b055de54a61073555b1b0774cd70b91252e0d979
+CANDIDATE_ENGINE = None
+CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"]
+GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface", "nxak_operation_info")
 SKILL_SECTION = "## 0.7.76 候选插件"
 
 
@@ -41,7 +43,9 @@ def checked_sources(package, archive, *, candidate=False):
             "reference776", "uf_index776", "py_index776", "program776", "journal_mcp776",
             "journal_review776", "journal_policy776", "surface_tools776", "surface776",
             "bridge_sheet776", "ruled_sheet776", "coons_sheet776", "revolve_sheet776", "trim776", "thicken776",
-            "direct_edit776", "delete_face776")}
+            "direct_edit776", "delete_face776", "operation_info776", "sew776", "sew_plan776",
+            "continuity776", "compound69", "runtime774", "solid_ops", "journal_compile776",
+            "csharp_compile776", "journal_isolation776")}
         require(required <= files)
 
 
@@ -119,7 +123,7 @@ def render(package, root, *, candidate=False):
     if candidate:
         files["README.md"] = (f"# NX Agent Kit V2 • {version} 候选插件\n\n"
             "含本机路径，请勿上传。nxak2-api、nxak2-runtime、nxak2-background、nxak2-live、"
-            "nxak2-guide 的工具数为 7、45、7、7、3。预检不代表已建模或已实机验证。"
+            "nxak2-guide 的工具数为 7、45、7、7、4。预检不代表已建模或已实机验证。"
             "使用说明见 skills/nxak-v2-modeling/SKILL.md。\n").encode()
     return files
 
@@ -154,6 +158,7 @@ def _candidate_menus(root):
         inspect[name] = dict(anyOf=[spec, dict(type="null")], default=None)
     text = dict(type="string")
     menus["guide"] = {
+        "nxak_operation_info": dict(type="object", properties=dict(operation=dict(type="string", default=""))),
         "nxak_plan_program": dict(type="object", required=["source"], properties=dict(source=text)),
         "nxak_journal_review": dict(type="object", required=["language", "source"], properties=dict(
             language=text, source=text, python_version=dict(type="string", default=""),
@@ -190,6 +195,11 @@ async def _probe_candidate(folder, files, root):
                     await client.initialize()
                     count = await checker.inspect_session(client, role, root, home, menus[role])
                     if role == "guide":
+                        info = await call(client, "nxak_operation_info", operation="profile_hole")
+                        require(info["operation"] == "profile_hole" and info["scope"] == "compound_fields"
+                                and "diameter" in info["required"] and info["synthetic_example"] is True
+                                and info["execution_verified"] is False and info["submitted"] is False
+                                and info["model_modified"] is False)
                         plan = await call(client, "nxak_plan_program", source=(
                             "emit('box',l=40,w=30,h=10)\n"
                             "emit('hole',x=8,y=8,d=4,top=10,depth=10,through=True)\n"
@@ -204,7 +214,7 @@ async def _probe_candidate(folder, files, root):
                     return count
 
     counts = dict(zip(menus, await asyncio.gather(*(one(k) for k in menus))))
-    require(counts == {"api": 7, "runtime": 45, "background": 7, "guide": 3})
+    require(counts == {"api": 7, "runtime": 45, "background": 7, "guide": 4})
     return dict(counts=counts, catalog_sha256=digest, client_verified=False)
 
 

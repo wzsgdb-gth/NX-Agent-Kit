@@ -59,11 +59,15 @@ class Plugin770(unittest.TestCase):
         self.assertEqual(guide["env"], {})
         self.assertEqual(guide["args"][:6], ["-I", "-B", str(self.package / "v2/serve.py"),
                                             "guide", "--root", str(self.root)])
-        self.assertEqual(guide["args"][6::2], ["--only"] * 3)
+        self.assertEqual(guide["args"][6::2], ["--only"] * 4)
         self.assertEqual(guide["args"][7::2], list(plugin.GUIDE))
         for name in plugin.GUIDE:
             self.assertIn(name, files[plugin.direct.full.SKILL].decode())
-        self.assertNotIn("nxak2-guide", old[plugin.direct.full.SKILL].decode())
+        self.assertIn("nxak_operation_info", plugin.GUIDE)
+        self.assertIn("surface_sew", files[plugin.direct.full.SKILL].decode())
+        self.assertIn("7、45、7、7、4", files["README.md"].decode())
+        for name in ("nxak2-guide", "nxak_operation_info", "surface_sew"):
+            self.assertNotIn(name, old[plugin.direct.full.SKILL].decode())
         self.assertIn("nx_legacy_extrude", old[plugin.direct.full.SKILL].decode())
         plugin.direct.build(self.base / "candidate", files)
 
@@ -78,6 +82,22 @@ class Plugin770(unittest.TestCase):
             plugin.checked_sources(self.package, archive)
             check.assert_called_once_with(self.package, archive, plugin.ENGINE)
 
+    def test_candidate_requires_new_dependencies_before_build(self):
+        from unittest.mock import patch
+        import zipfile
+        members = {"v2/" + p.name for p in (Path(__file__).resolve().parents[2] / "v2").glob("*.py")}
+        with patch.object(plugin, "CANDIDATE_ENGINE", "a"*64), patch.object(plugin, "_check_pinned"):
+            for omitted in ("operation_info776", "sew_plan776", "sew776", "continuity776", None):
+                archive = self.base / ("candidate-" + str(omitted) + ".zip")
+                with zipfile.ZipFile(archive, "x") as z:
+                    for member in sorted(members - {"v2/" + str(omitted) + ".py"}):
+                        z.writestr(member, b"")
+                if omitted is None:
+                    plugin.checked_sources(self.package, archive, candidate=True)
+                else:
+                    with self.subTest(omitted=omitted), self.assertRaises(ValueError):
+                        plugin.checked_sources(self.package, archive, candidate=True)
+
     def test_guide_and_candidate_schema_against_local_services(self):
         import asyncio
         from unittest.mock import patch
@@ -90,6 +110,10 @@ class Plugin770(unittest.TestCase):
         expected, _ = plugin._candidate_menus(self.root)
         self.assertNotIn("kind", workbuddy_full_smoke.menus()[0]["api"]["dev_api_search"]["properties"])
         guide = serve.restrict(serve.create("guide", self.root, None), list(plugin.GUIDE))
+        _, details = asyncio.run(guide.call_tool("nxak_operation_info", {"operation": "profile_hole"}))
+        self.assertIn("diameter", details["required"])
+        self.assertTrue(details["synthetic_example"])
+        self.assertFalse(details["model_modified"] or details["execution_verified"] or details["submitted"])
         services = dict(guide=guide, api=workbuddy_api.create(self.root, self.base / "unused.db"),
                         background=serve.create("background", self.root, None))
         for role, service in services.items():
@@ -112,7 +136,12 @@ class Plugin770(unittest.TestCase):
                 plugin._check_live(tools, True)
             inspect["properties"][key] = value
         self.assertNotIn("surface_patch", plugin.SHAPES)
+        self.assertEqual(len(plugin.CANDIDATE_SHAPES), 29)
+        self.assertEqual(plugin.CANDIDATE_SHAPES[-1], "surface_sew")
+        self.assertNotIn("surface_sew", plugin.SHAPES)
         self.assertIn("surface_patch", plugin.CANDIDATE_SHAPES)
+        operation = expected["guide"]["nxak_operation_info"]
+        self.assertFalse(compare(operation, dict(type="object", properties={}))["equal"])
 
     def test_missing_live_entry(self):
         (self.package / "v2/live_agent68.py").unlink()

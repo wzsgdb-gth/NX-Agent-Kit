@@ -38,6 +38,7 @@ def modern_client(role):
         "nxak_check_model": dict(shape="string", params="object"),
         "nxak_plan_program": dict(source="string"),
         "nxak_check_surface": dict(params="object"),
+        "nxak_operation_info": dict(operation="string"),
         "nxak_journal_review": dict(language="string", source="string"),
         "nx_background_inspect": dict(drawing_json="string", plan_digest="string", survey="boolean"),
         "nxak_compound_review": dict(params="object"),
@@ -226,6 +227,29 @@ class Probe(unittest.IsolatedAsyncioTestCase):
         planner.inputSchema["properties"].pop("source")
         self.assertEqual((await probe._check(c, "guide", [], False))["check"], "nxak_plan_program_schema_mismatch")
         c.call_tool.assert_not_called()
+
+    async def test_operation_info_probe(self):
+        import operation_info776
+        c = modern_client("guide")
+        page = c.list_tools.return_value
+        lookup = next(t for t in page.tools if t.name == "nxak_operation_info")
+        page.tools.remove(lookup)
+        self.assertEqual((await probe._check(c, "guide", [], False))["check"], "menu_mismatch")
+        page.tools.append(lookup)
+        field = lookup.inputSchema["properties"]["operation"]
+        field["type"] = "object"
+        self.assertEqual((await probe._check(c, "guide", [], False))["check"],
+                         "nxak_operation_info_schema_mismatch")
+        c.call_tool.assert_not_called()
+        field["type"] = "string"
+        answer = operation_info776.lookup("profile_hole")
+        c.call_tool.return_value.structuredContent = answer
+        self.assertEqual((await probe._check(c, "guide", [], False))["check"], "read_verified")
+        c.call_tool.assert_awaited_once_with("nxak_operation_info", {"operation": "profile_hole"})
+        for bad in (dict(required=["d"]), dict(submitted=True), dict(execution_verified=True),
+                    dict(model_modified=True), dict(synthetic_example=False), dict(operation="hole")):
+            c.call_tool.return_value.structuredContent = dict(answer, **bad)
+            self.assertEqual((await probe._check(c, "guide", [], False))["check"], "unexpected_reply")
 
     async def test_discard_in_memory_draft(self):
         c = client("draft773")

@@ -49,8 +49,8 @@ def recheck(nx, session, path, output, shapes, job, digest):
                            block=evidence), stream, allow_nan=False)
         return
     import compound69
-    if job["op"] in ("surface_patch", "surface_thicken", "surface_trim"):
-        module = {"surface_patch":"surface776", "surface_thicken":"thicken776", "surface_trim":"trim776"}[job["op"]]
+    if job["op"] in ("surface_patch", "surface_thicken", "surface_trim", "surface_sew"):
+        module = {"surface_patch":"surface776", "surface_thicken":"thicken776", "surface_trim":"trim776", "surface_sew":"sew776"}[job["op"]]
         report = shapes._load(module).verify(nx, session, job["params"])
         with (path / "reopened.json").open("x", encoding="utf8") as stream:
             json.dump(dict(sha256=digest, request_digest=os.environ["NXAK_REQUEST_DIGEST"],
@@ -94,7 +94,7 @@ def build(nx, session, key):
     job, _, _ = shapes.recipe(data)
     output = path / ("block.prt" if job is None else "model.prt")
     if os.environ.get("NXAK_REVERIFY776"):
-        if not expected or (job and job["op"] not in ("compound", "surface_patch", "surface_thicken", "surface_trim")):
+        if not expected or (job and job["op"] not in ("compound", "surface_patch", "surface_thicken", "surface_trim", "surface_sew")):
             raise ValueError("expected pinned compound request")
         return recheck(nx, session, path, output, shapes, job, os.environ["NXAK_REVERIFY776"])
     if (
@@ -123,7 +123,12 @@ def build(nx, session, key):
     sheet = bool(job and job["op"] == "surface_patch")
     thick = bool(job and job["op"] == "surface_thicken")
     trimmed = bool(job and job["op"] == "surface_trim")
-    if trimmed:
+    if job and job["op"] == "surface_sew":
+        if session.Parts.Work.Tag != part.Tag:
+            raise RuntimeError("different sew work part")
+        receipt["surface"] = shapes._load("sew776").apply(nx, session, job["params"])
+        receipt["volume_mm3"] = receipt["surface"]["volume_mm3"]
+    elif trimmed:
         if session.Parts.Work.Tag != part.Tag:
             raise RuntimeError("different trim work part")
         shapes._load("surface776").apply(nx, session, job["params"]["surface"])

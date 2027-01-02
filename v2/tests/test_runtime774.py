@@ -29,9 +29,9 @@ class RuntimeRouting(TestCase):
         from typing import get_args
         from background import Shape
         import edit703
-        self.assertCountEqual((*runtime.CSHARP_SHAPES, "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim"), get_args(Shape))
+        self.assertCountEqual((*runtime.CSHARP_SHAPES, "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"), get_args(Shape))
         self.assertCountEqual(runtime.MANAGED_NATIVE, edit703.KINDS)
-        self.assertCountEqual(runtime._BY_SHAPE, set(get_args(Shape)) - {"native_edit", "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim"})
+        self.assertCountEqual(runtime._BY_SHAPE, set(get_args(Shape)) - {"native_edit", "surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"})
         self.assertEqual(sum(map(len, runtime._JOURNALS.values())), len(runtime._BY_SHAPE))
         self.assertEqual(runtime._installed(), (list(runtime.CSHARP_SHAPES), list(runtime.MANAGED_NATIVE), []))
         with self.assertRaises(ValueError):
@@ -60,6 +60,40 @@ class RuntimeRouting(TestCase):
             for name in ("Native774.cs", "Pattern774.cs", "Sketch774.cs"):
                 (package / name).unlink()
             self.assertEqual(runtime.select(self.root, "native_edit")["reason"], "journal_unavailable")
+
+    def test_python_only_shapes_never_claim_managed_support(self):
+        from typing import get_args
+        from background import Shape, _channel
+        self.assertCountEqual(runtime.PYTHON_ONLY_SHAPES, set(get_args(Shape)) - set(runtime.CSHARP_SHAPES))
+        self.managed(self.bin)
+        # A managed runtime can handle other shapes, but not these six.
+        for version in (None, "35", "36", "37", "312"):
+            if version:
+                dll = self.bin / ("python" + version + ".dll")
+                dll.touch()
+            self.assertTrue(runtime.detect(self.root)["csharp_candidate"])
+            for shape in runtime.PYTHON_ONLY_SHAPES:
+                with self.subTest(version=version, shape=shape):
+                    result = runtime.select(self.root, shape)
+                    self.assertFalse(result["csharp_candidate"])
+                    self.assertIn("box", result["csharp_shapes"])
+                    self.assertFalse(result["execution_verified"] or result["nx_started"])
+                    with self.assertRaises(ValueError):
+                        _channel(self.root, shape, "csharp")
+                    if version in ("37", "312"):
+                        self.assertTrue(result["python_candidate"])
+                        self.assertEqual(_channel(self.root, shape), "python")
+                        self.assertEqual(_channel(self.root, shape, "python"), "python")
+                    else:
+                        self.assertFalse(result["python_candidate"])
+                        self.assertIsNone(result["channel"])
+                        self.assertEqual(result["reason"], "python_version_required" if not version
+                                         else "unsupported_embedded_python")
+                        for engine in ("auto", "python"):
+                            with self.assertRaises(ValueError):
+                                _channel(self.root, shape, engine)
+            if version:
+                dll.unlink()
 
     def test_modern_runners_prefer_python(self):
         self.managed(self.bin)

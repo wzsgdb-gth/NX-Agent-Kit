@@ -120,6 +120,19 @@ expect(v)
         self.reject("for i in range(128):\n    "+BASE+HOLE+END, "emit_shape")
         self.reject("a=[1]\nfor i in range(10):\n    a=[a]\nemit('box',l=a)\n"+HOLE+END, "vector_depth")
 
+    def test_sketch_regeneration_and_straight_sweep(self):
+        src = """v=[[0,0],[20,0],[20,10],[0,10]]
+q={"points":[[0,0],[25,0],[25,12],[0,12]],"height":6}
+emit("constrained_profile",points=v,height=4,regenerate=q)
+expect(1800)"""
+        profile = program.compile_plan(src)
+        self.assertEqual(profile["steps"][0]["regenerate"]["height"], 6)
+        self.reject(src.replace("regenerate=q", "regenerate=[q]"), "record_context")
+        self.reject(src.replace("25,12", "26,12"))
+        sweep = program.compile_plan("""emit("path_sweep",points=[[0,0,0],[30,0,0]],od=6,id=2,bend_radii=[])
+expect(240*pi)""")
+        self.assertEqual(sweep["steps"][0]["bend_radii"], [])
+
     def test_native_loft_record_layouts(self):
         result = program.compile_plan("""a={"at":0,"center":[0,0],"radius":3}
 b={"at":6,"center":[0,1],"radius":1+1}

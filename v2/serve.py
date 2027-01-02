@@ -205,8 +205,10 @@ def create(role, root, db):
 
         from journal_mcp776 import bind_review, nxak_plan_program
 
+        import operation_info776
         import surface_tools776
         surface_tools776.register(server)
+        operation_info776.register(server)
         server.add_tool(bind_review(root))
         server.add_tool(nxak_plan_program)
         server.add_tool(dev_api_examples)

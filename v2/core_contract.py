@@ -10,6 +10,7 @@ V1_COUNT = 133
 # Explicit additions protect against accidental removal or substitution of a V2 tool.
 ADDITIONS = {
     "nxak_check_surface": "guide",
+    "nxak_operation_info": "guide",
     "nxak_plan_program": "guide",
     "nxak_journal_review": "guide",
     "nx_part_info": "runtime",

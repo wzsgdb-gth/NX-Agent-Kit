@@ -16,6 +16,8 @@ import nx_process
 _DLL = re.compile(r"python([1-9])(0|[1-9][0-9]?)\.dll", re.ASCII | re.I)
 _MANAGED = ("NXOpen.dll", "NXOpen.UF.dll", "NXOpen.Utilities.dll")
 CSHARP_ONLY_STEPS = ("prism", "arc_extrude", "freeform")
+# These top-level shapes are rejected by the embedded Journal before 3.7.
+PYTHON_ONLY_SHAPES = ("surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew")
 _BASIC = ("box", "sphere", "cylinder", "cone")
 _COMPOSITE = _BASIC + ("tube", "flange", "shaft", "plate")
 _PROFILES = _COMPOSITE + ("extrude", "array_plate", "revolve")
@@ -223,7 +225,10 @@ def select(root, shape="box"):
             state = "unverified"
         else:
             state = "static_candidate"
+        # detect() describes the installation. Both candidate flags here
+        # describe the requested shape, as explicit engine selection does.
         return dict(report, channel=channel, reason=reason, next_action=action, routing_state=state,
+                    csharp_candidate=bool(channel and shape in report["csharp_shapes"]),
                     legacy_python=legacy, python_candidate=shape in python_shapes or "*" in python_shapes,
                     python_shapes=list(python_shapes), supported_shapes=list(shapes))
 
@@ -252,7 +257,10 @@ def select(root, shape="box"):
         reason = "missing_python_dll" if report["python_state"] == "unknown" else "missing_python_nxopen"
         return decision(None, reason, "check_python_installation_or_select_managed_shape", shapes=shapes)
     if report["python_state"] == "unknown":
-        # Preserve the existing runner contract for layouts without versioned DLLs.
+        if shape in PYTHON_ONLY_SHAPES:
+            # Host Python does not establish the required embedded version.
+            return decision(None, "python_version_required", "check_embedded_python_37_or_newer")
+        # Preserve the existing runner contract for legacy layouts and recipes.
         return decision("python", "python_unverified", "check_embedded_version_before_modeling")
 
     version = tuple(map(int, report["embedded_python"].split(".")))
