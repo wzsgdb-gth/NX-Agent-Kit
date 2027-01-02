@@ -133,6 +133,8 @@ class Session:
                     repair = radial_repair776.suggest(model)
                     if repair:
                         _check_repair_count(repair, batch_repair)
+                        if registered is not None:
+                            repair["candidate_document"]["projection_sha256"] = doc["projection_sha256"]
                         fixed, renewed = drawing_review775.split(repair["candidate_document"])
                         drawing_review775.compile_background(fixed, renewed)
                         repair["candidate_digest"] = renewed

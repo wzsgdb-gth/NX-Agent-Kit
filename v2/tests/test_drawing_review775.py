@@ -123,6 +123,8 @@ class CompoundSource(unittest.TestCase):
         for i, section in enumerate(sections):
             section["image_sha256"] = image_id
             section["rows"][0]["evidence_id"] = "section."+str(i)
+            section["spec"]["origin"] = [0,1+10*i,2]
+            section["rows"][0]["intervals"] = [[0,20]]
         self.doc = dict(drawing=dict(title="Two steps", units="mm", dimensions=[
             dict(id="width", value=12, estimated=False, refs=[[1,"w"]]),
             dict(id="bore", value=4, estimated=False, refs=[[2,"d"]])]),
@@ -150,6 +152,34 @@ class CompoundSource(unittest.TestCase):
         args["params"]["steps"][0]["l"] += 1
         with self.assertRaises(ValueError):
             background.bind_drawing(args, raw, r["digest"])
+
+    def test_diameter_repair_preserves_registered_views(self):
+        from unittest.mock import patch
+        s = bridge.Session()
+        doc = self.doc
+        doc["compound"]["steps"][1]["d"] = 4.25
+        doc["section_matrix"][0]["spec"]["origin"] = [0,6,2]
+        doc["section_matrix"][0]["rows"][0]["intervals"] = [[0,8],[12,20]]
+        opts = dict(image_base64=self.encoded, projection_scan={"views":[]})
+        with patch.object(bridge,"_registered_views",return_value={"edge_sha256":"a"*64}):
+            response = s.review(json.dumps(doc),suggest_repair=True,**opts)
+            self.assertFalse(response["submitted"] or response["reviewed"] or response["nx_executed"])
+            fix = response["repair"]
+            candidate = fix["candidate_document"]
+            self.assertEqual(candidate["projection_sha256"],"a"*64)
+            self.assertEqual(candidate["compound"]["steps"][1]["d"],4)
+            self.assertEqual(candidate["section_matrix"],doc["section_matrix"])
+            self.assertEqual(fix["candidate_digest"],s.review(json.dumps(candidate),**opts)["digest"])
+            with self.assertRaises(ValueError):
+                s.review(json.dumps(candidate),image_base64=self.encoded)
+        for bad in (4.5,0,True,"4"):
+            doc["compound"]["steps"][1]["d"] = bad
+            with self.assertRaises(ValueError):
+                s.review(json.dumps(doc),suggest_repair=True,image_base64=self.encoded)
+        doc["compound"]["steps"][1]["d"] = 4.25
+        doc["section_matrix"][0]["rows"][0]["intervals"] = [[0,7.875],[12.125,20]]
+        with self.assertRaises(ValueError):
+            s.review(json.dumps(doc),suggest_repair=True,image_base64=self.encoded)
 
     def test_radial_repair_needs_review_and_original_dimensions(self):
         import math

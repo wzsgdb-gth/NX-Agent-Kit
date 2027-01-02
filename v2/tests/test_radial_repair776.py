@@ -56,6 +56,22 @@ class Repair(unittest.TestCase):
         self.assertEqual(len(candidate["changes"]), 2)
         self.assertEqual(candidate["candidate_document"]["compound"]["steps"][2]["origin"][2], 10)
 
+    def test_only_confirmed_diameters_and_independent_volume(self):
+        doc = fixture()
+        steps = doc["compound"]["steps"]
+        steps[1]["origin"][0] = 15
+        steps[1]["d"], steps[2]["d"] = 3.8, 4.25
+        before = deepcopy(doc)
+        result = suggest(doc)
+        self.assertEqual(doc,before)
+        self.assertEqual([c["index"] for c in result["changes"]],[2,3])
+        self.assertEqual([s["d"] for s in result["candidate_document"]["compound"]["steps"][1:]], [4,4])
+        steps[1]["origin"][0] = 16
+        self.assertIsNone(suggest(doc))
+        steps[1]["origin"][0] = 15
+        doc["compound"]["expected_mm3"] += .01
+        self.assertIsNone(suggest(doc))
+
     def test_wrong_length_axis_or_step(self):
         for changes in (dict(h=4.999999), dict(dir=[1e-10, 0, 1]), dict(mode="unite"),
                         dict(origin=[16, 0, 4.01]), dict(origin=[16.00001, 0, 4]),
@@ -102,6 +118,8 @@ class Repair(unittest.TestCase):
         doc = fixture()
         doc["compound"]["steps"][0].update(l=100, origin=[-45, -20, 4])
         doc["compound"]["expected_mm3"] += 60*40*5
+        for section in doc["section_matrix"]:
+            section["rows"][0]["intervals"] = [[-45,55]]
         doc["drawing"]["radial_groups"][0]["diameter"] = 60
         doc["compound"]["steps"][1]["origin"][0] = 37.0001
         doc["compound"]["steps"][2]["origin"][0] = -25
@@ -117,3 +135,49 @@ class Repair(unittest.TestCase):
             doc["drawing"]["radial_groups"][0].update(change)
             self.assertIsNone(suggest(doc))
         self.assertIsNone(suggest(None))
+
+
+class SectionGate(unittest.TestCase):
+    def test_contradicting_bore_position_or_local_tolerance(self):
+        from radial_repair776 import _check_sections
+        doc = fixture()
+        section = doc["section_matrix"][0]
+        section["spec"]["origin"] = [0, 0, 0]
+        row = section["rows"][0]
+        row["intervals"] = [[-15,-7],[-3,14],[18,25]]
+        _check_sections(doc)
+        doc["compound"]["steps"][1]["origin"][0] = 15
+        with self.assertRaises(ValueError):
+            _check_sections(doc)
+        row["intervals"] = [[-15,-7],[-3,13.02],[17,25]]
+        _check_sections(doc)
+        row["tolerance_mm"] = .019
+        with self.assertRaises(ValueError):
+            _check_sections(doc)
+
+    def test_axial_passage_reverse_and_oblique(self):
+        from radial_repair776 import _check_sections
+        doc = fixture(True)
+        section = doc["section_matrix"][0]
+        section["spec"] = dict(origin=[16,0,12],axis=[0,0,-2],up=[0,-2,0],offsets=[0,5])
+        section["rows"] = [dict(offset=x,intervals=spans,evidence_id=name,estimated=False)
+                           for x,spans,name in ((0,[],"axis"),(5,[[3,8]],"wall"))]
+        _check_sections(doc)
+        section["spec"]["origin"][0] = 12
+        with self.assertRaises(ValueError):
+            _check_sections(doc)
+        section["spec"] = dict(origin=[5,10,4],axis=[3,0,4],up=[0,1,0],offsets=[0])
+        section["rows"] = [dict(offset=0,intervals=[[0,6.25]],evidence_id="angled",estimated=False)]
+        _check_sections(doc)
+        section["spec"]["axis"] = [-3,0,-4]
+        section["rows"][0]["intervals"] = [[-6.25,0]]
+        _check_sections(doc)
+
+    def test_tangent_or_face_coincidence_never_counts_as_material(self):
+        from radial_repair776 import _check_sections
+        for y,z in ((2,6), (12,4), (20,6)):
+            doc = fixture()
+            section = doc["section_matrix"][0]
+            section["spec"]["origin"] = [0,y,z-6]
+            with self.subTest(y=y,z=z), self.assertRaises(ValueError):
+                _check_sections(doc)

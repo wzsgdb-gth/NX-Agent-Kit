@@ -126,6 +126,62 @@ class BatchRepair(unittest.TestCase):
         self.pattern = dict(self.hole, repeat=dict(count=3, delta=[32,0,0]))
         self.doc["steps"].append(self.pattern)
 
+    def mirrored(self):
+        self.pattern.pop("repeat")
+        self.pattern.update(center=[19,25], mirror=dict(axis="X", at=50))
+        self.doc["hole_groups"][0].update(indices=[2,3], centers=[[20,25],[80,25]])
+
+    def test_mirror_pair_batch_review(self):
+        import json
+        import drawing_mcp771
+        self.mirrored()
+        self.pattern["radius"] = 2
+        old = deepcopy(self.doc)
+        session = drawing_mcp771.Session()
+        self.assertIsNone(repair.suggest(self.doc))
+        report = session.review(json.dumps(self.doc), batch_repair=True)
+        self.assertFalse(report["reviewed"] or report["submitted"] or report["nx_executed"])
+        self.assertIsNone(session.pending)
+        proposal = report["repair"]
+        self.assertTrue(proposal["requires_review"])
+        self.assertEqual(self.doc, old)
+        self.assertEqual([(c["field"], c["expanded_step"], c["count"]) for c in proposal["changes"]],
+                         [("center",2,2), ("radius",2,2)])
+        candidate = proposal["candidate_document"]
+        self.assertEqual(candidate["hole_groups"], old["hole_groups"])
+        self.assertEqual(candidate["steps"][1]["mirror"], self.pattern["mirror"])
+        self.assertEqual([step[6:] for step in plan771.compile_plan(candidate)[0][1:]],
+                         [(20,25,3), (80,25,3)])
+        fresh = session.review(json.dumps(candidate))
+        self.assertTrue(fresh["reviewed"] and fresh["background"]["ready"])
+        self.assertEqual(fresh["digest"], proposal["candidate_digest"])
+        self.assertIsNone(repair.suggest_batch(candidate))
+
+    def test_mirror_reverse_order_and_linked_plane(self):
+        self.mirrored()
+        self.pattern.update(center=[20,14], mirror=dict(axis="Y",at=["add","$t",22]))
+        self.doc["hole_groups"][0].update(indices=[3,2], centers=[[20,45],[20,15]])
+        result = repair.suggest_batch(self.doc)
+        step = result["candidate_document"]["steps"][1]
+        self.assertEqual(step["center"], [20,15])
+        self.assertEqual(step["mirror"], self.pattern["mirror"])
+
+    def test_mirror_reject_unconfirmed_or_conflicting_pair(self):
+        self.mirrored()
+        for ids, centers in [([2],[[20,25]]),([3],[[80,25]]),
+                             ([2,3],[[20,25],[80.001,25]]),([2,3],[[20,25],[80,25.001]]),
+                             ([2,3],[[50,25],[50,25]])]:
+            doc = deepcopy(self.doc)
+            doc["hole_groups"][0].update(indices=ids, centers=centers)
+            self.assertIsNone(repair.suggest_batch(doc))
+        for fields in (dict(center=["$t",25]), dict(radius=["div","$t",4]),
+                       dict(mirror=dict(axis="Z",at=4)), dict(mirror=dict(axis="X",at=49))):
+            doc = deepcopy(self.doc)
+            doc["steps"][1].update(fields)
+            self.assertIsNone(repair.suggest_batch(doc))
+        self.doc["target"]["volume_mm3"] = 2000
+        self.assertIsNone(repair.suggest_batch(self.doc))
+
     def test_linear(self):
         old = deepcopy(self.doc)
         self.assertIsNone(repair.suggest(self.doc))

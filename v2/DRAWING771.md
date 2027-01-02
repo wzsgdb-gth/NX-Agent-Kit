@@ -56,7 +56,7 @@ $check = @('-I','-B','drawing_loop775.py',$plan,'--task-id',$task,'--root',$nxRo
 
 - 顶层 angled 可替代 steps，不同时使用 hole_groups。vertices 是按边界顺序给出的 3 至 64 个 XY 顶点，首点不重复。distance 是沿 +Z 的板厚。holes 可省略，最多 31 个，每个含 bottom、top（孔轴在 Z=0 与板厚平面的 XY 交点）以及垂直于轴测量的 diameter。支持凹轮廓、沿 Z 拉伸的斜边侧壁及直通孔、斜通孔。斜盲孔、相交孔和特定切面适用上方 Dev4 限制。按实际返回 shape 检查 compound 或 extrude 通道。
 - reference_views 选填，填写后必须具备 top(XY)、front(XZ)、right(YZ) 三图。转换到共同绝对毫米坐标，不作镜像。每幅图提供 bounds_mm=[左,下,右,上]、points_mm（含隐藏直边端点，投影重复点合并）、circles_mm（正视孔圆心两坐标和直径）。斜孔另列 axes_mm，每项为底端两坐标、顶端两坐标、直径。可选 segments_mm 每项为直线两端共四个坐标，忽略端点顺序、去重并排除投影坍缩成点的边。投影匹配容差 0.01 mm。不能判定隐藏线时先澄清，不猜测。
-- nxak_drawing_review 设置 batch_repair=true 时，最多处理 8 个独立孔或完整标注的直线孔阵列源步骤。对 angled，先预测投影并对照三视图，冲突时不给提交参数。单个斜通孔的纯数值错误仅在三视图一致且重新校验通过时提供候选。保留原标注，重新审阅候选后才可考虑提交。
+- nxak_drawing_review 设置 batch_repair=true 时，普通步骤最多处理 8 个独立孔或完整标注的直线孔阵列、镜像孔源步骤。镜像孔必须在同一孔组列明两个孔心，关于既有镜像平面对称且保持切削深度。只修正种子孔的数值坐标或半径，保留镜像关联。对 angled，先预测投影并对照三视图，冲突时不给提交参数。单个斜通孔的纯数值错误仅在三视图一致且重新校验通过时提供候选。保留原标注，重新审阅候选后才可考虑提交。
 - 反查时 nx_background_inspect 传 task_id、drawing_json 和 plan_digest。查看 drawing_check.reference_views.per_view 的 missing、unexpected 和 max_matched_error_mm。未提供独立参考时不能声称三视图验证通过。image_sha256 绑定文件，图像理解由视觉 Agent 完成。单独调用 nx_background_inspect 不比对图像像素、线型、曲面细节、椭圆轮廓或所有公差。
 
 ## 从附图生成后台零件（07.75 开发版）
@@ -176,7 +176,7 @@ $python = '.\.venv\Scripts\python.exe'
 
 - 每组 2 至 64 个减料步骤，按 +Z 俯视从 +X 逆时针均分，phase_deg 是第一项角度。members 从 1 起算，不能重复。bore 使用竖直 cylinder，diameter 表示孔心分布圆直径，孔径另按步骤及尺寸引用检查。flat 使用 Z 轴 section_prism，diameter 表示中心到直线切边的距离乘二，保留中心侧材料。圆弧缺口不能当成完整孔。
 - levels 声明 1 至 32 个绝对 Z 高度，公差区间不得重叠。两类公差都须大于 0 且不超过 0.25 mm。水平面存在不证明其轮廓或归属。孔深和材料范围仍须用独立剖面核对。
-- 可在审阅时设 suggest_repair=true，仅请求一项修正。多项修正需要显式传入布尔值 batch_repair=true。仅对简单长方体或竖直圆柱上的孤立贯穿孔尝试小幅移心，校验边距、孔间距、体积和原始尺寸。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
+- 可在审阅时设 suggest_repair=true，仅请求一项修正。多项修正需要显式传入布尔值 batch_repair=true。复合件只对长方体或竖直圆柱上的独立竖直贯穿孔尝试小幅移心或孔径修正，两类错误不能混改。孔径必须有明确的 d 尺寸引用，偏差不超过 2 mm 且不超过标注值的 10%。检查修正前后的边距、孔间距，并按原始体积、尺寸和全部剖面复核候选。剖面相切、贴边或矛盾时不提案。已登记投影的候选保留 projection_sha256，复审须重传相同的 projection_scan.views。若返回 repair，原计划仍未通过。展示 changes，以原图重新审阅 candidate_document，核对 candidate_digest。不得自动提交，不能改动剖面来消除冲突。
 - 含上述声明时，nx_background_inspect 从隔离副本测量面和边，再核对抽样剖面。检查 drawing_check.radial_groups 和 drawing_check.levels（按声明返回）。任一失败都不能宣称通过。孔心及直径、平面位置与指令的偏差还受 0.002 mm 限制。结果仅覆盖已声明项目，不证明整图、孔深、真实牙型或表面质量。
 - 查看各孔的 diameter_source。declared_dimension 表示已审阅尺寸直接引用该步的 d，报告附 dimension_id 和 declared_mm。plan_only 仅表示与指令比较，不能据此认定孔径符合原图。分布圆直径与孔径必须分别核对。
 - 铣平面须在面内取样，沿实测外法向两侧各探测 0.005 mm，确认向心侧保留材料。分成两片的平面须分别通过。缺少法向证据时保持未确认，旧回执可用原任务号重新只读检查，无需重建。

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: LicenseRef-NXAK-Personal-1.1
-"""Data-only proposals for independent cylindrical cuts and marked linear patterns."""
+"""Data-only proposals for independent cylindrical cuts and marked linear or mirrored pairs."""
 
 import math
 
@@ -21,11 +21,31 @@ def _sources(steps, batch):
                     result[index] = number, cursor
             cursor += count
         elif "mirror" in step:
+            if batch:
+                result[cursor] = result[cursor+1] = number, cursor
             cursor += 2
         else:
             result[cursor] = number, cursor
             cursor += 1
     return result
+
+
+def _mirror_seed(source, first, group, resolve):
+    """Require both centers in one annotation, symmetric about the existing plane."""
+    mirror = source["mirror"]
+    plane = "XYZ".replace(source["axis"], "")
+    if mirror["axis"] not in plane:
+        raise ValueError("mirror must preserve the cutting depth")
+    k = plane.index(mirror["axis"])
+    marked = dict(zip(group["indices"], group["centers"]))
+    seed, other = marked[first], marked[first+1]
+    xy = tuple(map(resolve, seed))
+    reflected = list(xy)
+    reflected[k] = 2*resolve(mirror["at"]) - xy[k]
+    if (abs(reflected[k]-xy[k]) <= holes771._EPS
+            or math.dist(reflected, tuple(map(resolve, other))) > holes771._EPS):
+        raise ValueError("inconsistent mirrored centers")
+    return seed, xy
 
 
 def _linear(source, first, group, resolve, steps, number):
@@ -128,6 +148,14 @@ def _suggest(doc, batch=False):
             if "repeat" in source:
                 changes.extend(_linear(source, first, group, resolve, steps, number))
                 continue
+            pair = {}
+            if "mirror" in source:
+                # Indices may be listed in reverse order. Always repair the
+                # seed, never write the reflected target into its coordinates.
+                center, (x, y) = _mirror_seed(source, first, group, resolve)
+                index = first
+                u, v = steps[first-1][6:8]
+                pair = dict(count=2)
             if move:
                 before = source["center"]
                 # Do not detach an existing dimension link to hide a conflict.
@@ -139,7 +167,7 @@ def _suggest(doc, batch=False):
                         after[k] = center[k]
                 source["center"] = after
                 changes.append(dict(step=number, expanded_step=index, field="center",
-                                    before=before, after=after))
+                                    before=before, after=after, **pair))
             if resize:
                 before = source["radius"]
                 if type(before) not in (float, int):
@@ -147,7 +175,7 @@ def _suggest(doc, batch=False):
                 after = ["div", group["diameter"], 2]
                 source["radius"] = after
                 changes.append(dict(step=number, expanded_step=index, field="radius",
-                                    before=before, after=after))
+                                    before=before, after=after, **pair))
     if not changes:
         return None
     corrected, review = plan771.compile_plan(copy)
