@@ -49,3 +49,13 @@ description: 用户在 UG 或 Siemens NX 中要求用 V2 建模、生成法兰�
 投影冲突时，图纸审阅可选 batch_repair=true。angled 孔位纠错仅考虑单个斜通孔或 2–31 个可唯一对应的通孔。斜孔对照三视图轴线，直孔仅核俯视圆，需人工复核。直孔和斜孔不得互换，直径变化与各端点位移均不得超过 5 mm。逐项展示 changes，重新审阅 candidate_document 并核对 candidate_digest。候选不代表已执行。
 
 已完成件的 drawing_loop775.py 要求提交时已绑定摘要，原件符合旧配方，具备原 PNG 和独立三视图。改孔要求原外轮廓匹配。改未修边且无曲面切削的多边形要求原外轮廓不符、候选预测匹配，最多改 8 个数值顶点，每点偏移不超过 5 mm。已明确终止、无 PRT 或保存回执的 C# 组合件若确认 failed、runner_failed 和失败步骤，recover_job775.py 仅可提议在毛坯外延长已定位的贯穿圆柱刀具。两者都是独立 CLI，本插件不提供对应 MCP 工具，不能自行转终端执行。说明需由具备权限的本机流程先检查，再凭用户明确批准的 approval_digest 执行一次。保留源件和任务号，状态不明不重放，恢复任务不得继续恢复。survey_verified 只覆盖重开、单实体、一致性和体积。
+## 0.7.76 候选插件
+
+仅在插件版本为 0.7.76 且 nxak2-guide 可见时使用本节。先检查服务和参数，不自动切到旧版或同名入口。
+
+1. 使用 nxak2-api 的 dev_environment 核对版本，用返回的 selected_id 作为 installation_id。经同意在本机运行 dev_api_index，之后使用 dev_api_search 的 kind 区分 python、ufun、error、obsolete 等来源。dev_api_detail 可选 compare_version。查询结果只作参考，不上传专有文档或示例。
+2. 用 nxak2-guide 的 nxak_journal_review 审阅 Python 或 C# 文本。默认不编译。通过审阅不代表获准执行。受控程序使用 nxak_plan_program，先核对静态展开步骤和独立设计体积，再经授权原样传递含 program_digest 的 submit_arguments 给 nxak2-background 的 nx_background_submit。状态不明只查原任务。
+3. nxak_check_surface 预检控制网和接缝，或按 ruled、revolve、coons 生成片体控制网。采样不能证明整个曲面合格。单独片体 surface_patch 和矩形子面 surface_trim 没有实体验收体积。surface_thicken 需检查方向、厚度及实体体积。face_offset、heal_hole 仅对已有任务的校验副本操作，保留原件。低版本以当前后台服务实际公布的 shape 和前置条件为准。
+4. 结果需核对摘要、几何及 reopened 证据。截面检查用 nx_background_inspect 的 section、section_expected 或 section_matrix，按工具说明选择一种。未授权时不建模，不运行任意脚本。
+5. 动态入口 nxak2-live 的 nxak_model_inspect 需传 task_id。按需选用 survey 或 section，不混用。固定后台的 section_expected、section_matrix 不可传入动态入口。
+<!-- end-candidate776 -->

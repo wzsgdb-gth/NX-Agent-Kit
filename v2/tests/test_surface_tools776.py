@@ -57,6 +57,12 @@ class SurfaceMenuTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             tools.nxak_check_surface(cases)
 
+    async def test_bridge_checks_both_seams(self):
+        report = await self.call(dict(bridge={"a":{"poles":[[[0,0,0],[10,0,0]],[[0,8,0],[10,8,0]]]},"edge_a":"u1","b":{"poles":[[[20,0,2],[30,0,2]],[[20,8,2],[30,8,2]]]},"edge_b":"u0","continuity":"g2"}))
+        self.assertEqual(report["submit_arguments"]["shape"], "surface_patch")
+        for key in ("a","b"):
+            self.assertIs(report["conversion"]["seams"][key]["g2"],True)
+
     async def test_nurbs(self):
         p = dict(poles=[[[i, j, i*j] for i in range(4)] for j in range(3)],
                  degree_u=2, knots_u=[0, 0, 0, .4, 1, 1, 1], weights=[[1, 2, 1, 1]]*3)

@@ -44,6 +44,76 @@ class Plugin770(unittest.TestCase):
         self.assertTrue(diagnose(rows, START, version="0.7.72")["menu_matches"])
         self.assertFalse(diagnose(rows, START, version="0.7.67")["menu_matches"])
 
+    def test_candidate_render_only_adds_guide(self):
+        old = plugin.render(self.package, self.root)
+        files = plugin.render(self.package, self.root, candidate=True)
+        manifest = json.loads(files[plugin.MANIFEST])
+        self.assertEqual(manifest["version"], "0.7.76")
+        self.assertEqual(manifest["name"], plugin.NAME)
+        servers = json.loads(files["mcp.json"])["mcpServers"]
+        self.assertCountEqual([c["id"] for c in manifest["extensions"]["ai.workbuddy"]["connectors"]],
+                              [plugin.NAME+"."+k for k in servers])
+        guide = servers.pop("nxak2-guide")
+        self.assertEqual(servers, json.loads(old["mcp.json"])["mcpServers"])
+        self.assertEqual(guide["command"], "./" + plugin.EXE)
+        self.assertEqual(guide["env"], {})
+        self.assertEqual(guide["args"][:6], ["-I", "-B", str(self.package / "v2/serve.py"),
+                                            "guide", "--root", str(self.root)])
+        self.assertEqual(guide["args"][6::2], ["--only"] * 3)
+        self.assertEqual(guide["args"][7::2], list(plugin.GUIDE))
+        for name in plugin.GUIDE:
+            self.assertIn(name, files[plugin.direct.full.SKILL].decode())
+        self.assertNotIn("nxak2-guide", old[plugin.direct.full.SKILL].decode())
+        self.assertIn("nx_legacy_extrude", old[plugin.direct.full.SKILL].decode())
+        plugin.direct.build(self.base / "candidate", files)
+
+    def test_candidate_has_no_unpinned_cli_path(self):
+        from unittest.mock import patch
+        archive = self.package / "engine.zip"
+        with patch.object(plugin, "_check_pinned") as check:
+            for pin in (None, "", plugin.ENGINE, "x" * 64):
+                with patch.object(plugin, "CANDIDATE_ENGINE", pin), self.assertRaises(ValueError):
+                    plugin.checked_sources(self.package, archive, candidate=True)
+            check.assert_not_called()
+            plugin.checked_sources(self.package, archive)
+            check.assert_called_once_with(self.package, archive, plugin.ENGINE)
+
+    def test_guide_and_candidate_schema_against_local_services(self):
+        import asyncio
+        from unittest.mock import patch
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "v2"))
+        self.addCleanup(sys.path.pop, 0)
+        import serve
+        import workbuddy_api
+        import workbuddy_full_smoke
+        from migration_schema import compare
+        expected, _ = plugin._candidate_menus(self.root)
+        self.assertNotIn("kind", workbuddy_full_smoke.menus()[0]["api"]["dev_api_search"]["properties"])
+        guide = serve.restrict(serve.create("guide", self.root, None), list(plugin.GUIDE))
+        services = dict(guide=guide, api=workbuddy_api.create(self.root, self.base / "unused.db"),
+                        background=serve.create("background", self.root, None))
+        for role, service in services.items():
+            actual = {t.name: t.inputSchema for t in asyncio.run(service.list_tools())}
+            self.assertEqual(actual.keys(), expected[role].keys())
+            for name, schema in expected[role].items():
+                self.assertTrue(compare(schema, actual[name])["equal"], name)
+        with patch("runtime774.select", return_value={"supported_shapes": ["box", "sphere"]}):
+            restricted = plugin._candidate_menus(self.root)[0]
+            shape = restricted["background"]["nx_background_submit"]["properties"]["shape"]
+            self.assertEqual(shape["enum"], ["box", "sphere"])
+        import live_agent68
+        live = live_agent68.create([], models=True, loader=True)
+        tools = asyncio.run(live.list_tools())
+        plugin._check_live(tools, True)
+        inspect = next(t for t in tools if t.name == "nxak_model_inspect").inputSchema
+        for key in ("section", "survey"):
+            value = inspect["properties"].pop(key)
+            with self.assertRaises(ValueError):
+                plugin._check_live(tools, True)
+            inspect["properties"][key] = value
+        self.assertNotIn("surface_patch", plugin.SHAPES)
+        self.assertIn("surface_patch", plugin.CANDIDATE_SHAPES)
+
     def test_missing_live_entry(self):
         (self.package / "v2/live_agent68.py").unlink()
         with self.assertRaises(FileNotFoundError):

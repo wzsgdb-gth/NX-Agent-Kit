@@ -156,3 +156,13 @@ expect(38*pi)
 - coons 使用四条非有理 Bézier 边界，每条 2 至 6 个控制点。u0、u1 沿 V 增大方向，v0、v1 沿 U 增大方向。四个角必须一致。
 
 三者均交付独立 NURBS 或 Bézier 片体。原始构造曲线不作为可编辑父特征保存。采样不能排除点间缺陷，需检查后台任务的 reopened、artifact_integrity 和 surface。相邻片体的 G0/G1/G2 检查需另传两片控制网及匹配边。
+
+## 桥接两条完整 Bézier 边界
+
+向 nxak_check_surface 的 params 传入以下结构。
+
+```json
+{"bridge":{"a":{"poles":[[[0,0,0],[10,0,0]],[[0,8,0],[10,8,0]]]},"edge_a":"u1","b":{"poles":[[[20,0,2],[30,0,2]],[[20,8,2],[30,8,2]]]},"edge_b":"u0","continuity":"g2"}}
+```
+
+用 continuity 指定 g1 或 g2。两侧参数方向相反时设 reverse 为 true，可用 scale_a、scale_b 调整端部导数比例（0.1 到 2）。检查 conversion.seams.a 和 b 的采样结果。返回的 submit_arguments 只创建中间桥面，不包含两侧原片，不执行缝合。暂不支持多跨边界和部分边界。

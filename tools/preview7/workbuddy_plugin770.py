@@ -1,4 +1,4 @@
-"""Build a local four-connector WorkBuddy plugin. Never modify client settings."""
+"""Build local stable or pinned candidate WorkBuddy plugins. Never modify client settings."""
 import argparse
 import asyncio
 import json
@@ -17,10 +17,48 @@ LIVE = {"nxak_live_select", "nxak_live_connect", "nxak_live_release",
         "nxak_model_submit", "nxak_model_status", "nxak_model_result", "nxak_model_inspect"}
 
 
-def render(package, root):
+CANDIDATE_VERSION = "0.7.76"
+# Set only after reviewing the complete, frozen engine. Never take a hash
+# from argv, environment, the supplied archive or a sibling checksum file.
+CANDIDATE_ENGINE = None
+CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim"]
+GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface")
+SKILL_SECTION = "## 0.7.76 候选插件"
+
+
+def checked_sources(package, archive, *, candidate=False):
+    if not candidate:
+        return _check_pinned(package, archive, ENGINE)
+    import re
+    import zipfile
+    if (not isinstance(CANDIDATE_ENGINE, str) or not re.fullmatch("[0-9a-f]{64}", CANDIDATE_ENGINE)
+            or CANDIDATE_ENGINE == ENGINE):
+        raise ValueError("0.7.76 candidate needs its own reviewed engine pin")
+    _check_pinned(package, archive, CANDIDATE_ENGINE)
+    with zipfile.ZipFile(archive) as z:
+        files = set(z.namelist())
+        required = {"v2/" + name + ".py" for name in (
+            "reference776", "uf_index776", "py_index776", "program776", "journal_mcp776",
+            "journal_review776", "journal_policy776", "surface_tools776", "surface776",
+            "bridge_sheet776", "ruled_sheet776", "coons_sheet776", "revolve_sheet776", "trim776", "thicken776",
+            "direct_edit776", "delete_face776")}
+        require(required <= files)
+
+
+def _guide(package, root):
+    # API already owns dev_api_examples and dev_api_errors.
+    args = ["-I", "-B", str(wb.local(package / "v2/serve.py", True)),
+            "guide", "--root", str(wb.local(root))]
+    for name in GUIDE:
+        args.extend(["--only", name])
+    return dict(type="stdio", command="./" + EXE, cwd="${PLUGIN_ROOT}", args=args, env={})
+
+
+def render(package, root, *, candidate=False):
     files = previous.render(package, root)
     manifest = json.loads(files[MANIFEST])
-    manifest["version"] = VERSION
+    version = CANDIDATE_VERSION if candidate else VERSION
+    manifest["version"] = version
     ext = manifest["extensions"]["ai.workbuddy"]
     desc = dict(zh="UG 多版本选择、只读桥连接、后台建模与前台审阅",
                 en="NX session selection, read-only bridge, background modeling and reviewed edits")
@@ -39,11 +77,25 @@ def render(package, root):
     servers["nxak2-live"] = dict(type="stdio", command="./" + EXE, cwd="${PLUGIN_ROOT}",
         args=["-I", "-B", live, "--models", "--jobs-home", jobs, "--loader",
               "--store", str(package.parent / "bridge-cache")], env={})
+    if candidate:
+        servers["nxak2-guide"] = _guide(package, root)
+        ext["connectors"].append(dict(id=NAME + ".nxak2-guide", name="nxak2-guide", provider=NAME,
+            displayName=dict(zh="NXAK V2 规划", en="NXAK V2 Planning"),
+            description=dict(zh="静态建模规划、程序审阅和曲面预检，不执行建模",
+                             en="Static planning, Journal review and surface checks without modeling")))
     require(set(servers) == {c["name"] for c in ext["connectors"]})
     files[MANIFEST] = wb.encode(manifest)
     files["mcp.json"] = wb.encode(config)
     skill = direct.full.SKILL
-    text = files[skill].decode().replace("拒绝减重孔和自动保存", "可选轴向减重孔，不自动保存")
+    text = files[skill].decode()
+    begin, marker, rest = text.partition(SKILL_SECTION)
+    if marker:
+        extra, end, tail = rest.partition("<!-- end-candidate776 -->")
+        require(end)
+        text = begin + (marker + extra if candidate else "") + tail.partition("\n")[2]
+    elif candidate:
+        raise ValueError("missing 0.7.76 plugin skill")
+    text = text.replace("拒绝减重孔和自动保存", "可选轴向减重孔，不自动保存")
     text = text.replace("用户指定的版本不同则停止。", "版本不符时停止使用固定入口，独立新件可按下文选择已运行的版本。")
     text = text.replace("新建独立零件优先用 nxak2-background。", "默认版本的新建独立零件优先用 nxak2-background。")
     files[skill] = (text + """
@@ -64,21 +116,129 @@ def render(package, root):
     files["README.md"] = (f"# NX Agent Kit V2 • {VERSION}\n\n"
         "本机专用插件，含绝对路径，请勿上传。固定入口 nxak2-api、nxak2-runtime、nxak2-background "
         "及动态入口 nxak2-live 离线工具数为 7、45、7、7。详细步骤见 skills/nxak-v2-modeling/SKILL.md。\n").encode()
+    if candidate:
+        files["README.md"] = (f"# NX Agent Kit V2 • {version} 候选插件\n\n"
+            "含本机路径，请勿上传。nxak2-api、nxak2-runtime、nxak2-background、nxak2-live、"
+            "nxak2-guide 的工具数为 7、45、7、7、3。预检不代表已建模或已实机验证。"
+            "使用说明见 skills/nxak-v2-modeling/SKILL.md。\n").encode()
     return files
 
 
-async def probe(folder, files, root):
+def _candidate_menus(root):
+    # Keep the stable plugin's checker and schema constants unchanged.
+    from copy import deepcopy
+    import workbuddy_full_smoke as checker
+    from core_migration import read_catalog
+    import runtime774
+    menus, digest = checker.menus()
+    menus = deepcopy(menus)
+    catalog, current = read_catalog(checker.HERE.parents[1] / "docs/tools.json")
+    require(current == digest and not set(previous.EXTRA).intersection(menus["runtime"]))
+    menus["runtime"].update({k: catalog[k] for k in previous.EXTRA})
+    api = menus["api"]
+    api["dev_api_search"]["properties"]["kind"] = dict(type="string", default="all")
+    api["dev_api_detail"]["properties"]["compare_version"] = dict(type="string", default="")
+    bg = menus["background"]
+    submit = bg["nx_background_submit"]["properties"]
+    available = runtime774.select(root)["supported_shapes"]
+    if available and "*" not in available:
+        require(set(available) <= set(CANDIDATE_SHAPES))
+        submit["shape"]["enum"] = available
+    else:
+        submit["shape"]["enum"] = list(CANDIDATE_SHAPES)
+    submit["program_digest"] = dict(type="string", default="")
+    inspect = bg["nx_background_inspect"]["properties"]
+    obj = dict(type="object", additionalProperties=True)
+    for name in ("section", "section_expected", "section_matrix"):
+        spec = dict(type="array", items=obj) if name == "section_matrix" else obj
+        inspect[name] = dict(anyOf=[spec, dict(type="null")], default=None)
+    text = dict(type="string")
+    menus["guide"] = {
+        "nxak_plan_program": dict(type="object", required=["source"], properties=dict(source=text)),
+        "nxak_journal_review": dict(type="object", required=["language", "source"], properties=dict(
+            language=text, source=text, python_version=dict(type="string", default=""),
+            compile_check=dict(type="boolean", default=False))),
+        "nxak_check_surface": dict(type="object", required=["params"], properties=dict(params=obj)),
+    }
+    return menus, digest
+
+
+async def _probe_candidate(folder, files, root):
+    import os
+    from tempfile import TemporaryDirectory
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
-    report = await direct.probe(folder, files, root, extra_runtime=previous.EXTRA, background_shapes=SHAPES)
+    import workbuddy_full_smoke as checker
+    from verify_workbuddy import call
+    direct.verify(folder, files)
+    sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "v2"))
+    menus, digest = _candidate_menus(root)
+    servers = json.loads(files["mcp.json"])["mcpServers"]
+    require(set(servers) == {"nxak2-" + k for k in (*menus, "live")})
+
+    async def one(role):
+        item = servers["nxak2-" + role]
+        require(item["command"] == "./" + EXE and item["env"] == {})
+        with TemporaryDirectory() as tmp, open(os.devnull, "w") as log:
+            home = Path(tmp).resolve()
+            env = dict.fromkeys(("HOME", "USERPROFILE", "TEMP", "TMP", "APPDATA",
+                                 "LOCALAPPDATA", "UGII_USER_PROFILE_DIR"), str(home))
+            env.update(HOMEDRIVE=home.drive, HOMEPATH=str(home)[len(home.drive):])
+            params = StdioServerParameters(command=str(folder / EXE), args=item["args"], env=env, cwd=folder)
+            async with asyncio.timeout(45), stdio_client(params, errlog=log) as pipes:
+                async with ClientSession(*pipes) as client:
+                    await client.initialize()
+                    count = await checker.inspect_session(client, role, root, home, menus[role])
+                    if role == "guide":
+                        plan = await call(client, "nxak_plan_program", source=(
+                            "emit('box',l=40,w=30,h=10)\n"
+                            "emit('hole',x=8,y=8,d=4,top=10,depth=10,through=True)\n"
+                            "expect(40*30*10-pi*2**2*10)"))
+                        require(plan["source_executed"] is False and plan["submitted"] is False
+                                and plan["nx_started"] is False and plan["step_count"] == 2)
+                        sheet = await call(client, "nxak_check_surface", params={"ruled": {"curves": [
+                            {"degree": 1, "poles": [[0,0,0], [10,0,0]]},
+                            {"degree": 1, "poles": [[0,0,5], [10,0,5]]}]}})
+                        require(sheet["submitted"] is False and sheet["regular_at_samples"] is True
+                                and sheet["submit_arguments"]["shape"] == "surface_patch")
+                    return count
+
+    counts = dict(zip(menus, await asyncio.gather(*(one(k) for k in menus))))
+    require(counts == {"api": 7, "runtime": 45, "background": 7, "guide": 3})
+    return dict(counts=counts, catalog_sha256=digest, client_verified=False)
+
+
+def _check_live(tools, candidate):
+    require(len(tools) == 7 and {t.name for t in tools} == LIVE)
+    shape = next(t for t in tools if t.name == "nxak_model_submit").inputSchema
+    shapes = CANDIDATE_SHAPES if candidate else SHAPES
+    require(shape["properties"]["shape"]["enum"] == shapes and "epoch" in shape["required"])
+    if candidate:
+        from migration_schema import compare
+        actual = next(t for t in tools if t.name == "nxak_model_inspect").inputSchema
+        section = dict(anyOf=[dict(type="object", additionalProperties=True), dict(type="null")],
+                       default=None)
+        expected = dict(type="object", required=["task_id"], properties=dict(
+            task_id=dict(type="string"), survey=dict(type="boolean", default=False), section=section))
+        require(compare(expected, actual)["equal"])
+
+
+async def probe(folder, files, root, *, candidate=False):
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+    require(json.loads(files[MANIFEST])["version"] == (CANDIDATE_VERSION if candidate else VERSION))
+    if candidate:
+        report = await _probe_candidate(folder, files, root)
+    else:
+        report = await direct.probe(folder, files, root, extra_runtime=previous.EXTRA, background_shapes=SHAPES)
     item = json.loads(files["mcp.json"])["mcpServers"]["nxak2-live"]
     server = StdioServerParameters(command=str(folder / EXE), args=item["args"], cwd=folder)
     async with stdio_client(server) as pipes, ClientSession(*pipes) as client:
         await client.initialize()
-        tools = (await client.list_tools()).tools
-        require(len(tools) == 7 and {t.name for t in tools} == LIVE)
-        shape = next(t for t in tools if t.name == "nxak_model_submit").inputSchema
-        require(shape["properties"]["shape"]["enum"] == SHAPES and "epoch" in shape["required"])
+        page = await client.list_tools()
+        require(page.nextCursor is None)
+        tools = page.tools
+        _check_live(tools, candidate)
         report["counts"]["live"] = len(tools)
     direct.verify(folder, files)
     return report
@@ -88,11 +248,12 @@ if __name__ == "__main__":
     cli = argparse.ArgumentParser(allow_abbrev=False)
     for key in ("package", "archive", "root", "out"):
         cli.add_argument("--" + key, type=Path, required=True)
+    cli.add_argument("--candidate776", action="store_true", help="requires a separately reviewed engine pin")
     args = cli.parse_args()
-    _check_pinned(args.package, args.archive, ENGINE)
+    checked_sources(args.package, args.archive, candidate=args.candidate776)
     for base in (args.package, args.root, Path.home() / ".workbuddy"):
         require(not args.out.is_relative_to(base))
-    files = render(args.package, args.root)
+    files = render(args.package, args.root, candidate=args.candidate776)
     digest = direct.build(args.out, files)
-    print(json.dumps(dict(version=VERSION, sha256=digest,
-                          **asyncio.run(probe(args.out / NAME, files, args.root)))))
+    print(json.dumps(dict(version=json.loads(files[MANIFEST])["version"], sha256=digest,
+                          **asyncio.run(probe(args.out / NAME, files, args.root, candidate=args.candidate776)))))

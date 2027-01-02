@@ -23,16 +23,29 @@ def _accepts(field, kind):
 
 
 def schema_error(role, tools):
-    """Check the 0.7.75 inputs without submitting a job or reviewing a drawing."""
+    """Check the 0.7.76 inputs without submitting a job or reviewing a drawing."""
     if role == "background":
         required = {
             "nx_background_submit": dict(shape="string", params="object", engine="string",
-                                         drawing_json="string", plan_digest="string"),
+                                         drawing_json="string", plan_digest="string", program_digest="string"),
         }
         if "nx_background_inspect" in tools:  # Limited runtimes expose only submit/status/result.
             required["nx_background_inspect"] = dict(drawing_json="string", plan_digest="string", survey="boolean")
+    elif role == "adapt":
+        required = {"dev_discover_nx": dict(shape="string")}
+    elif role == "preflight773":
+        required = {"nxak_check_model": dict(shape="string", params="object")}
+    elif role == "guide":
+        required = {
+            "nxak_plan_program": dict(source="string"),
+            "nxak_check_surface": dict(params="object"),
+            "nxak_journal_review": dict(language="string", source="string"),
+        }
     elif role == "drawing":
         required = {
+            "nxak_compound_review": dict(params="object"),
+            "nxak_compound_submit": dict(digest="string", task_id="string", pid="integer"),
+            "nxak_compound_status": dict(task_id="string"),
             "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
                                         batch_repair="boolean", outline_crops="object", image_base64="string"),
         }

@@ -15,7 +15,7 @@ def _bounded(params):
     while stack:
         value, depth = stack.pop()
         count += 1
-        if count > 1800 or depth > (6 if "ruled" in params else 5):
+        if count > 1800 or depth > (6 if {"ruled", "bridge"} & params.keys() else 5):
             raise ValueError("surface request too large")
         if type(value) is list:
             if len(value) > 18:
@@ -25,7 +25,7 @@ def _bounded(params):
             if len(value) > 10 or any(type(k) is not str or len(k) > 24 for k in value):
                 raise ValueError("invalid surface fields")
             stack.extend((v, depth+1) for v in value.values())
-        elif type(value) is str and value in ("u0", "u1", "v0", "v1"):
+        elif type(value) is str and value in ("u0", "u1", "v0", "v1", "g1", "g2"):
             continue
         elif type(value) is bool:
             continue
@@ -97,6 +97,8 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     Each curve uses degree, XYZ poles and optional weights and knots. Equal degrees.
     For a Coons patch use {"coons":{"u0":points,"u1":points,"v0":points,"v1":points}}.
     Each boundary takes 2..6 Bezier control points in increasing parameter order.
+    Use bridge={a,edge_a,b,edge_b,continuity} for complete Bezier edges; continuity
+    is g1 or g2. Optional reverse, scale_a, scale_b. Sampled joins only, not sewn.
     Only regular sampled plans return submit_arguments for separate background use.
     Example params for a single sheet and UV point in mm:
     {"a":{"poles":[[[0,0,0],[1,0,0]],[[0,1,0],[1,1,1]]]},"uv":[[0.5,0.5]]}
@@ -112,7 +114,7 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
     most 8 singular locations. No between-sample, solid, or execution guarantee.
     """
     _bounded(params)
-    generators = {"revolve", "ruled", "coons"} & params.keys()
+    generators = {"revolve", "ruled", "coons", "bridge"} & params.keys()
     if generators:
         kind = next(iter(generators))
         if set(params) - {kind, "uv"}:
@@ -124,6 +126,8 @@ def nxak_check_surface(params: dict[str, object]) -> dict[str, object]:
         else:
             if kind == "revolve":
                 import revolve_sheet776 as generator
+            elif kind == "bridge":
+                import bridge_sheet776 as generator
             else:
                 import coons_sheet776 as generator
             conversion = generator.plan(params[kind])

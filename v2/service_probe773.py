@@ -91,6 +91,10 @@ def _expected(role):
     if role in ("draft773", "preflight773"):
         from model_extensions773 import MENUS
         return set(MENUS[role])
+    if role == "drawing":
+        return set(doctor.MENUS[role]) | {"nxak_compound_review", "nxak_compound_submit", "nxak_compound_status"}
+    if role == "guide":
+        return set(doctor.MENUS[role]) | {"nxak_check_surface"}
     if role == "api":
         return {"dev_environment", "dev_api_search", "dev_api_index", "dev_api_detail", "dev_api_related"}
     if role == "background":
@@ -112,6 +116,26 @@ async def _check(client, role, args, live):
     error = schema_error(role, tools)
     if error:
         return dict(result, status="error", check=error)
+    if role in ("background", "preflight773"):
+        # Offline preflight knows every recipe, while submit can advertise
+        # a narrower set for the selected installation. Neither is NX proof.
+        from typing import get_args
+        import background
+        import runtime774
+        expected = set(get_args(background.Shape))
+        if role == "background" and "--root" in args:
+            supported = runtime774.select(Path(args[args.index("--root") + 1]))["supported_shapes"]
+            if "*" not in supported:
+                if not set(supported) <= expected:
+                    return dict(result, status="error", check="unsupported_runtime_shape")
+                expected = set(supported)
+        tool = "nx_background_submit" if role == "background" else "nxak_check_model"
+        shape = tools[tool]["properties"]["shape"]
+        values = shape.get("enum", [shape.get("const")])
+        if (not expected or not isinstance(values, list) or len(values) != len(expected)
+                or not all(type(value) is str for value in values) or set(values) != expected):
+            return dict(result, status="error", check=tool + "_shape_mismatch")
+        result["shapes"] = sorted(values)
     if role == "background":
         return dict(result, check="background_schema_verified")
     if role == "runtime" and not live:

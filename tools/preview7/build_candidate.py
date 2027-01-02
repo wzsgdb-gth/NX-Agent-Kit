@@ -25,12 +25,31 @@ EXTRA = (
 )
 
 
-def build(out):
+def _target(candidate776):
+    if not candidate776:
+        return ENGINE, NAME
+    # The WorkBuddy generator and the installer must pin the same reviewed
+    # engine bytes. No command line, environment or archive supplied hashes.
+    import re
+    paths = sys.path[:]
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    try:
+        from workbuddy_plugin770 import CANDIDATE_ENGINE, CANDIDATE_VERSION
+    finally:
+        sys.path[:] = paths
+    if (CANDIDATE_VERSION != "0.7.76" or not isinstance(CANDIDATE_ENGINE, str)
+            or not re.fullmatch("[a-f0-9]{64}", CANDIDATE_ENGINE) or CANDIDATE_ENGINE == ENGINE):
+        raise ValueError("candidate engine review required")
+    return CANDIDATE_ENGINE, "NX-Agent-Kit-v2-0.7.76-candidate.zip"
+
+
+def build(out, *, candidate776=False):
+    pin, filename = _target(candidate776)
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp).resolve() / "engine.zip"
         pack.build(archive)
         engine = archive.read_bytes()
-    if sha256(engine).hexdigest() != ENGINE:
+    if sha256(engine).hexdigest() != pin:
         raise ValueError("engine differs from the reviewed source snapshot")
     with zipfile.ZipFile(io.BytesIO(engine)) as z:
         payload = {name: z.read(name) for name in z.namelist()}
@@ -41,20 +60,23 @@ def build(out):
             raise ValueError("duplicate release file")
         payload[name] = pack.source_bytes(ROOT / name)
     out.mkdir(exist_ok=True, parents=True)
-    target = out / NAME
+    target = out / filename
     with zipfile.ZipFile(target, "x") as z:
         for name, data in sorted(payload.items()):
             z.writestr(zipfile.ZipInfo(name), data, compress_type=zipfile.ZIP_DEFLATED)
     with zipfile.ZipFile(target) as z:
         if z.namelist() != sorted(payload) or any(z.read(k) != v for k, v in payload.items()):
             raise ValueError("release verification failed")
-    line = sha256(target.read_bytes()).hexdigest() + "  " + NAME
+    line = sha256(target.read_bytes()).hexdigest() + "  " + filename
     with (out / "SHA256SUMS.txt").open("x", encoding="ascii", newline="\n") as f:
         print(line, file=f)
     print(len(payload), "files", line)
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("usage: build_candidate.py OUTPUT_DIR")
-    build(Path(sys.argv[1]))
+    import argparse
+    cli = argparse.ArgumentParser(allow_abbrev=False)
+    cli.add_argument("output", type=Path)
+    cli.add_argument("--candidate776", action="store_true")
+    args = cli.parse_args()
+    build(args.output, candidate776=args.candidate776)

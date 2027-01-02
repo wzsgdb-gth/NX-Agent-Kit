@@ -34,8 +34,15 @@ def modern_client(role):
     c.call_tool.return_value.content = [Obj(text="contract")]
     schemas = {
         "nx_background_submit": dict(shape="string", params="object", engine="string",
-                                     drawing_json="string", plan_digest="string"),
+                                     drawing_json="string", plan_digest="string", program_digest="string"),
+        "nxak_check_model": dict(shape="string", params="object"),
+        "nxak_plan_program": dict(source="string"),
+        "nxak_check_surface": dict(params="object"),
+        "nxak_journal_review": dict(language="string", source="string"),
         "nx_background_inspect": dict(drawing_json="string", plan_digest="string", survey="boolean"),
+        "nxak_compound_review": dict(params="object"),
+        "nxak_compound_submit": dict(digest="string", task_id="string", pid="integer"),
+        "nxak_compound_status": dict(task_id="string"),
         "nxak_drawing_review": dict(document_json="string", suggest_repair="boolean",
                                     batch_repair="boolean", outline_crops="object", image_base64="string"),
     }
@@ -45,6 +52,10 @@ def modern_client(role):
             key: {"anyOf": [{"type": kind}, {"type": "null"}]} if kind == "object" else {"type": kind}
             for key, kind in fields.items()
         }}
+        if "shape" in fields:
+            from typing import get_args
+            import background
+            tool.inputSchema["properties"]["shape"]["enum"] = list(get_args(background.Shape))
     return c
 
 
@@ -114,7 +125,7 @@ class Probe(unittest.IsolatedAsyncioTestCase):
                 for key in list(props):
                     with self.subTest(tool=tool.name, key=key):
                         original = props.pop(key)
-                        for invalid in (None, {"type": "integer"}, {"anyOf": None}):
+                        for invalid in (None, {"type": "array"}, {"anyOf": None}):
                             if invalid is not None:
                                 props[key] = invalid
                             result = await probe._check(c, role, [], False)
@@ -162,10 +173,59 @@ class Probe(unittest.IsolatedAsyncioTestCase):
             c.call_tool.assert_not_called()
 
     async def test_preflight_must_verify_volume_and_no_write(self):
-        c = client("preflight773", expected_mm3=1200, model_modified=False, submitted=False)
+        c = modern_client("preflight773")
+        c.call_tool.return_value.structuredContent = dict(expected_mm3=1200, model_modified=False, submitted=False)
         self.assertEqual((await probe._check(c, "preflight773", [], False))["check"], "read_verified")
         c.call_tool.return_value.structuredContent["submitted"] = True
         self.assertEqual((await probe._check(c, "preflight773", [], False))["status"], "error")
+
+    async def test_discovery_requires_shape_and_compound_menu(self):
+        c = client("adapt")
+        self.assertEqual((await probe._check(c, "adapt", [], False))["check"],
+                         "dev_discover_nx_schema_mismatch")
+        c.call_tool.assert_not_called()
+        c = modern_client("drawing")
+        page = c.list_tools.return_value
+        page.tools = [t for t in page.tools if not t.name.startswith("nxak_compound_")]
+        self.assertEqual((await probe._check(c, "drawing", [], False))["check"], "menu_mismatch")
+        c.call_tool.assert_not_called()
+
+    async def test_shape_binding_for_selected_runtime(self):
+        c = modern_client("background")
+        args = profile("background")["mcpServers"]["nxak2_background"]["args"]
+        tool = next(t for t in c.list_tools.return_value.tools if t.name == "nx_background_submit")
+        shape = tool.inputSchema["properties"]["shape"]
+        with patch("runtime774.select", return_value=dict(supported_shapes=["box", "sphere"])):
+            result = await probe._check(c, "background", args, False)
+            self.assertEqual(result["check"], "nx_background_submit_shape_mismatch")
+            shape["enum"] = ["sphere", "box"]
+            result = await probe._check(c, "background", args, False)
+            self.assertEqual(result["shapes"], ["box", "sphere"])
+            self.assertEqual(result["status"], "listed")
+        c.call_tool.assert_not_called()
+
+    async def test_preflight_missing_new_shapes_and_malformed_enums(self):
+        c = modern_client("preflight773")
+        tool = next(t for t in c.list_tools.return_value.tools if t.name == "nxak_check_model")
+        shape = tool.inputSchema["properties"]["shape"]
+        for values in (None, ["box"], ["box", "box"], [{"bad": True}] * len(shape["enum"]),
+                       [x for x in shape["enum"] if x != "surface_trim"]):
+            shape["enum"] = values
+            result = await probe._check(c, "preflight773", [], False)
+            self.assertEqual(result["check"], "nxak_check_model_shape_mismatch")
+        c.call_tool.assert_not_called()
+
+    async def test_missing_guide_surface_or_planner_source(self):
+        c = modern_client("guide")
+        page = c.list_tools.return_value
+        surface = next(t for t in page.tools if t.name == "nxak_check_surface")
+        page.tools.remove(surface)
+        self.assertEqual((await probe._check(c, "guide", [], False))["check"], "menu_mismatch")
+        page.tools.append(surface)
+        planner = next(t for t in page.tools if t.name == "nxak_plan_program")
+        planner.inputSchema["properties"].pop("source")
+        self.assertEqual((await probe._check(c, "guide", [], False))["check"], "nxak_plan_program_schema_mismatch")
+        c.call_tool.assert_not_called()
 
     async def test_discard_in_memory_draft(self):
         c = client("draft773")
