@@ -22,7 +22,7 @@ CANDIDATE_VERSION = "0.7.76"
 # from argv, environment, the supplied archive or a sibling checksum file.
 # Historical rehearsal only (1e0c5cd, engine e5b4bb5, 28 shapes / 3 guide tools):
 # c132e6878b85a652f4ee21d0b055de54a61073555b1b0774cd70b91252e0d979
-CANDIDATE_ENGINE = "4002db6e9632cae5e27668426d596945097b2d9739ed4be6ecb19b79202c36b4"
+CANDIDATE_ENGINE = "5d42aa31a427129ffc132d869085fab9df58f77bfc838cc6b773ea6eb53dd2c5"
 CANDIDATE_SHAPES = SHAPES + ["surface_patch", "face_offset", "heal_hole", "surface_thicken", "surface_trim", "surface_sew"]
 GUIDE = ("nxak_journal_review", "nxak_plan_program", "nxak_check_surface", "nxak_operation_info")
 SKILL_SECTION = "## 0.7.76 候选插件"
@@ -153,8 +153,8 @@ def _candidate_menus(root):
     submit["program_digest"] = dict(type="string", default="")
     inspect = bg["nx_background_inspect"]["properties"]
     obj = dict(type="object", additionalProperties=True)
-    for name in ("section", "section_expected", "section_matrix"):
-        spec = dict(type="array", items=obj) if name == "section_matrix" else obj
+    for name in ("section", "section_expected", "section_matrix", "projection"):
+        spec = dict(type="array", items=obj) if name in ("section_matrix","projection") else obj
         inspect[name] = dict(anyOf=[spec, dict(type="null")], default=None)
     text = dict(type="string")
     menus["guide"] = {
