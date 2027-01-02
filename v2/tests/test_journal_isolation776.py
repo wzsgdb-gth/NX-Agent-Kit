@@ -56,7 +56,8 @@ class JournalIsolation(unittest.TestCase):
         with (patch.object(isolation.sys, "platform", "win32"),
               patch.object(isolation.sys, "version_info", (3, 12)),
               patch.object(isolation.sys, "flags", types.SimpleNamespace(
-                  isolated=1, no_site=1, dont_write_bytecode=1)),
+                  isolated=1, no_site=1)),
+              patch.object(isolation.sys, "dont_write_bytecode", True),
               patch.object(isolation, "_module", side_effect=RuntimeError("private"))):
             result = isolation.self_test()
             self.assertNotIn("private", json.dumps(result))
